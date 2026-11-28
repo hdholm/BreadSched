@@ -591,5 +591,9 @@ jobs:
         # above remains the deterministic diagnostic path.
         run: dbus-run-session -- xvfb-run -a .venv/bin/pytest -m gui -n 2
 
-      - name: Full suite with a display present
-        run: xvfb-run -a .venv/bin/pytest
+      - name: Core suite with a display present
+        # The steps above ran every GTK test twice; this one adds the rest of the
+        # suite with a display present, so it leaves them out rather than running
+        # them a third time, serially. Performance tests time themselves and run
+        # alone in their own job.
+        run: xvfb-run -a .venv/bin/pytest -m "not gui and not performance" -n auto
