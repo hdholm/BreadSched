@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A security account's Balance is its shares.** In Accounts, a commodity
+  account's Balance summed what its shares cost and labelled that as shares, far
+  from the register's share balance. It now shows the shares held, as the register
+  does (10 shares bought for 1,500 show 10, valued 1,500 until a quote says
+  otherwise), and a parent holding unlike commodities rolls up in value.
+
 - **A payment on two FSA claims is counted once.** A healthcare payment linked to
   several claims, each for part of it, counted in full on every claim, so the FSA
   Dashboard showed the whole payment on each and its totals counted it more than
