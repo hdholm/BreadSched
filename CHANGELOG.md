@@ -8,6 +8,9 @@ GitHub releases.
 
 ## Unreleased
 
+- **A Dashboard group of liabilities shows what it owes under Owed.** Its total
+  was under Equity / total, and each liability's balance under Value.
+
 ## 2026.11.28.1
 
 The ninth beta, published as a GitHub pre-release; its Windows installer and Linux
