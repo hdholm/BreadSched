@@ -14,6 +14,12 @@ GitHub releases.
   does (10 shares bought for 1,500 show 10, valued 1,500 until a quote says
   otherwise), and a parent holding unlike commodities rolls up in value.
 
+## 2026.11.28.1
+
+The ninth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.28.0 still opens a book this version has used.
+
 - **A payment on two FSA claims is counted once.** A healthcare payment linked to
   several claims, each for part of it, counted in full on every claim, so the FSA
   Dashboard showed the whole payment on each and its totals counted it more than
