@@ -14,6 +14,7 @@ GitHub releases.
   before the last occurrence entered is now refused, in the desktop (when it is
   added, naming the next occurrence), the browser, and the command line; changes
   saved before are kept.
+
 ## 2026.11.29.0
 
 The tenth beta, published as a GitHub pre-release; its Windows installer and Linux
