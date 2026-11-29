@@ -641,6 +641,34 @@ def _reconciled_statement_due(
     return due
 
 
+def planned_card_accounts(
+    db: DbSQLite,
+    as_of: date,
+    schedules: list[ScheduledTransaction] | None = None,
+) -> list[Account]:
+    """Cards whose payments BreadSched generates from their payment settings: a
+    payment day and a payment account, not hidden, and not already paid by an
+    explicit schedule. Plan and Projection pay them as the Dashboard expects."""
+    saved = list(schedules) if schedules is not None else list(db.iter_scheduled())
+    covered = _card_accounts_covered_by_schedules(db, saved, as_of)
+    return [
+        account
+        for account in db.iter_accounts()
+        if account.atype is AccountType.CREDIT
+        and not account.hidden
+        and account.card.payment_day is not None
+        and account.card.payment_account
+        and db.get_account(account.card.payment_account) is not None
+        and account.handle not in covered
+    ]
+
+
+def card_payment_amount(account: Account, owed: Money) -> Money:
+    """What a card's payment is when it owes ``owed``: all of it when paid in full,
+    otherwise its usual payment, never more than it owes."""
+    return _account_payment_amount(account, owed)
+
+
 def _account_payment_amount(account: Account, balance: Money) -> Money:
     if balance <= 0:
         return Money(0)
