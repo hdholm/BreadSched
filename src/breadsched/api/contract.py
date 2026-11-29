@@ -18,15 +18,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, TypeVar
+from typing import Any
 
 from ..gen.lib.money import Money
 from ..gen.services import ServiceError, ServiceResult
 from ..presentation import service_error_message
 
 __all__ = ["ApiError", "exact_money", "to_json", "unwrap"]
-
-T = TypeVar("T")
 
 
 # Not frozen: raising through a context manager assigns ``__traceback__``.
@@ -57,7 +55,7 @@ class ApiError(Exception):
         return {"error": str(self), "code": self.code, "fields": list(self.fields)}
 
 
-def unwrap(result: ServiceResult[T]) -> T:
+def unwrap[T](result: ServiceResult[T]) -> T:
     """The result's value, or its first failure raised as an :class:`ApiError`."""
     if result.value is None:
         raise ApiError.from_service(result.errors[0])

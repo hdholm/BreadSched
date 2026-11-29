@@ -7,7 +7,7 @@ name = "breadsched"
 dynamic = ["version"]
 description = "Event-driven cash-flow planning and multi-year projection personal financial management tool"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "AGPL-3.0-or-later"
 authors = [{ name = "Howard Holm" }]
 keywords = ["finance", "budget", "cashflow", "gtk4"]
@@ -88,7 +88,7 @@ also_copy = ["src/breadsched"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
@@ -97,7 +97,7 @@ select = ["E", "F", "W", "I", "UP", "B"]
 ignore = ["UP042"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_configs = true
 warn_redundant_casts = true

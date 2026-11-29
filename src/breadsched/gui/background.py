@@ -13,7 +13,7 @@ from __future__ import annotations
 import queue
 import threading
 from collections.abc import Callable
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from ..api.local import LocalBookServer
 from ..api.protocol import BookApi
@@ -27,11 +27,8 @@ __all__ = ["BackgroundJob", "OperationCancelled", "SnapshotReader"]
 
 LOG = get_logger(__name__)
 
-T = TypeVar("T")
-P = TypeVar("P")
 
-
-class BackgroundJob(Generic[T, P]):
+class BackgroundJob[T, P]:
     """Run one callable off-thread and deliver all callbacks through GLib."""
 
     def __init__(self) -> None:

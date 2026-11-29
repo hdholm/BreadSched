@@ -53,8 +53,9 @@ not yet code-signed, so Windows SmartScreen may ask you to confirm before it run
 
 ### Install on Linux
 
-On Ubuntu 24.04 or later, Debian 12 or later, or Fedora, the release's native package
-uses your system's Python 3 and GTK 4. Unlike the Flatpak, it can use Finance::Quote
+On Ubuntu 24.04 or later, Debian 13 or later, or Fedora, the release's native package
+uses your system's Python (3.12 or later) and GTK 4; on Debian 12, whose Python is
+3.11, use the Flatpak. Unlike the Flatpak, it can use Finance::Quote
 for [online quotes](#online-quotes), which it installs as a recommended package.
 Check the file against `SHA256SUMS`, then install it with your package manager,
 which also fetches what it needs:
