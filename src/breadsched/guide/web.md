@@ -439,6 +439,13 @@ either a fixed yearly amount (optionally rising with expense inflation) or a yea
 share of the balance in percent. **Edit** and **Remove** change or delete a drawdown;
 a refused entry explains why and changes nothing.
 
+A child scenario's dated assumptions, drawdowns, and scenario events include its
+parent's, with **Source** naming the scenario each comes from. Editing an inherited
+item makes the child's own copy; deleting or removing one, or **Leave out** on an
+inherited scenario event, leaves it out of the child only. **Left out of this
+scenario** lists those items (and left-out goal and reimbursement changes), each
+with **Inherit again**.
+
 ### Expense Explorer
 
 Apply the Plan controls first, then scroll to **Expense Explorer** on the Plan page,

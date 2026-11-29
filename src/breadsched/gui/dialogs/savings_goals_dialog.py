@@ -389,7 +389,7 @@ class SavingsGoalsDialog(BoundedWindow):
         except ApiError as error:
             self._message(str(error), True)
             return False
-        override = changed.goal_overrides.get(self.editing)
+        override = changed.effective_goal_overrides.get(self.editing)
         self.refresh()
         self._message(
             shown_text(goal_override_text(changed.name, override))

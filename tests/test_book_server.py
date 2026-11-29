@@ -1249,6 +1249,76 @@ def test_receivables_alike(target, book):
     assert api.delete_receivable(saved.handle) == saved.handle
 
 
+def test_a_child_scenario_inherits_and_leaves_out_alike(target, book):
+    """A child scenario sees its parent's drawdown, in process and over HTTP; editing
+    it makes the child's own copy, removing it leaves it out of the child only, and
+    the inherited one can be brought back. A refused request changes nothing."""
+    from breadsched.gen.lib import Scenario
+    from breadsched.gen.lib.scenario import Assumptions
+    from breadsched.gen.services.scenarios import SaveDrawdown, SaveScenario, SetInheritedItem
+
+    api, db = target.api, target.db
+    parent = api.save_scenario(
+        SaveScenario(Scenario.derived_from_base(Assumptions(), name="Parent"))
+    )
+    child = api.save_scenario(
+        SaveScenario(
+            Scenario.derived_from_base(Assumptions(), name="Child", parent_handle=parent.handle)
+        )
+    )
+    rule = api.save_drawdown(
+        SaveDrawdown(parent.handle, book.brokerage, book.checking, date(2027, 1, 1), Money("12000"))
+    )
+    seen = api.find_scenario(child.handle)
+    assert [item.handle for item in seen.effective_drawdowns] == [rule.handle]
+    assert seen.item_source("drawdowns", rule.handle) == "Parent"
+
+    edited = api.save_drawdown(
+        SaveDrawdown(
+            child.handle,
+            book.brokerage,
+            book.checking,
+            date(2027, 1, 1),
+            Money("6000"),
+            handle=rule.handle,
+        )
+    )
+    assert edited.handle == rule.handle
+    assert db.get_scenario(child.handle).effective_drawdowns[0].annual_amount == Money("6000")
+    assert db.get_scenario(parent.handle).drawdowns[0].annual_amount == Money("12000")
+
+    api.remove_drawdown(child.handle, rule.handle)
+    assert db.get_scenario(child.handle).effective_drawdowns == []
+    assert [item.handle for item in db.get_scenario(parent.handle).drawdowns] == [rule.handle]
+
+    back = api.set_inherited_item(SetInheritedItem(child.handle, "drawdowns", rule.handle, True))
+    assert [item.annual_amount for item in back.effective_drawdowns] == [Money("12000")]
+
+    before = sorted(repr(s.serialize()) for s in db.iter_scenarios())
+    for request, status, code in (
+        (
+            SetInheritedItem(child.handle, "budgets", rule.handle, False),
+            400,
+            "scenario.inherited.kind",
+        ),
+        (
+            SetInheritedItem(child.handle, "drawdowns", "nothing", False),
+            404,
+            "scenario.inherited.not_found",
+        ),
+        (
+            SetInheritedItem(child.handle, "drawdowns", rule.handle, True),
+            404,
+            "scenario.inherited.not_found",
+        ),
+        (SetInheritedItem("missing", "drawdowns", rule.handle, False), 404, "scenario.not_found"),
+    ):
+        with pytest.raises(ApiError) as refused:
+            api.set_inherited_item(request)
+        assert (refused.value.status, refused.value.code) == (status, code)
+    assert sorted(repr(s.serialize()) for s in db.iter_scenarios()) == before
+
+
 def test_scenarios_and_assumptions_alike(target, book):
     from breadsched.gen.lib import Scenario
     from breadsched.gen.lib.money import Rate

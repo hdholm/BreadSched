@@ -263,6 +263,7 @@ from ..gen.services.scenarios import (
     SaveDrawdown,
     SavedScenario,
     SaveScenario,
+    SetInheritedItem,
     SetReimbursementOverride,
     SuppressScenarioSchedule,
 )
@@ -664,6 +665,9 @@ class LocalBookServer:
 
     def remove_drawdown(self, scenario: str, drawdown: str) -> Drawdown:
         return unwrap(scenario_service.remove_drawdown(self.db, scenario, drawdown))
+
+    def set_inherited_item(self, request: SetInheritedItem) -> Scenario:
+        return unwrap(scenario_service.set_inherited_item(self.db, request))
 
     def base_assumptions(self) -> Assumptions:
         return assumption_service.base_assumptions(self.db)

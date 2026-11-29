@@ -148,6 +148,7 @@ _WRITE = {
     "suppress_scenario_schedule",
     "save_drawdown",
     "remove_drawdown",
+    "set_inherited_item",
     "save_base_assumptions",
     "save_assumption_period",
     "delete_assumption_period",

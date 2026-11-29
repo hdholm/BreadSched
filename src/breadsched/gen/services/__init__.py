@@ -202,6 +202,7 @@ from .scenarios import (
     SaveDrawdown,
     SavedScenario,
     SaveScenario,
+    SetInheritedItem,
     SetReimbursementOverride,
     SuppressScenarioSchedule,
     delete_scenario,
@@ -210,6 +211,7 @@ from .scenarios import (
     remove_drawdown,
     save_drawdown,
     save_scenario,
+    set_inherited_item,
     set_reimbursement_override,
     suppress_scenario_schedule,
 )
@@ -343,6 +345,7 @@ __all__ = [
     "SaveScenario",
     "SuppressScenarioSchedule",
     "SaveDrawdown",
+    "SetInheritedItem",
     "SetReimbursementOverride",
     "FixedScheduleInput",
     "FixedSplitInput",
@@ -500,5 +503,6 @@ __all__ = [
     "drawdown_accounts",
     "remove_drawdown",
     "save_drawdown",
+    "set_inherited_item",
     "set_reimbursement_override",
 ]

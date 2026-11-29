@@ -727,11 +727,11 @@ def receivables_view(db: DbSQLite, as_of: date | None = None) -> ReceivablesView
                 tuple(
                     ReimbursementChange(
                         scenario.handle,
-                        scenario.name,
-                        scenario.reimbursement_overrides[receivable.handle],
+                        scenario.name_for("reimbursement_overrides", receivable.handle),
+                        scenario.effective_reimbursement_overrides[receivable.handle],
                     )
                     for scenario in scenarios
-                    if receivable.handle in scenario.reimbursement_overrides
+                    if receivable.handle in scenario.effective_reimbursement_overrides
                 ),
             )
         )

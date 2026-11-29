@@ -8,7 +8,8 @@ from decimal import Decimal, InvalidOperation
 from ...api import ApiError
 from ...api.local import book_server
 from ...gen.lib import AccountClass, AssumptionPeriod, Rate, Scenario
-from ...gen.services import DuplicateScenario, SaveScenarioAssumptions
+from ...gen.lib.scenario import item_key
+from ...gen.services import DuplicateScenario, SaveScenarioAssumptions, SetInheritedItem
 from ..gi_setup import Gtk
 from ..planning_context import (
     baseline_scenario,
@@ -20,6 +21,7 @@ from ..widgets.bounded import BoundedWindow, scroll_body
 from ..widgets.choice import bounded_dropdown
 from ..widgets.confirm import delete_button
 from ..widgets.date_entry import attach_date_keys, parse_date_text, shown_date
+from ..widgets.inherited import LeftOutItems, source_note
 from .drawdown_dialog import DrawdownsDialog
 
 __all__ = ["ScenarioManagerDialog"]
@@ -136,9 +138,18 @@ class ScenarioManagerDialog(BoundedWindow):
         timeline_row.append(self.timeline_button)
         self.editor.append(timeline_row)
 
+        event_row = Gtk.Box(spacing=8)
         self.event_summary = Gtk.Label(xalign=0, wrap=True)
         self.event_summary.add_css_class("dim")
-        self.editor.append(self.event_summary)
+        self.event_summary.set_hexpand(True)
+        event_row.append(self.event_summary)
+        self.inherited_button = Gtk.Button(label="Inherited items…")
+        self.inherited_button.set_tooltip_text(
+            "What this scenario inherits from its parent: leave items out, or inherit again"
+        )
+        self.inherited_button.connect("clicked", self._on_inherited_items)
+        event_row.append(self.inherited_button)
+        self.editor.append(event_row)
 
         drawdown_row = Gtk.Box(spacing=8)
         self.drawdown_summary = Gtk.Label(xalign=0, wrap=True)
@@ -203,6 +214,9 @@ class ScenarioManagerDialog(BoundedWindow):
         self.delete_button.set_sensitive(enabled and not base)
         self.timeline_button.set_sensitive(enabled and not base)
         self.drawdown_button.set_sensitive(enabled and not base)
+        self.inherited_button.set_sensitive(
+            enabled and not base and scenario is not None and scenario.parent_handle is not None
+        )
         self.name_entry.set_sensitive(enabled and not base)
         self.description_entry.set_sensitive(enabled and not base)
         self.parent_label.set_visible(enabled and not base)
@@ -232,8 +246,8 @@ class ScenarioManagerDialog(BoundedWindow):
         self._account_rates = dict(effective.per_account)
         self._original_account_rates = dict(self._account_rates)
         self._update_account_summary()
-        periods = len(scenario.assumption_periods)
-        changes = len(scenario.schedule_overrides)
+        periods = len(scenario.effective_assumption_periods)
+        changes = len(scenario.effective_schedule_overrides)
         if base:
             self.timeline_summary.set_text("Dated assumption periods belong to saved scenarios.")
             self.event_summary.set_text(
@@ -243,9 +257,12 @@ class ScenarioManagerDialog(BoundedWindow):
         else:
             self.timeline_summary.set_text(f"{periods} dated assumption period(s).")
             self.event_summary.set_text(
-                f"{changes} scenario-specific recurring event change(s) are preserved here."
+                f"{changes} scenario-specific recurring event change(s), with those "
+                "inherited from the parent."
             )
-            self.drawdown_summary.set_text(f"{len(scenario.drawdowns)} retirement drawdown(s).")
+            self.drawdown_summary.set_text(
+                f"{len(scenario.effective_drawdowns)} retirement drawdown(s)."
+            )
         self.status.set_text("")
         self.status.remove_css_class("negative")
 
@@ -412,6 +429,19 @@ class ScenarioManagerDialog(BoundedWindow):
             return
         DrawdownsDialog(self, self.db, scenario, self._drawdowns_saved).present()
 
+    def _on_inherited_items(self, _button) -> None:
+        scenario = self._selected()
+        if scenario is None or self._base_selected():
+            return
+        from .inherited_items_dialog import InheritedItemsDialog
+
+        InheritedItemsDialog(self, self.db, scenario, self._inherited_saved).present()
+
+    def _inherited_saved(self, handle: str) -> None:
+        self._reload(handle)
+        self.status.set_text("Inherited items saved.")
+        self.status.remove_css_class("negative")
+
     def _drawdowns_saved(self, handle: str) -> None:
         self._reload(handle)
         self.status.set_text("Retirement drawdowns saved.")
@@ -525,7 +555,9 @@ class AssumptionTimelineDialog(BoundedWindow):
             Gtk.Label(
                 label=(
                     "Dated values override the scenario's base annual assumptions only for "
-                    "their date range. Leave a rate blank to inherit the value already in force."
+                    "their date range. Leave a rate blank to inherit the value already in force. "
+                    "The parent's dated values apply here too: editing one makes this "
+                    "scenario's own copy, and deleting one leaves it out of this scenario only."
                 ),
                 xalign=0,
                 wrap=True,
@@ -548,23 +580,53 @@ class AssumptionTimelineDialog(BoundedWindow):
         row.append(self.delete_button)
         box.append(row)
 
+        self.left_out = LeftOutItems(db, "assumption_periods", self._describe, self._restored)
+        box.append(self.left_out)
+
         self.summary = Gtk.Label(xalign=0, wrap=True)
         self.summary.add_css_class("dim")
         box.append(self.summary)
         self.actions(box)
         self._reload()
 
+    def _describe(self, period: AssumptionPeriod) -> str:
+        through = shown_date(period.end) if period.end is not None else "onward"
+        detail = period.description.strip() or self._changed_rates(period)
+        return f"{shown_date(period.start)} — {through}: {detail}"
+
+    def _restored(self, scenario: Scenario) -> None:
+        self.scenario = scenario
+        self.saved_callback(scenario.handle)
+        self._reload()
+
+    def _key(self, period: AssumptionPeriod) -> str:
+        return item_key("assumption_periods", period)
+
+    def _inherited(self, period: AssumptionPeriod) -> bool:
+        return self.scenario.is_inherited("assumption_periods", self._key(period))
+
+    def _leave_out(self, key: str) -> bool:
+        try:
+            book_server(self.db).set_inherited_item(
+                SetInheritedItem(self.scenario.handle, "assumption_periods", key, False)
+            )
+        except ApiError:
+            return False
+        return True
+
     def _reload(self, selected: int = 0) -> None:
         self._periods = sorted(
-            self.scenario.assumption_periods,
+            self.scenario.effective_assumption_periods,
             key=lambda period: (period.start, period.end or date.max),
         )
         model = Gtk.StringList()
         for period in self._periods:
-            through = shown_date(period.end) if period.end is not None else "onward"
-            detail = period.description.strip() or self._changed_rates(period)
-            model.append(f"{shown_date(period.start)} — {through}: {detail}")
+            model.append(
+                self._describe(period)
+                + source_note(self.scenario, "assumption_periods", self._key(period))
+            )
         self.picker.set_model(model)
+        self.left_out.show_for(self.scenario)
         if self._periods:
             self.picker.set_selected(min(selected, len(self._periods) - 1))
         enabled = bool(self._periods)
@@ -607,6 +669,16 @@ class AssumptionTimelineDialog(BoundedWindow):
         if index is None:
             return
         old = self._periods[index]
+        if self._inherited(old):
+            # This scenario's own copy; at other dates the inherited one is left out.
+            try:
+                book_server(self.db).save_assumption_period(self.scenario.handle, period)
+            except ApiError:
+                return
+            if self._key(period) != self._key(old) and not self._leave_out(self._key(old)):
+                return
+            self._after_commit(index)
+            return
         original_index = self.scenario.assumption_periods.index(old)
         try:
             book_server(self.db).save_assumption_period(
@@ -620,10 +692,19 @@ class AssumptionTimelineDialog(BoundedWindow):
         index = self._selected_index()
         if index is None:
             return
-        original_index = self.scenario.assumption_periods.index(self._periods[index])
-        try:
-            book_server(self.db).delete_assumption_period(self.scenario.handle, original_index)
-        except ApiError:
+        period = self._periods[index]
+        key = self._key(period)
+        if not self._inherited(period):
+            original_index = self.scenario.assumption_periods.index(period)
+            try:
+                book_server(self.db).delete_assumption_period(self.scenario.handle, original_index)
+            except ApiError:
+                return
+        # Deleting leaves the period out of this scenario entirely, the parent's too.
+        inherited = {
+            self._key(item) for item in self.scenario.inherited_items("assumption_periods")
+        }
+        if key in inherited and not self._leave_out(key):
             return
         self._after_commit(max(0, index - 1))
 

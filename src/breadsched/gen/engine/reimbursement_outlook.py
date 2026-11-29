@@ -98,7 +98,7 @@ def scenario_receipts(
     capped at it.
     """
     today = as_of or date.today()
-    overrides = scenario.reimbursement_overrides if scenario is not None else {}
+    overrides = scenario.effective_reimbursement_overrides if scenario is not None else {}
     found: list[ScenarioReceipt] = []
     for receivable in db.iter_receivables():
         receipt = expected_receipt(db, receivable, as_of=today)

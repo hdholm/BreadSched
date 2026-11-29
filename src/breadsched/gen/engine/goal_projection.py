@@ -120,7 +120,7 @@ def effective_goals(
     for goal in db.iter_savings_goals():
         if not goal.is_open(as_of):
             continue
-        override = scenario.goal_overrides.get(goal.handle)
+        override = scenario.effective_goal_overrides.get(goal.handle)
         if override is None:
             found.append((goal, False))
             continue
@@ -164,7 +164,7 @@ def project_goals(
         cash = account is not None and account.atype.is_cash_like and not account.placeholder
         target = goal.target_amount
         current = min(target, goal_progress(db, goal, day_before).set_aside)
-        override = scenario.goal_overrides.get(goal.handle)
+        override = scenario.effective_goal_overrides.get(goal.handle)
         bought = override.purchase_on if override is not None and override.purchases else None
         by_month: list[Money] = []
         for index, (start, end) in enumerate(zip(months, ends, strict=True)):
@@ -220,7 +220,7 @@ def project_goals(
              if start <= goal.target_date <= end),
             None,
         )  # fmt: skip
-        override = scenario.goal_overrides.get(goal.handle)
+        override = scenario.effective_goal_overrides.get(goal.handle)
         purchase = override if override is not None and override.purchases else None
         balance = held_there = None
         if not cash and target_index is not None and account_close is not None:

@@ -1255,6 +1255,8 @@ class DbSQLite(ChangeVerification):
             assumption_sources=parent.assumption_sources(),
             account_assumption_sources=parent.account_assumption_sources(),
         )
+        # Its dated periods, estimates, drawdowns, and other items too, live.
+        scenario.attach_parent_items(parent)
         return scenario
 
     def get_scenario(self, handle: str) -> Scenario | None:

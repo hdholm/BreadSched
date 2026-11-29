@@ -8,6 +8,18 @@ GitHub releases.
 
 ## Unreleased
 
+- **A child scenario starts as its parent and keeps following it.** It inherited
+  only its parent's assumptions: its parent's retirement drawdowns, dated
+  assumptions, estimates and changes to baseline schedules, and savings-goal and
+  reimbursement changes were missing from it. A child now has all of them, including
+  what the parent inherits and later changes to the parent, each listed with the
+  scenario it comes from. Changing one in the child makes the child's own copy;
+  removing or clearing one leaves it out of the child only, and **Inherited items…**
+  (desktop), **Left out of this scenario** (browser), or `breadsched scenario …
+  inherited` brings it back. A child scenario saved before projects its parent's
+  items from now on. `breadsched scenario save --parent` now makes the new scenario
+  a child as the guide shows; it was ignored. A desktop using a shared book now
+  sees a child scenario's inherited assumptions too.
 - **A future change must reach an occurrence not yet entered.** A schedule on the
   8th, entered through December 8th, accepted a change on December 8th that would
   never take effect, since its next occurrence is January 8th. A change dated on or

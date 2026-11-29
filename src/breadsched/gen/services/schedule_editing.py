@@ -23,7 +23,7 @@ from ..engine.schedule import (
 )
 from ..lib.account import AccountClass
 from ..lib.money import Money
-from ..lib.scenario import Scenario, ScenarioSchedule
+from ..lib.scenario import Scenario, ScenarioSchedule, item_key
 from ..lib.scheduled import ScheduledTransaction
 from .contracts import ServiceError, ServiceResult
 from .due_review import NextOccurrence, next_occurrence
@@ -200,6 +200,11 @@ class ScenarioChangeView:
     classes: Mapping[str, AccountClass] = field(default_factory=dict)
     #: The baseline schedule it replaces, by name, when it replaces one.
     source_name: str | None = None
+    #: Its identity in the scenario (``scenario.item_key``), the scenario it comes
+    #: from, and whether that is the parent rather than this scenario.
+    key: str = ""
+    scenario_source: str = ""
+    inherited: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,15 +239,19 @@ def scenario_events(db: DbSQLite, scenario: str) -> ServiceResult[ScenarioEvents
     if found is None:
         return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
     changes = []
-    for item in found.schedule_overrides:
+    for item in found.effective_schedule_overrides:
         laid_out = editor_view(db, item)  # type: ignore[arg-type]
         source = db.get_scheduled(item.source_schedule) if item.source_schedule else None
+        key = item_key("schedule_overrides", item)
         changes.append(
             ScenarioChangeView(
                 item,
                 laid_out.projection,
                 laid_out.classes,
                 source.name if source is not None else None,
+                key=key,
+                scenario_source=found.item_source("schedule_overrides", key),
+                inherited=found.is_inherited("schedule_overrides", key),
             )
         )
     return ServiceResult.success(

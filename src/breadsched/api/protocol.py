@@ -173,6 +173,7 @@ from ..gen.services.scenarios import (
     SaveDrawdown,
     SavedScenario,
     SaveScenario,
+    SetInheritedItem,
     SetReimbursementOverride,
     SuppressScenarioSchedule,
 )
@@ -747,6 +748,10 @@ class BookApi(Protocol):
     def save_drawdown(self, request: SaveDrawdown) -> Drawdown: ...
 
     def remove_drawdown(self, scenario: str, drawdown: str) -> Drawdown: ...
+
+    def set_inherited_item(self, request: SetInheritedItem) -> Scenario:
+        """Leave out, or inherit again, an item a scenario inherits from its parent."""
+        ...
 
     def base_assumptions(self) -> Assumptions:
         """The book's base projection assumptions."""

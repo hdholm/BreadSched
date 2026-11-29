@@ -546,9 +546,25 @@ saved scenario as its assumption parent. Resolution walks that chain from Base t
 each parent and then applies the child's stable field/account overrides; provenance
 continues to name the scenario that supplied each effective value. Writes reject
 missing parents and cycles, and deletion refuses a scenario that still has children,
-so reparenting is always explicit. Dated periods and scenario events are local to
-their owning scenario; they are not inherited, because those lists have no identity
-that would let a child merge them unambiguously. An older record that stored a
+so reparenting is always explicit. Every other scenario item is inherited the same
+way (`Scenario.INHERITED_ITEM_KINDS`): dated periods, schedule overrides (estimates,
+alterations, suppressions), one-offs, opening overrides, goal and reimbursement
+overrides, and drawdowns. `item_key` gives each list item an identity (a period's
+start and end, an alteration's baseline schedule or an estimate's handle, a
+drawdown's handle; the keyed kinds use their dict key), so a child's own item of the
+same identity replaces the parent's, and `inherited_removals` (stored by kind and
+key) leaves an inherited one out. The store attaches the parent's effective items
+on load (`attach_parent_items`, beside its assumptions) and never stores them in the
+child; the engines read `effective_*`, which is the parent's kept items then the
+child's own (a child's period applies after the parent's on the same start). Over
+the book server a scenario travels in `wire_serialize` form, the stored form plus
+what it resolved, so a remote client sees the same inheritance. `set_inherited_item`
+leaves out or restores one item; removing a drawdown or deleting a period removes
+the inherited one as well, and clearing a goal or reimbursement change leaves the
+parent's out, so each reads as "not in this scenario". Skipping an inherited
+estimate's occurrence from a child's Plan copies the estimate into that child. An
+older record has no removals, so its children simply begin to see their parents'
+items. An older record that stored a
 complete assumption snapshot loads each stored value as a local override, so an
 established forecast cannot change on upgrade.
 
@@ -756,8 +772,8 @@ planned events, then applies an ordinary scenario-only `ONE_OFF` placeholder eve
 is a retirement distribution), the conservation bridge, and month detail need no
 special case. A withdrawal is capped at the balance, with one "runs out of money"
 warning; a rule whose account is not a projected holding, or whose target is not
-projected spendable cash, is left out with a warning. Drawdowns never post, are not
-Plan rows, and are not inherited by child scenarios. Rules are stored inside the
+projected spendable cash, is left out with a warning. Drawdowns never post and are
+not Plan rows; a child scenario inherits them like its other items. Rules are stored inside the
 scenario's serialized document, so there is no schema change; a version without
 drawdowns ignores them and drops them if it saves that scenario.
 `services.scenarios.save_drawdown` and `remove_drawdown` own validation and writes:

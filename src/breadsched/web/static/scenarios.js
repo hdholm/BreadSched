@@ -1,5 +1,35 @@
 // Scenarios: dated events, assumptions, and the scenario manager.
 
+// A child scenario inherits its parent's items, live: each list names an
+// inherited item's source, and leftOutTable lists the inherited items a scenario
+// leaves out, each with Inherit again.
+function originNote(item) {
+  return item.inherited ? `From ${item.scenario_source}` : "This scenario";
+}
+
+async function setInherited(handle, kind, key, inherit) {
+  await post("/api/scenario/inherited", { handle, kind, key, inherit });
+}
+
+function leftOutTable(handle, kind, rows, describe) {
+  if (!rows || !rows.length) return null;
+  return el("div", { class: "left-out" },
+    el("h4", {}, "Left out of this scenario"),
+    table(["Item", "From", "Action"], rows.map((row) => el("tr", {},
+      el("td", {}, describe(row)),
+      el("td", {}, row.scenario_source),
+      el("td", {}, el("button", {
+        class: "action", type: "button",
+        onclick: async () => {
+          try {
+            await setInherited(handle, kind, row.key, true);
+            say("Inherited again.");
+            render();
+          } catch (error) { say(error.message, "error"); }
+        },
+      }, "Inherit again"))))));
+}
+
 async function scenarioEventPanel(handle, fromMonth) {
   const data = await get(`/api/scenario/events?handle=${encodeURIComponent(handle)}`);
   const mode = state.scenarioEvent;
@@ -106,13 +136,25 @@ async function scenarioEventPanel(handle, fromMonth) {
     refreshOccurrenceOptions();
     editor = form;
   }
-  const changes = data.changes.length ? table(["Change", "Baseline", "State"],
+  const changes = data.changes.length ? table(["Change", "Baseline", "State", "Source", "Action"],
     data.changes.map((change) => el("tr", {},
       el("td", {}, change.name),
       el("td", {}, change.source_name || "Scenario-only estimate"),
-      el("td", {}, change.enabled ? "Active" : "Suppressed"))))
+      el("td", {}, change.enabled ? "Active" : "Suppressed"),
+      el("td", {}, originNote(change)),
+      el("td", {}, change.inherited ? el("button", {
+        class: "action", type: "button",
+        onclick: async () => {
+          try {
+            await setInherited(handle, "schedule_overrides", change.key, false);
+            say("Left out of this scenario.");
+            render();
+          } catch (error) { say(error.message, "error"); }
+        },
+      }, "Leave out") : ""))))
     : el("p", { class:"note" }, "No scenario-specific recurring changes yet.");
-  return el("div", {class:"panel scenario-events"}, el("h3",{},`Scenario events — ${data.scenario.name}`), actions, editor, changes);
+  const leftOut = leftOutTable(handle, "schedule_overrides", data.left_out, (row) => row.name || row.key);
+  return el("div", {class:"panel scenario-events"}, el("h3",{},`Scenario events — ${data.scenario.name}`), actions, editor, changes, leftOut);
 }
 
 const ASSUMPTION_FIELDS = [
@@ -322,11 +364,12 @@ async function showScenarios() {
         el("td", {}, period.end || "onward"),
         el("td", {}, period.description || changed),
         el("td", { class: "muted" }, changed),
+        el("td", {}, originNote(period)),
         el("td", {},
           el("div", { class: "toolbar compact" },
             el("button", {
               class: "action", type: "button",
-              onclick: () => { state.scenarioPeriod = period.index; render(); },
+              onclick: () => { state.scenarioPeriod = period.key; render(); },
             }, "Edit"),
             el("button", {
               class: "action destructive", type: "button",
@@ -335,6 +378,7 @@ async function showScenarios() {
                 try {
                   await post("/api/scenario/period/delete", {
                     handle: selected.handle, index: period.index,
+                    inherited_key: period.inherited ? period.key : null,
                   });
                   state.scenarioPeriod = null;
                   say("Dated assumption period deleted.");
@@ -347,7 +391,7 @@ async function showScenarios() {
   let periodEditor = null;
   if (!base && state.scenarioPeriod !== null) {
     const editing = state.scenarioPeriod === "new" ? null
-      : selected.periods.find((period) => period.index === state.scenarioPeriod);
+      : selected.periods.find((period) => period.key === state.scenarioPeriod);
     if (state.scenarioPeriod !== "new" && !editing) state.scenarioPeriod = null;
     else {
       const assumptions = Object.fromEntries(ASSUMPTION_FIELDS.map(([, field]) =>
@@ -360,6 +404,7 @@ async function showScenarios() {
           await post("/api/scenario/period/save", {
             handle: selected.handle,
             index: editing ? editing.index : null,
+            inherited_key: editing && editing.inherited ? editing.key : null,
             start: values.get("start"), end: values.get("end"),
             description: values.get("description"), ...rates,
             per_account: readAccountAssumptions(
@@ -407,7 +452,7 @@ async function showScenarios() {
       el("label", {}, "Scenario ", picker)),
     el("h2", {}, "Manage scenarios"),
     el("p", { class: "note" },
-      "Base scenario assumptions apply to the default plan. Saved scenarios can inherit assumptions from Base or another saved scenario, then keep deliberate local overrides. Dated assumptions and scenario events remain local."),
+      "Base scenario assumptions apply to the default plan. A saved scenario inherits everything from its parent (Base or another saved scenario): its assumptions, dated assumptions, scenario events, drawdowns, and goal and reimbursement changes, including later changes to the parent. Change or leave out anything in the scenario itself; the parent is unchanged."),
     el("div", { class: "panel scenario-panel" }, form),
     base
       ? el("p", { class: "note" },
@@ -421,10 +466,19 @@ async function showScenarios() {
               onclick: () => { state.scenarioPeriod = "new"; render(); },
             }, "Add dated assumptions…")),
           periodRows.length
-            ? table(["Start", "Through", "Description", "Overrides", "Action"], periodRows)
+            ? table(["Start", "Through", "Description", "Overrides", "Source", "Action"], periodRows)
             : el("p", { class: "note" }, "No dated assumption periods."),
+          leftOutTable(selected.handle, "assumption_periods",
+            (selected.left_out || {}).assumption_periods,
+            (row) => `${row.item.start} — ${row.item.end || "onward"}${row.item.description ? `: ${row.item.description}` : ""}`),
           periodEditor,
-          drawdownSection(data, selected)));
+          drawdownSection(data, selected),
+          leftOutTable(selected.handle, "goal_overrides",
+            (selected.left_out || {}).goal_overrides,
+            (row) => `Savings goal change: ${(data.left_out_names || {})[row.key] || row.key}`),
+          leftOutTable(selected.handle, "reimbursement_overrides",
+            (selected.left_out || {}).reimbursement_overrides,
+            (row) => `Expected reimbursement change: ${(data.left_out_names || {})[row.key] || row.key}`)));
 }
 
 // Retirement drawdowns: monthly withdrawals a saved scenario projects from a
@@ -445,6 +499,7 @@ function drawdownSection(data, selected) {
     el("td", {}, drawdown.start),
     el("td", {}, drawdown.end || "onward"),
     el("td", {}, describe(drawdown)),
+    el("td", {}, originNote(drawdown)),
     el("td", {},
       el("div", { class: "toolbar compact" },
         el("button", {
@@ -546,9 +601,11 @@ function drawdownSection(data, selected) {
         onclick: () => { state.scenarioDrawdown = "new"; render(); },
       }, "Add drawdown…")),
     rows.length
-      ? table(["From", "Into", "Start", "Through", "Withdraws", "Action"], rows)
+      ? table(["From", "Into", "Start", "Through", "Withdraws", "Source", "Action"], rows)
       : el("p", { class: "note" }, sources.length && targets.length
         ? "No drawdowns. Add one to model living on retirement or investment savings."
         : "A drawdown needs a retirement or investment account and a cash account."),
+    leftOutTable(selected.handle, "drawdowns", (selected.left_out || {}).drawdowns,
+      (row) => `${nameOf(row.item.account)} → ${nameOf(row.item.into)}, ${row.item.start}: ${describe(row.item)}`),
     editor);
 }

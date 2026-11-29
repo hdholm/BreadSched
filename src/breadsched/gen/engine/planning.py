@@ -21,7 +21,7 @@ from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass
 from ..lib.money import Money
 from ..lib.recurrence import add_months
-from ..lib.scenario import OneOff, Scenario, ScenarioSchedule
+from ..lib.scenario import OneOff, Scenario, ScenarioSchedule, item_key
 from ..lib.scheduled import ScheduledTransaction
 from ..lib.transaction import (
     InvestmentActivityKind,
@@ -533,7 +533,7 @@ def _scenario_scheduled_events(
 ) -> list[PlannedEvent]:
     linked = occurrence_actuals(db)
     found: list[PlannedEvent] = []
-    for schedule in scenario.schedule_overrides:
+    for schedule in scenario.effective_schedule_overrides:
         if not schedule.enabled:
             continue
         for when in schedule.recurrence.occurrences(end, since=start):
@@ -578,7 +578,7 @@ def scenario_events(
     """
     replaced = {
         item.source_schedule
-        for item in scenario.schedule_overrides
+        for item in scenario.effective_schedule_overrides
         if item.source_schedule is not None
     }
     events = scheduled_events(
@@ -591,7 +591,7 @@ def scenario_events(
     events.extend(_scenario_scheduled_events(db, scenario, start, end))
     events.extend(
         _one_off_event(item, index)
-        for index, item in enumerate(scenario.one_offs)
+        for index, item in enumerate(scenario.effective_one_offs)
         if start <= item.when <= end
     )
     events.extend(goal_purchase_events(db, scenario, start, end))
@@ -753,7 +753,7 @@ def goal_purchase_events(
     never posts, and like other one-offs its amount is not escalated.
     """
     found: list[PlannedEvent] = []
-    for handle, override in scenario.goal_overrides.items():
+    for handle, override in scenario.effective_goal_overrides.items():
         if override.excluded or not override.purchases:
             continue
         assert override.purchase_on is not None and override.purchase_account is not None
@@ -900,10 +900,23 @@ def skip_occurrence(db: DbSQLite, event: PlannedEvent) -> PlannedEvent:
         return event
 
     if event.source is EventSource.SCENARIO_SCHEDULE:
-        for scenario in db.iter_scenarios():
-            for scenario_schedule in scenario.schedule_overrides:
+        # The event's key names the scenario it was planned in: the skip belongs to
+        # that scenario, never to the parent it may inherit the estimate from.
+        parts = event.key.split(":")
+        planned_in = parts[1] if len(parts) > 2 and parts[0] == "scenario" else None
+        scenarios = (
+            [found] if planned_in and (found := db.get_scenario(planned_in)) else []
+        ) or list(db.iter_scenarios())
+        for scenario in scenarios:
+            for scenario_schedule in scenario.effective_schedule_overrides:
                 if scenario_schedule.handle != event.source_handle:
                     continue
+                if scenario.is_inherited(
+                    "schedule_overrides", item_key("schedule_overrides", scenario_schedule)
+                ):
+                    # Skipped here only: this scenario's own copy, skip and all.
+                    scenario_schedule = ScenarioSchedule.from_dict(scenario_schedule.serialize())
+                    scenario.schedule_overrides.append(scenario_schedule)
                 if when not in scenario_schedule.skipped:
                     scenario_schedule.skipped.append(when)
                     scenario_schedule.skipped.sort()

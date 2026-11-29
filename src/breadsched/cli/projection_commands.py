@@ -21,10 +21,12 @@ from ..gen.lib import (
     Money,
     Scenario,
 )
+from ..gen.lib.scenario import INHERITED_ITEM_KINDS, item_key
 from ..gen.services import (
     SaveDrawdown,
     SaveScenario,
     SaveScenarioAssumptions,
+    SetInheritedItem,
 )
 from ..presentation import (
     goal_milestone_text,
@@ -331,7 +333,71 @@ def _named_scenario(book: BookApi, name: str) -> Scenario:
     return found
 
 
+def _inherited_rows(scenario: Scenario) -> list[dict[str, object]]:
+    """Every item ``scenario`` inherits, and whether it keeps, replaces, or leaves it out."""
+    rows: list[dict[str, object]] = []
+    for kind in INHERITED_ITEM_KINDS:
+        items = scenario.inherited_items(kind)
+        keys = list(items) if isinstance(items, dict) else [item_key(kind, i) for i in items]
+        removed = scenario.inherited_removals.get(kind, set())
+        for key in keys:
+            state = (
+                "left out"
+                if key in removed
+                else "inherited"
+                if scenario.is_inherited(kind, key)
+                else "replaced"
+            )
+            rows.append(
+                {
+                    "kind": kind,
+                    "key": key,
+                    "from": scenario.inherited_source(kind, key) or "",
+                    "state": state,
+                }
+            )
+    return rows
+
+
+def _cmd_inherited(args: argparse.Namespace) -> int:
+    if args.leave_out and args.inherit:
+        raise CommandError("give --leave-out or --inherit, not both")
+    change = args.leave_out or args.inherit
+    with book_api(args, "w" if change else "r") as book:
+        if not args.name:
+            raise CommandError("inherited needs --name")
+        scenario = _named_scenario(book, args.name)
+        if change:
+            kind, _sep, key = change.partition(":")
+            rows = [
+                row
+                for row in _inherited_rows(scenario)
+                if row["kind"] == kind and str(row["key"]).startswith(key)
+            ]
+            exact = [row for row in rows if row["key"] == key]
+            if len(exact or rows) != 1:
+                raise CommandError(f"no single inherited {kind} item matches {key!r}")
+            (row,) = exact or rows
+            scenario = book.set_inherited_item(
+                SetInheritedItem(scenario.handle, kind, str(row["key"]), bool(args.inherit))
+            )
+        rows = _inherited_rows(scenario)
+        emit(
+            rows,
+            args,
+            table(
+                [[str(r["kind"]), str(r["key"]), str(r["from"]), str(r["state"])] for r in rows],
+                ["kind", "key", "from", "state"],
+            )
+            if rows
+            else f"{scenario.name!r} inherits nothing from a parent scenario",
+        )
+    return 0
+
+
 def cmd_scenario(args: argparse.Namespace) -> int:
+    if args.action == "inherited":
+        return _cmd_inherited(args)
     if args.action == "list":
         with book_api(args, "r") as book:
             scenarios = book.scenarios()
@@ -375,25 +441,62 @@ def cmd_scenario(args: argparse.Namespace) -> int:
     with book_api(args, "w") as book:
         if args.action == "save":
             existing = next((item for item in book.scenarios() if item.name == args.name), None)
-            scenario = existing or Scenario(name=args.name)
-            scenario.years = args.years or scenario.years
-            scenario.start = parse_date(args.start) or scenario.start
-            updated = Assumptions(
-                income_growth=args.income_growth,
-                expense_inflation=args.inflation,
-                investment_return=args.investment_return,
-                cash_interest=args.cash_interest,
-            )
-            scenario.assumptions = updated
-            scenario.assumption_overrides.update(
-                {
-                    "income_growth",
-                    "expense_inflation",
-                    "investment_return",
-                    "cash_interest",
-                    "liability_interest",
-                }
-            )
+            given = {
+                field: value
+                for field, value in (
+                    ("income_growth", args.income_growth),
+                    ("expense_inflation", args.inflation),
+                    ("investment_return", args.investment_return),
+                    ("cash_interest", args.cash_interest),
+                )
+                if value is not None
+            }
+            if existing is None and args.parent:
+                # A child of Base or a saved scenario: it inherits everything, its
+                # assumptions included, except the rates given here.
+                parent_name = str(args.parent).strip()
+                parent = (
+                    None if parent_name.casefold() == "base" else _named_scenario(book, parent_name)
+                )
+                scenario = Scenario.derived_from_base(
+                    book.base_assumptions() if parent is None else parent.effective_assumptions(),
+                    name=args.name,
+                    parent_handle=parent.handle if parent is not None else None,
+                )
+                if parent is not None:
+                    scenario.start, scenario.years = parent.start, parent.years
+                scenario.years = args.years or scenario.years
+                scenario.start = parse_date(args.start) or scenario.start
+                for field, value in given.items():
+                    scenario.set_assumption_override(field, value)
+            elif existing is not None and existing.inherits_base_assumptions:
+                scenario = existing
+                scenario.years = args.years or scenario.years
+                scenario.start = parse_date(args.start) or scenario.start
+                for field, value in given.items():
+                    scenario.set_assumption_override(field, value)
+            else:
+                scenario = existing or Scenario(name=args.name)
+                scenario.years = args.years or scenario.years
+                scenario.start = parse_date(args.start) or scenario.start
+                updated = Assumptions(
+                    income_growth=args.income_growth or _ASSUMPTION_DEFAULTS["income_growth"],
+                    expense_inflation=args.inflation or _ASSUMPTION_DEFAULTS["inflation"],
+                    investment_return=(
+                        args.investment_return or _ASSUMPTION_DEFAULTS["investment_return"]
+                    ),
+                    cash_interest=args.cash_interest or _ASSUMPTION_DEFAULTS["cash_interest"],
+                )
+                scenario.assumptions = updated
+                scenario.assumption_overrides.update(
+                    {
+                        "income_growth",
+                        "expense_inflation",
+                        "investment_return",
+                        "cash_interest",
+                        "liability_interest",
+                    }
+                )
             saved = book.save_scenario_assumptions(
                 SaveScenarioAssumptions(
                     scenario,
@@ -455,7 +558,14 @@ def cmd_drawdown(args: argparse.Namespace) -> int:
         scenario = _named_scenario(book, args.scenario)
         names = {record.account.handle: record.full_name for record in book.accounts()}
         if args.action == "list":
-            rows = [_drawdown_json(names, item) for item in scenario.drawdowns]
+            rows = [
+                {
+                    **_drawdown_json(names, item),
+                    "scenario_source": scenario.item_source("drawdowns", item.handle),
+                    "inherited": scenario.is_inherited("drawdowns", item.handle),
+                }
+                for item in scenario.effective_drawdowns
+            ]
             emit(
                 rows,
                 args,
@@ -473,10 +583,11 @@ def cmd_drawdown(args: argparse.Namespace) -> int:
                                 else f"{row['annual_amount']}/yr"
                                 + (" + inflation" if row["escalate"] else "")
                             ),
+                            str(row["scenario_source"]),
                         ]
                         for row in rows
                     ],
-                    ["handle", "from", "into", "start", "end", "withdraws"],
+                    ["handle", "from", "into", "start", "end", "withdraws", "source"],
                 ),
             )
             return 0
@@ -484,7 +595,9 @@ def cmd_drawdown(args: argparse.Namespace) -> int:
             if not args.handle:
                 raise CommandError("remove needs --handle")
             matches = [
-                item.handle for item in scenario.drawdowns if item.handle.startswith(args.handle)
+                item.handle
+                for item in scenario.effective_drawdowns
+                if item.handle.startswith(args.handle)
             ]
             if len(matches) != 1:
                 raise CommandError(f"no single drawdown matches {args.handle!r}")
@@ -496,7 +609,9 @@ def cmd_drawdown(args: argparse.Namespace) -> int:
         handle = None
         if args.handle:
             matches = [
-                item.handle for item in scenario.drawdowns if item.handle.startswith(args.handle)
+                item.handle
+                for item in scenario.effective_drawdowns
+                if item.handle.startswith(args.handle)
             ]
             if len(matches) != 1:
                 raise CommandError(f"no single drawdown matches {args.handle!r}")
@@ -893,11 +1008,27 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
         return 0
 
 
-def assumption_flags(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("--income-growth", default="0.03", help="annual, e.g. 0.03")
-    sub.add_argument("--inflation", default="0.025", help="annual expense inflation")
-    sub.add_argument("--investment-return", default="0.06", help="annual, nominal")
-    sub.add_argument("--cash-interest", default="0.01")
+#: The rates an assumption flag left out stands for, where nothing is inherited.
+_ASSUMPTION_DEFAULTS = {
+    "income_growth": "0.03",
+    "inflation": "0.025",
+    "investment_return": "0.06",
+    "cash_interest": "0.01",
+}
+
+
+def assumption_flags(sub: argparse.ArgumentParser, *, defaults: bool = True) -> None:
+    """The rate flags; without ``defaults`` a flag left out is None (not given)."""
+
+    def default(name: str) -> str | None:
+        return _ASSUMPTION_DEFAULTS[name] if defaults else None
+
+    sub.add_argument("--income-growth", default=default("income_growth"), help="annual, e.g. 0.03")
+    sub.add_argument("--inflation", default=default("inflation"), help="annual expense inflation")
+    sub.add_argument(
+        "--investment-return", default=default("investment_return"), help="annual, nominal"
+    )
+    sub.add_argument("--cash-interest", default=default("cash_interest"))
 
 
 def register(add: AddCommand) -> None:
@@ -924,12 +1055,22 @@ def register(add: AddCommand) -> None:
     project_cmd.set_defaults(func=cmd_project)
 
     scenario = add("scenario", "Save, list, reparent or delete projection scenarios")
-    scenario.add_argument("action", choices=["list", "save", "reparent", "delete"])
+    scenario.add_argument("action", choices=["list", "save", "reparent", "delete", "inherited"])
     scenario.add_argument("--name")
+    scenario.add_argument(
+        "--leave-out",
+        metavar="KIND:KEY",
+        help="with inherited: leave this inherited item out of the scenario",
+    )
+    scenario.add_argument(
+        "--inherit",
+        metavar="KIND:KEY",
+        help="with inherited: inherit again an item the scenario leaves out",
+    )
     scenario.add_argument("--parent", help="parent scenario name, or Base")
     scenario.add_argument("--years", type=int)
     scenario.add_argument("--start")
-    assumption_flags(scenario)
+    assumption_flags(scenario, defaults=False)
     add_server_options(scenario)
     scenario.set_defaults(func=cmd_scenario)
 
