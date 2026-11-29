@@ -1039,7 +1039,9 @@ Groups are listed in the order you give them. An asset whose linked loan is in t
 same group (a loan's linked asset is set on the loan; choosing either one brings the
 other into the group) has one row: the asset's value, what its loans owe, its
 equity, loan-to-value, and loan end, with each loan named when you hover over the
-row. The loan is not a row of its own.
+row. The loan is not a row of its own. A liability's balance, and the total of a
+group of liabilities only, is what is owed, so it is under **Owed** rather than
+Value or Equity / total.
 
 When there are no committed outgoings, Emergency fund and Months covered say
 “No committed outgoings” instead of presenting zero as a measured need or duration.

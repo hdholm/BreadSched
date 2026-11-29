@@ -398,6 +398,11 @@ def _groups_blocks(board: Dashboard) -> tuple[Block, ...]:
     for group in board.groups:
         ratio = group.report_loan_to_value
         total = group.report_equity if group.report_equity is not None else group.report_total
+        # A group of liabilities only owes: its total is under Owed, not Equity.
+        owes = group.kind == "liability" and group.value is None
+        owed = total if owes else group.report_debt
+        if owes:
+            total = None
         hint = "\n".join(
             [
                 group.path or group.name,
@@ -416,8 +421,8 @@ def _groups_blocks(board: Dashboard) -> tuple[Block, ...]:
                         hint=hint,
                     ),
                     _amount(group.report_value),
-                    _amount(group.report_debt),
-                    _amount(total),
+                    _amount(owed),
+                    _amount(total) if not owes else _text(""),
                     Cell(f"{ratio:.1%}" if ratio is not None else "", numeric=True),
                     _text(group.loan_end or ""),
                 ),
@@ -445,8 +450,14 @@ def _groups_blocks(board: Dashboard) -> tuple[Block, ...]:
                                 ]
                             ).strip(),
                         ),
-                        _amount(account.total),
-                        _amount(debt) if account.loans else _text(""),
+                        # A liability's balance is what it owes; anything else's is
+                        # its value.
+                        _text("") if account.liability else _amount(account.total),
+                        _amount(account.total)
+                        if account.liability
+                        else _amount(debt)
+                        if account.loans
+                        else _text(""),
                         _amount(equity) if account.loans else _text(""),
                         Cell(f"{ratio:.1%}" if ratio is not None else "", numeric=True),
                         _text(account.loan_end or ""),
