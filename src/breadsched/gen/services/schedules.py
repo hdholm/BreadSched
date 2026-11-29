@@ -600,7 +600,7 @@ def _candidate_errors(
     unique_dates(candidate.skipped, "schedule.skipped.duplicate", "skipped")
     if any(not _on_recurrence(recurrence, when) for when in candidate.skipped):
         errors.append(ServiceError("schedule.skipped.not_occurrence", ("skipped",)))
-    errors.extend(_version_errors(db, candidate))
+    errors.extend(_version_errors(db, candidate, existing))
 
     if isinstance(existing, ScheduledTransaction):
         editability = schedule_engine.schedule_editability(db, existing)
@@ -648,15 +648,24 @@ def _candidate_errors(
 
 
 def _version_errors(
-    db: DbSQLite, candidate: ScheduledTransaction | ScenarioSchedule
+    db: DbSQLite,
+    candidate: ScheduledTransaction | ScenarioSchedule,
+    existing: ScheduledTransaction | ScenarioSchedule | None = None,
 ) -> list[ServiceError]:
     """Each version names one date or month once, has at least two legs in existing
     accounts, reads its formulas, and balances (its fixed legs exactly; with
     formulas, on its first occurrence). A ``from`` version starts on or after the
     schedule; a ``once`` version and a skip are on occurrences, never the same one.
+
+    A dated version added or changed must also be dated after the last occurrence
+    already entered: entering continues the day after it, so a change on or before
+    that date would never take effect. A version kept unchanged from before stays,
+    since it records what earlier occurrences were.
     """
     errors: list[ServiceError] = []
     recurrence = candidate.recurrence
+    entered_through = getattr(candidate, "last_posted", None)
+    kept = list(existing.versions) if existing is not None else []
     seen: set[tuple] = set()
     for index, version in enumerate(candidate.versions):
         path = f"versions.{index}"
@@ -688,6 +697,13 @@ def _version_errors(
                 errors.append(
                     ServiceError("schedule.occurrence_conflict", ("skipped", f"{path}.start"))
                 )
+        if (
+            entered_through is not None
+            and version.start is not None
+            and version.start <= entered_through
+            and version not in kept
+        ):
+            errors.append(ServiceError("schedule.versions.already_entered", (f"{path}.start",)))
         if all(not split.formula for split in version.splits):
             if sum((split.amount or Money(0) for split in version.splits), Money(0)):
                 errors.append(ServiceError("schedule.versions.unbalanced", (f"{path}.splits",)))

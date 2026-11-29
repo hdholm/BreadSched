@@ -4306,6 +4306,40 @@ class TestScheduleEntry:
             Money("-1800.00"),
         ]
 
+    def test_a_version_on_an_entered_occurrence_is_refused(self, app, window, populated_book):
+        """Entered through December 8th, a schedule on the 8th next runs January 8th,
+        so a version dated December 8th would never take effect: Add version says
+        so and names the next occurrence, and that date is accepted."""
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        app.open_book(populated_book)
+        bank = app.db.get_account_by_name("Assets:Checking Account")
+        rent = app.db.get_account_by_name("Expenses:Rent")
+        assert bank is not None and rent is not None
+        source = ScheduledTransaction(
+            name="Bill on the 8th",
+            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 8)),
+            splits=[
+                ScheduledSplit(rent.handle, Money("100.00")),
+                ScheduledSplit(bank.handle, Money("-100.00")),
+            ],
+        )
+        source.last_posted = date(2026, 12, 8)
+        with app.db.transaction("add schedule") as txn:
+            app.db.add_scheduled(source, txn)
+        dialog = ScheduleDialog(window, app.db, source=source)
+        editor = dialog.versions_editor
+        editor.kind.set_selected(1)  # On one date only
+        editor.when_entry.set_text("2026-12-08")
+        assert editor.add_version() is None
+        assert len(editor) == 0
+        text = editor.message.get_text()
+        assert "already entered" in text and shown_date(date(2027, 1, 8)) in text
+        editor.when_entry.set_text("2027-01-08")
+        assert editor.add_version() is not None
+        dialog.destroy()
+
     def test_an_unbalanced_version_is_reported_and_named(self, app, window, populated_book):
         from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
 

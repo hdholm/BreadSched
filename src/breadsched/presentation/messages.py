@@ -546,6 +546,10 @@ _SERVICE_MESSAGES = {
     "schedule.versions.too_few": "A version needs at least two legs",
     "schedule.versions.before_start": "A version cannot start before the schedule does",
     "schedule.versions.not_occurrence": "A one-time version's date is not a scheduled occurrence",
+    "schedule.versions.already_entered": (
+        "A change dated on or before the last occurrence already entered would never "
+        "take effect; date it on the next occurrence or later"
+    ),
     "schedule.versions.unbalanced": "A version's legs do not balance",
     "schedule.versions.formula": "Check the formula in a version's leg",
     "schedule.read_only": "This imported schedule is read-only",

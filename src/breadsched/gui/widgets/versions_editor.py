@@ -207,6 +207,17 @@ class VersionsEditor(Gtk.Box):
             self.message.set_text("There is already a version for that date or month.")
             return None
         schedule = self.draft()
+        entered = getattr(schedule, "last_posted", None)
+        if start is not None and entered is not None and start <= entered:
+            # Entering continues the day after the last occurrence entered, so a
+            # version dated then or before would never take effect.
+            following = schedule.recurrence.next_after(entered) if schedule else None
+            self.message.set_text(
+                f"Occurrences through {shown_date(entered)} are already entered; date "
+                "the version "
+                + (f"{shown_date(following)} or later." if following else "after that.")
+            )
+            return None
         if schedule is None:
             version = ScheduledVersion(kind, [], start=start, month=month)
         else:

@@ -757,7 +757,9 @@ amount there may be a formula such as `base * 1.2` (see
 [Versions of a scheduled transaction](../USER_GUIDE.md#versions-of-a-scheduled-transaction)).
 To add one, choose its kind (**From a date on**, **On one date only**, or **Every
 year in a month**), its date or month, and **Add version**: it starts as the
-schedule then is, a month's as every leg `base * 1.0`. **Remove version** removes
+schedule then is, a month's as every leg `base * 1.0`. A date on or before the
+last occurrence already entered is refused there, naming the next occurrence.
+**Remove version** removes
 the chosen one. To leave a leg out, clear its cells, in any order. An account cell
 takes an account that exists, or none, as in the register; an amount that does not
 work out yet can be left and corrected later, and you can choose another version
