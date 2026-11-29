@@ -1031,7 +1031,9 @@ class TestPlanningFlowClassification:
         bridge = {row.kind: row.planned[0] for row in report.cash_bridge}
 
         assert bridge[activity.CashBridgeKind.EXPENSE] == Money("-100.00")
-        assert bridge[activity.CashBridgeKind.OTHER] == Money("100.00")
+        # Charged to a card with no payment settings: named, not left in Other.
+        assert bridge[activity.CashBridgeKind.CARD_CHARGES] == Money("100.00")
+        assert activity.CashBridgeKind.OTHER not in bridge
         assert report.cash_bridge_grand_total(activity.PlanMeasure.PLANNED) == Money(0)
         assert report.operating_net_grand_total(activity.PlanMeasure.PLANNED) == Money("-100")
 

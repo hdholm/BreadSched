@@ -35,8 +35,7 @@ from .planning import (
     EventStatus,
     PlannedEvent,
     PlannedSplit,
-    scenario_events,
-    scheduled_events,
+    plan_events,
 )
 from .receivables import plan_adjustments
 
@@ -87,6 +86,12 @@ class CashBridgeKind(str, Enum):
     BENEFIT_FUNDING = "benefit_funding"
     DEBT_PRINCIPAL = "debt_principal"
     ESCROW_FUNDING = "escrow_funding"
+    #: Income or spending booked on a card: no cash moves until the card is paid.
+    CARD_CHARGES = "card_charges"
+    #: Cash paid to a card or a loan, beyond any classified principal.
+    CARD_PAYMENTS = "card_payments"
+    #: Cash moved to or from another asset, or borrowed, with no planning purpose.
+    TRANSFERS = "transfers"
     OTHER = "other"
 
     @property
@@ -99,7 +104,10 @@ class CashBridgeKind(str, Enum):
             CashBridgeKind.BENEFIT_FUNDING: "Benefit / FSA funding",
             CashBridgeKind.DEBT_PRINCIPAL: "Debt principal",
             CashBridgeKind.ESCROW_FUNDING: "Escrow funding",
-            CashBridgeKind.OTHER: "Other cash timing / financing",
+            CashBridgeKind.CARD_CHARGES: "Charged to cards (paid later)",
+            CashBridgeKind.CARD_PAYMENTS: "Card and loan payments",
+            CashBridgeKind.TRANSFERS: "Transfers to and from other accounts",
+            CashBridgeKind.OTHER: "Other cash timing",
         }[self]
 
 
@@ -799,11 +807,7 @@ def build_activity_report(
     effective_as_of = as_of or date.today()
     converter = ReportingConverter(db, effective_as_of)
 
-    planned = (
-        scenario_events(db, scenario, start, end)
-        if scenario is not None
-        else scheduled_events(db, start, end, include_actualized=True)
-    )
+    planned = plan_events(db, scenario, start, end)
     for event in planned:
         bucket = _index_for(periods, event.planned_date)
         if bucket is None:

@@ -90,6 +90,14 @@ hundreds of windows from a dozen workers on the compositor and crashed GTK insid
 its Wayland event dispatch, a failure that neither CI nor `make` (both on Xvfb)
 could show.
 
+The GTK4 interface CI job runs the GTK tests twice, serially (the deterministic
+diagnostic path) and in two xdist workers under a session bus, then the rest of the
+suite with a display present (`-m "not gui and not performance" -n auto`;
+performance tests time themselves in their own job). The serial run of the whole
+suite that used to follow ran every GTK test a third time, over half an hour; a test
+in `test_gui.py` checks the job's commands. Most GTK tests share one imported book
+per process, each test copying it (`populated_book`).
+
 GUI tests distinguish an unavailable GTK4 runtime from a code failure. Both missing
 PyGObject (`ImportError`) and an installed PyGObject without the GTK4 typelib
 (`ValueError` from `gi.require_version`) skip the GTK module cleanly; once GTK4 is
