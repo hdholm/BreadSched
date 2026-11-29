@@ -81,3 +81,16 @@ scrollbar.horizontal slider {
 @keyframes attention-pulse { 0% { box-shadow: 0 0 0 0 alpha(@accent_bg_color, 0.8); }
   100% { box-shadow: 0 0 0 8px alpha(@accent_bg_color, 0); } }
 button.attention { animation: attention-pulse 0.8s ease-out 2; }
+
+/* The Plan's sections and totals: a larger title with a rule and space above it,
+   and a rule over each total row, so a total never reads as part of the next
+   title. */
+.plan-section-title {
+  font-size: 1.2em;
+  padding-top: 2px;
+}
+
+.plan-total {
+  border-top: 1px solid alpha(currentColor, 0.35);
+  padding-top: 2px;
+}

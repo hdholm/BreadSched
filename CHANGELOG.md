@@ -8,6 +8,10 @@ GitHub releases.
 
 ## Unreleased
 
+- **The desktop Plan's sections stand apart, and its headings stay put.** Each
+  section's title has a line of its own under a rule, with a rule over each total,
+  so a total no longer reads as part of the next title; the period headings stay in
+  place while the rows scroll.
 - **A Dashboard group of liabilities shows what it owes under Owed.** Its total
   was under Equity / total, and each liability's balance under Value.
 - **A security account's Balance is its shares.** In Accounts, a commodity

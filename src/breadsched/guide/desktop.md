@@ -821,7 +821,10 @@ Next** for a schedule that buys shares asks for their price the same way. See
 ## Plan and projection
 
 Set the Plan controls and apply them; they are yours, shared with the browser when you
-use it on this computer, while anyone else the book is shared with keeps their own. Select a
+use it on this computer, while anyone else the book is shared with keeps their own. The
+table's period headings stay in place while its rows scroll, and each section (the
+spendable cash bridge, Income, Expenses, and the informational sections) starts with
+its title on a line of its own, under a rule, with a rule over each total. Select a
 value to inspect its occurrences and actual splits, and use **Resolve Actuals…** (a
 toolbar icon while Plan is shown; the line under the Plan summary counts the actuals
 in its range still to match) to match an actual, mark it unexpected, or review it.
