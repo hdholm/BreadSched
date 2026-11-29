@@ -61,6 +61,10 @@ _ASSUMPTIONS = [
 ]
 
 
+#: The assumptions column's width, wide enough for each slider and its percentage.
+_ASSUMPTIONS_WIDTH = 300
+
+
 class ProjectionView(BaseView):
     """Multi-year forecast with live assumptions and saved scenarios."""
 
@@ -105,9 +109,14 @@ class ProjectionView(BaseView):
     def _build(self) -> None:
         self.append_toolbar(self._build_toolbar())
 
+        # The chart and summary take the width; the assumptions keep a narrow column
+        # of their own, which the divider can still widen.
         split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        split.set_position(880)
+        split.set_resize_start_child(True)
+        split.set_resize_end_child(False)
+        split.set_shrink_end_child(False)
         split.set_vexpand(True)
+        self.split = split
         self.append(split)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -115,7 +124,15 @@ class ProjectionView(BaseView):
             getattr(right, f"set_margin_{side}")(12)
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.summary = Gtk.Box(spacing=18)
+        # The summary cards wrap onto another line rather than run off the side.
+        self.summary = Gtk.FlowBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            column_spacing=18,
+            row_spacing=8,
+            max_children_per_line=12,
+            homogeneous=False,
+        )
+        self.summary.set_valign(Gtk.Align.START)
         for side in ("start", "end", "top"):
             getattr(self.summary, f"set_margin_{side}")(12)
         left.append(self.summary)
@@ -197,6 +214,9 @@ class ProjectionView(BaseView):
 
         scroller = Gtk.ScrolledWindow(child=box)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # A few sliders need little room: a narrow column, not half the window.
+        scroller.set_size_request(_ASSUMPTIONS_WIDTH, -1)
+        scroller.set_hexpand(False)
         return scroller
 
     def _scale_row(self, key, label, low, high, default) -> Gtk.Box:

@@ -577,7 +577,9 @@ and the Plan use it unchanged, and a security without a quote leaves the formula
 unreadable and the schedule unusable rather than valued at zero. The Projection
 models each security holding as shares at a price: the opening price is that
 latest quote, `_advance_event_state` grows it at the holding's own rate (so value
-stays shares × price), and every movement of a holding buys or sells shares at the
+stays shares × price), rounded to the projection's money precision as each step's
+growth is (an exact unrounded product gains digits every step, so a long projection
+slowed year by year), and every movement of a holding buys or sells shares at the
 current price, rounded to the security's unit. An occurrence of a `price`
 schedule is re-evaluated on its date at that modeled price and the shares held
 (`_priced_event`) and is never escalated as well. `MonthLedger` carries each

@@ -81,6 +81,55 @@ def test_thirty_year_projection_stays_responsive_with_large_history(realistic_bo
 
 
 @pytest.mark.performance
+def test_a_long_projection_with_a_quoted_security_stays_fast(db, book):
+    """A security holding's modeled price is rounded as it grows; unrounded, its
+    digits grew every step and a 30-year projection took minutes, each year slower."""
+    from breadsched.gen.lib import Commodity, CommodityPrice, Money, Split
+
+    usd = db.get_commodity_by_mnemonic("USD")
+    fund = Commodity(namespace="FUND", mnemonic="IDX", fullname="Index fund", fraction=1000)
+    with db.transaction("Fund") as txn:
+        db.add_commodity(fund, txn)
+        ira = Account(
+            name="IRA", atype=AccountType.RETIREMENT, parent=book.assets, commodity=fund.handle
+        )
+        db.add_account(ira, txn)
+        bought = Transaction(post_date=date(2025, 12, 1), description="Buy")
+        bought.add_split(Split(ira.handle, Money("15000"), quantity=Money("100")))
+        bought.add_split(Split(book.opening, Money("-15000")))
+        db.add_transaction(bought, txn)
+        db.add_price(
+            CommodityPrice(
+                commodity=fund.handle,
+                currency=usd.handle,
+                quote_date=date(2025, 12, 1),
+                value=Money("150"),
+                source="breadsched",
+            ),
+            txn,
+        )
+    scenario = Scenario(
+        name="Long",
+        start=date(2026, 1, 1),
+        years=30,
+        assumptions=Assumptions(
+            income_growth="0",
+            expense_inflation="0",
+            investment_return="0.07",
+            cash_interest="0",
+            liability_interest="0",
+        ),
+    )
+
+    start = perf_counter()
+    result = projection.project(db, scenario)
+    elapsed = perf_counter() - start
+
+    assert len(result.rows) == 360
+    assert elapsed < 3.0, f"30-year projection with a security took {elapsed:.3f}s"
+
+
+@pytest.mark.performance
 def test_net_worth_history_reads_each_split_once(realistic_book):
     """Guard the Dashboard's history against re-scanning the ledger per date."""
     from breadsched.gen.services import query_net_worth_history

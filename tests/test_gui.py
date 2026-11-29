@@ -80,6 +80,15 @@ CATEGORY_KEYS = [key for key, _label, _icon in CATEGORIES]
 _APP_IDS = itertools.count()
 
 
+def _gtk_descendants(widget):
+    """Every widget under ``widget``, depth first."""
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _gtk_descendants(child)
+        child = child.get_next_sibling()
+
+
 def _projection(window):
     """Return the Projection view after its worker has delivered the result."""
     view = window._views["projection"]
@@ -2374,6 +2383,28 @@ class TestProjectionView:
 
         assert view._result is not None
         assert window.lookup_action("projection-explain-month").get_enabled() is True
+
+    def test_the_assumptions_keep_a_narrow_column_and_the_summary_fits(
+        self, app, window, populated_book
+    ):
+        """The chart and summary take the width; the assumptions keep a column about
+        300 pixels wide, however wide the window, and the summary cards wrap rather
+        than run off the side of the chart."""
+        app.open_book(populated_book)
+        window.set_default_size(1400, 900)
+        window.present()
+        assert _spin(window.get_mapped)
+        window.show_category("projection")
+        view = _projection(window)
+        split = next(child for child in _gtk_descendants(view) if isinstance(child, Gtk.Paned))
+        assert _spin(lambda: split.get_width() > 0)
+        controls = split.get_end_child()
+        results = split.get_start_child()
+        # It was the window less 880 pixels: about half a 1920-pixel screen.
+        assert controls.get_width() <= 320
+        assert results.get_width() > split.get_width() / 2
+        assert view.summary.get_first_child() is not None
+        assert view.summary.get_width() <= results.get_width()
 
     def test_projection_explanation_shows_each_stock_reconciling(self, app, window, populated_book):
         from breadsched.api.local import book_server

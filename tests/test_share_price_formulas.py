@@ -189,6 +189,18 @@ class TestProjection:
             assert abs(value - exact(ira.closing)) < Fraction(5, 100)
         assert _ira(projection.explain_month(db, result, 0), fund.ira).price > Money("150")
 
+    def test_the_modeled_price_stays_a_bounded_number_over_a_long_projection(self, db, fund):
+        """The price is rounded as each step grows it, as values are, so it stays a
+        short number: unrounded, its digits grew every step and each year of a long
+        projection took longer than the last."""
+        scenario = _scenario(db)
+        scenario.years = 30
+        result = projection.project(db, scenario)
+        price = result.rows[-1].ledger.closing_prices[fund.ira]
+        assert price.denominator <= 100_000_000
+        # About 150 x 1.12^30 by then, the 12% return compounding for 30 years.
+        assert Money("4400") < price < Money("4600")
+
     def test_without_growth_the_modeled_price_stays_at_the_quote(self, db, fund):
         _sell(db, fund, "10 * price")
         result = projection.project(db, _scenario(db, "0"))
