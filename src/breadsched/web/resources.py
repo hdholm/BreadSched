@@ -140,6 +140,9 @@ from .scenario_resource import (
     scenario_save,
     scenarios,
 )
+from .scenario_resource import (
+    scenario_event_remove as scenario_event_remove_page,
+)
 from .schedule_resource import (
     due_review,
     due_review_resolve,
@@ -311,6 +314,7 @@ from .v1_resource import (
     scenario_assumptions_save,
     scenario_delete_v1,
     scenario_duplicate_v1,
+    scenario_event_remove,
     scenario_events_get,
     scenario_lookup,
     scenario_save_v1,
@@ -729,6 +733,7 @@ POST_ROUTES: dict[str, PostRoute] = {
     "/api/scenario/drawdown/save": scenario_drawdown_save,
     "/api/scenario/drawdown/delete": scenario_drawdown_delete,
     "/api/scenario/inherited": scenario_inherited_set,
+    "/api/scenario/event/remove": scenario_event_remove_page,
     "/api/scenario/event/preview": scenario_event_preview,
     "/api/scenario/event/version-start": scenario_event_version_start,
     "/api/scenario/event/save": scenario_event_save,
@@ -822,6 +827,7 @@ V1_ROUTES: tuple[tuple[str, str, Callable[..., object]], ...] = (
     ("POST", "/drawdowns", drawdown_save),
     ("DELETE", "/scenarios/{handle}/drawdowns/{drawdown}", drawdown_remove),
     ("POST", "/scenarios/{handle}/inherited", inherited_item_set),
+    ("DELETE", "/scenarios/{handle}/events/{event}", scenario_event_remove),
     ("GET", "/assumptions", base_assumptions_get),
     ("POST", "/assumptions", base_assumptions_save),
     ("POST", "/scenarios/{handle}/periods", assumption_period_save),

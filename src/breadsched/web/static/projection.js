@@ -254,7 +254,8 @@ async function openProjectionDetail(index) {
       el("td", { class: cls(item.accrual) }, money(item.accrual)),
       el("td", { class: cls(item.closing) }, money(item.closing)),
       el("td", { class: "num muted" },
-        `${(Number(item.annual_rate) * 100).toFixed(2)}% (${item.annual_rate_source})`)));
+        `${(Number(item.annual_rate) * 100).toFixed(2)}% (${item.annual_rate_source})`),
+      showActivity ? el("td", { class: "muted" }, item.shares_text || "—") : null));
     const eventRows = data.events.map((item) => el("tr", {},
       el("td", {}, item.when),
       el("td", {}, item.description),
@@ -309,7 +310,7 @@ async function openProjectionDetail(index) {
       el("h3", {}, "Investment accounts"),
       data.holdings.accounts.length ? table(["Account", {label:"Opening",num:true},
         {label:"Movement",num:true}, "Activity", {label:"Growth",num:true},
-        {label:"Closing",num:true}, {label:"Annual rate",num:true}],
+        {label:"Closing",num:true}, {label:"Annual rate",num:true}, "Shares (modeled price)"],
         accountRows(data.holdings.accounts, true))
         : el("p", { class: "note" }, "No projected investment accounts."),
       el("h3", {}, "Liability accounts"),

@@ -8,6 +8,18 @@ GitHub releases.
 
 ## Unreleased
 
+- **Plan shares, and let the scenario price them.** A schedule's leg in a
+  retirement or investment account holding a security can use `price` and
+  `shares` in its formula: `10 * price` sells ten shares, `0.1 * shares * price` a
+  tenth of the holding. Entering and the Plan use the latest quote; the Projection
+  uses the scenario's modeled price, which grows from that quote at the account's
+  projected return, and its month detail shows each security holding's shares at
+  the modeled price and the shares bought or sold, drawdowns' included (a drawdown
+  is still an amount of money). Future share prices are no longer typed in advance.
+- **A scenario's estimates can be edited and removed.** **Scenario events…** in the
+  desktop scenario manager, and **Edit** and **Remove** in the browser's scenario
+  events, change or take out an estimate or a change to a baseline schedule.
+  Editing an estimate in the browser keeps it as one estimate.
 - **A child scenario starts as its parent and keeps following it.** It inherited
   only its parent's assumptions: its parent's retirement drawdowns, dated
   assumptions, estimates and changes to baseline schedules, and savings-goal and

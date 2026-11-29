@@ -143,6 +143,12 @@ class ScenarioManagerDialog(BoundedWindow):
         self.event_summary.add_css_class("dim")
         self.event_summary.set_hexpand(True)
         event_row.append(self.event_summary)
+        self.events_button = Gtk.Button(label="Scenario events…")
+        self.events_button.set_tooltip_text(
+            "This scenario's estimates and changes to baseline schedules: edit or remove"
+        )
+        self.events_button.connect("clicked", self._on_scenario_events)
+        event_row.append(self.events_button)
         self.inherited_button = Gtk.Button(label="Inherited items…")
         self.inherited_button.set_tooltip_text(
             "What this scenario inherits from its parent: leave items out, or inherit again"
@@ -217,6 +223,7 @@ class ScenarioManagerDialog(BoundedWindow):
         self.inherited_button.set_sensitive(
             enabled and not base and scenario is not None and scenario.parent_handle is not None
         )
+        self.events_button.set_sensitive(enabled and not base)
         self.name_entry.set_sensitive(enabled and not base)
         self.description_entry.set_sensitive(enabled and not base)
         self.parent_label.set_visible(enabled and not base)
@@ -428,6 +435,14 @@ class ScenarioManagerDialog(BoundedWindow):
         if scenario is None or self._base_selected():
             return
         DrawdownsDialog(self, self.db, scenario, self._drawdowns_saved).present()
+
+    def _on_scenario_events(self, _button) -> None:
+        scenario = self._selected()
+        if scenario is None or self._base_selected():
+            return
+        from .scenario_events_dialog import ScenarioEventsDialog
+
+        ScenarioEventsDialog(self, self.db, scenario, self._inherited_saved).present()
 
     def _on_inherited_items(self, _button) -> None:
         scenario = self._selected()

@@ -5532,6 +5532,48 @@ class TestScenarioEventWebParity:
         assert (version["kind"], version["month"]) == ("month", 7)
         assert version["legs"][0]["formula"] == "base * 1600.00 / base_total"
 
+    def test_a_scenario_estimate_is_edited_in_place_and_removed(self, scenario_event_client):
+        """Saving with ``estimate`` edits that estimate (no second copy); removing it
+        leaves the scenario without it, and an unknown one is refused unchanged."""
+        scenario = self._saved_scenario(scenario_event_client)
+        _status, events = scenario_event_client.get(
+            "/api/scenario/events?" + urllib.parse.urlencode({"handle": scenario["handle"]})
+        )
+        rent = next(account for account in events["accounts"] if account["name"].endswith("Rent"))
+        bank = next(
+            account for account in events["accounts"] if account["name"].endswith("Checking")
+        )
+        fields = {
+            "handle": scenario["handle"],
+            "name": "Travel",
+            "category": rent["handle"],
+            "funding": bank["handle"],
+            "amount": "300.00",
+            "frequency": "monthly",
+            "start": "2026-03-01",
+            "weekend": "none",
+        }
+        _status, saved = scenario_event_client.post("/api/scenario/event/save", fields)
+        (estimate,) = saved["changes"]
+        assert (estimate["inherited"], estimate["scenario_source"]) == (False, scenario["name"])
+        _status, edited = scenario_event_client.post(
+            "/api/scenario/event/save",
+            {**fields, "amount": "450.00", "estimate": estimate["handle"]},
+        )
+        assert [(row["handle"], row["amount"]) for row in edited["changes"]] == [
+            (estimate["handle"], "450.00")
+        ]
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            scenario_event_client.post(
+                "/api/scenario/event/remove", {"handle": scenario["handle"], "event": "nothing"}
+            )
+        assert caught.value.code == 404
+        _status, removed = scenario_event_client.post(
+            "/api/scenario/event/remove",
+            {"handle": scenario["handle"], "event": estimate["handle"]},
+        )
+        assert removed["changes"] == []
+
     def test_scenario_estimate_can_carry_fixed_multisplit_classifications(
         self, scenario_event_client
     ):

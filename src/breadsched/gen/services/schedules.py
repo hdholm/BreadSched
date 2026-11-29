@@ -8,13 +8,13 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from ..db.sqlite import DbSQLite
-from ..engine import estimates, investment
+from ..engine import estimates, investment, share_prices
 from ..engine import schedule as schedule_engine
 from ..lib.account import AccountClass
 from ..lib.formula import FormulaError, evaluate
 from ..lib.money import Money
 from ..lib.recurrence import Recurrence
-from ..lib.scenario import ScenarioSchedule
+from ..lib.scenario import Scenario, ScenarioSchedule, item_key
 from ..lib.schedule_versions import BASE, BASE_TOTAL, ScheduledVersion, VersionKind
 from ..lib.scheduled import (
     ScheduledSplit,
@@ -538,6 +538,13 @@ def build_fixed_scenario_schedule(
         return ServiceResult.failure(*splits.errors)
     definition = request.definition
     candidate = ScenarioSchedule(
+        # An estimate being edited keeps its identity, so it replaces itself (or,
+        # in a child scenario, the parent's estimate it was inherited from).
+        handle=(
+            request.current.handle
+            if request.current is not None and request.source_schedule is None
+            else None
+        ),
         name=definition.name.strip(),
         recurrence=Recurrence.from_dict(definition.recurrence.serialize()),
         splits=splits.value,
@@ -556,6 +563,50 @@ def build_fixed_scenario_schedule(
         ),
     )
     return ServiceResult.success(candidate)
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveScenarioSchedule:
+    """Take one scenario event (an estimate, or a change to or suppression of a
+    baseline schedule) out of a scenario, by its handle."""
+
+    scenario: str
+    handle: str
+
+
+def remove_scenario_schedule(
+    db: DbSQLite, request: RemoveScenarioSchedule
+) -> ServiceResult[Scenario]:
+    """Remove a scenario event as one undo step.
+
+    It leaves the scenario entirely: its own copy is deleted and, when the parent
+    has the event too, the inherited one is left out of this scenario. A removed
+    change or suppression of a baseline schedule restores the baseline there.
+    """
+    scenario = db.get_scenario(request.scenario)
+    if scenario is None:
+        return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
+    found = next(
+        (item for item in scenario.effective_schedule_overrides if item.handle == request.handle),
+        None,
+    )
+    if found is None:
+        return ServiceResult.failure(ServiceError("scenario.event.not_found", ("handle",)))
+    key = item_key("schedule_overrides", found)
+    scenario.schedule_overrides = [
+        item for item in scenario.schedule_overrides if item_key("schedule_overrides", item) != key
+    ]
+    inherited = {
+        item_key("schedule_overrides", item)
+        for item in scenario.inherited_items("schedule_overrides")
+    }
+    if key in inherited:
+        scenario.remove_inherited("schedule_overrides", key)
+    with db.transaction(f"Remove {found.name} from {scenario.name}") as txn:
+        db.commit_scenario(scenario, txn)
+    stored = db.get_scenario(scenario.handle)
+    assert stored is not None
+    return ServiceResult.success(stored)
 
 
 def save_fixed_scenario_schedule(
@@ -577,6 +628,12 @@ def _candidate_errors(
     existing: ScheduledTransaction | ScenarioSchedule | None,
 ) -> list[ServiceError]:
     errors: list[ServiceError] = []
+    if share_prices.uses_share_names(candidate.splits, candidate.versions):
+        # ``price`` and ``shares`` name one security: exactly one leg holds one.
+        if len(share_prices.security_accounts(db, candidate.splits, candidate.versions)) != 1:
+            errors.append(ServiceError("schedule.price.account", ("splits",)))
+        # The amounts are checked at a stand-in price; the real one varies.
+        candidate.share_values = lambda _when: {"price": Money(1), "shares": Money(1)}
     if not candidate.name.strip():
         errors.append(ServiceError("schedule.name.required", ("name",)))
     if len(candidate.splits) < 2:
@@ -718,7 +775,7 @@ def _version_errors(
 
 def _formula_names(candidate: ScheduledTransaction | ScenarioSchedule) -> dict[str, object]:
     """Every name a formula may use, each with a stand-in value, for a syntax check."""
-    names: dict[str, object] = {"period": 1, "i": 1}
+    names: dict[str, object] = {"period": 1, "i": 1, "price": 1, "shares": 1}
     for name, value in candidate.variables.items():
         try:
             names[name] = evaluate(value, {})
@@ -945,6 +1002,15 @@ def save_scenario_schedule(
         return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
     candidate = ScenarioSchedule.from_dict(request.schedule.serialize())
     existing: ScheduledTransaction | ScenarioSchedule | None = None
+    if candidate.source_schedule is None:
+        existing = next(
+            (
+                item
+                for item in scenario.effective_schedule_overrides
+                if item.source_schedule is None and item.handle == candidate.handle
+            ),
+            None,
+        )
     if candidate.source_schedule is not None:
         existing = next(
             (
@@ -968,6 +1034,12 @@ def save_scenario_schedule(
             item
             for item in updated.schedule_overrides
             if item.source_schedule != candidate.source_schedule
+        ]
+    else:
+        updated.schedule_overrides = [
+            item
+            for item in updated.schedule_overrides
+            if item.source_schedule is not None or item.handle != candidate.handle
         ]
     updated.schedule_overrides.append(candidate)
     with db.transaction(f"Update scenario {updated.name}") as txn:

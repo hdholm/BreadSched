@@ -9,19 +9,20 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
+from ..lib.formula import FormulaError
 from ..lib.money import Money, Rate
 from ..lib.recurrence import add_months
 from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
 from ..lib.transaction import InvestmentActivityKind
-from . import investment, planning, valuation
+from . import investment, planning, share_prices, valuation
 from . import schedule as schedule_engine
 from .conversion import (
     ReportingConverter,
@@ -29,7 +30,7 @@ from .conversion import (
     conversion_notes,
     excluded_activity,
 )
-from .currency import reporting_fraction
+from .currency import commodity_fraction, reporting_fraction
 from .escrow import recognition as escrow_recognition
 from .goal_projection import project_goals
 from .projection_result import (
@@ -218,6 +219,13 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
                 "fees": ledger.investment_fees.get(handle, Money(0)),
                 "rollovers": ledger.holding_rollovers.get(handle, Money(0)),
             },
+            price=ledger.closing_prices.get(handle),
+            shares=ledger.closing_shares.get(handle),
+            shares_moved=(
+                ledger.shares_moved.get(handle, Money(0))
+                if handle in ledger.closing_prices
+                else None
+            ),
         )
         if any((detail.opening, detail.movement, detail.accrual, detail.closing)):
             holdings.append(detail)
@@ -327,6 +335,8 @@ class _EventMonthFlows:
 
     income: Money = field(default_factory=lambda: Money(0))
     expense: Money = field(default_factory=lambda: Money(0))
+    #: Shares each security holding bought (positive) or sold this month.
+    shares_moved: dict[str, Money] = field(default_factory=dict)
     cash_flow: Money = field(default_factory=lambda: Money(0))
     cash_interest: Money = field(default_factory=lambda: Money(0))
     holding_movements: dict[str, Money] = field(default_factory=dict)
@@ -364,8 +374,12 @@ def _advance_event_state(
     debts: dict[str, Money],
     flows: _EventMonthFlows,
     schedule_driven_liabilities: set[str],
+    prices: dict[str, Money] | None = None,
 ) -> Money:
-    """Accrue state from one event date to the next without inventing cash events."""
+    """Accrue state from one event date to the next without inventing cash events.
+
+    ``prices`` holds the modeled price of each security holding; it grows at the
+    holding's own rate, so a holding's value stays its shares times that price."""
     points = [start, *timeline.boundaries_between(start, end), end]
     for left, right in zip(points, points[1:], strict=False):
         days = (right - left).days
@@ -393,6 +407,8 @@ def _advance_event_state(
             growth = (balance * rate).quantize(_PROJECTION_MONEY_DENOMINATOR) if rate else Money(0)
             holdings[handle] = balance + growth
             flows.investment_growth[handle] = flows.investment_growth.get(handle, Money(0)) + growth
+            if prices is not None and handle in prices and rate:
+                prices[handle] = prices[handle] + prices[handle] * rate
 
         for handle, owed in list(debts.items()):
             account = accounts[handle]
@@ -726,6 +742,11 @@ def _project_events(
     holdings: dict[str, Money] = {}
     debts: dict[str, Money] = {}
     accounts: dict[str, Account] = {}
+    #: Each security holding's modeled price per share and the shares it holds.
+    prices: dict[str, Money] = {}
+    shares: dict[str, Money] = {}
+    #: The smallest unit of each security, to which shares bought or sold round.
+    share_units: dict[str, int] = {}
     for account in db.iter_accounts():
         if account.is_root or account.placeholder or account.planning.exclude_from_projection:
             continue
@@ -751,6 +772,17 @@ def _project_events(
             cash = cash + opening
         elif account.account_class is AccountClass.ASSET:
             holdings[account.handle] = opening
+            opening_price = share_prices.share_values(db, account.handle, day_before)
+            if opening_price.get("price"):
+                # A security holding: its value is its shares at a modeled price,
+                # which starts at the latest quote and grows with the holding.
+                prices[account.handle] = opening_price["price"]
+                share_units[account.handle] = (
+                    commodity_fraction(db, account.commodity) if account.commodity else 1
+                )
+                shares[account.handle] = _div(opening, opening_price["price"]).quantize(
+                    share_units[account.handle]
+                )
         elif account.account_class is AccountClass.LIABILITY:
             debts[account.handle] = opening
 
@@ -785,6 +817,27 @@ def _project_events(
         record_formula_schedule(scheduled_tx)
     for scenario_schedule in scenario.effective_schedule_overrides:
         record_formula_schedule(scenario_schedule)
+
+    # Schedules whose amounts use ``price`` or ``shares``: each occurrence is
+    # re-evaluated when it happens, at the modeled price and the shares then held.
+    # The modeled price already grows, so the schedule is never escalated as well.
+    priced: dict[str, tuple[ScheduledTransaction | ScenarioSchedule, str]] = {}
+    replaced = {
+        item.source_schedule
+        for item in scenario.effective_schedule_overrides
+        if item.source_schedule is not None
+    }
+    candidates: list[ScheduledTransaction | ScenarioSchedule] = [
+        *(item for item in db.iter_scheduled() if item.handle not in replaced),
+        *scenario.effective_schedule_overrides,
+    ]
+    for candidate in candidates:
+        if not share_prices.uses_share_names(candidate.splits, candidate.versions):
+            continue
+        leg = share_prices.security_leg(db, candidate)
+        if leg is not None and leg in prices:
+            priced[candidate.handle] = (candidate, leg)
+            formula_schedule_handles.add(candidate.handle)
 
     _report_progress(progress, start, start, end, "Preparing events")
     all_events = []
@@ -882,6 +935,7 @@ def _project_events(
                     debts,
                     flows,
                     schedule_driven_liabilities,
+                    prices,
                 )
                 cursor = when
                 amount = schedule_engine.card_payment_amount(
@@ -901,6 +955,7 @@ def _project_events(
                     debts,
                     flows,
                     schedule_driven_liabilities,
+                    prices,
                 )
                 cursor = when
                 drawn = drawdowns.event(item, when, holdings)
@@ -909,6 +964,25 @@ def _project_events(
                 event = drawn
             else:
                 event = item
+                if (
+                    event.source_handle in priced
+                    and event.actual_transaction is None
+                    and event.remainder_of is None
+                ):
+                    cash = _advance_event_state(
+                        timeline,
+                        accounts,
+                        cursor,
+                        event.when,
+                        cash,
+                        holdings,
+                        debts,
+                        flows,
+                        schedule_driven_liabilities,
+                        prices,
+                    )
+                    cursor = event.when
+                    event = _priced_event(event, *priced[event.source_handle], prices, shares)
             _report_progress(progress, event.when, start, end, "Applying scheduled events")
             cash = _advance_event_state(
                 timeline,
@@ -920,7 +994,9 @@ def _project_events(
                 debts,
                 flows,
                 schedule_driven_liabilities,
+                prices,
             )
+            held = {handle: holdings.get(handle, Money(0)) for handle in prices}
             cash = _apply_event(
                 db,
                 result,
@@ -937,6 +1013,13 @@ def _project_events(
                 fraction,
             )
             cursor = event.when
+            for handle, before in held.items():
+                moved = holdings.get(handle, Money(0)) - before
+                if moved:
+                    # Money in or out of a security buys or sells shares at its price.
+                    bought = _div(moved, prices[handle]).quantize(share_units[handle])
+                    shares[handle] = shares.get(handle, Money(0)) + bought
+                    flows.shares_moved[handle] = flows.shares_moved.get(handle, Money(0)) + bought
 
         cash = _advance_event_state(
             timeline,
@@ -948,6 +1031,7 @@ def _project_events(
             debts,
             flows,
             schedule_driven_liabilities,
+            prices,
         )
 
         month_ledger = MonthLedger(
@@ -972,6 +1056,9 @@ def _project_events(
             closing_cash=cash,
             closing_holdings=dict(holdings),
             closing_liabilities=dict(debts),
+            closing_prices=dict(prices),
+            closing_shares=dict(shares),
+            shares_moved=dict(flows.shares_moved),
         )
         if not month_ledger.reconciles():
             raise RuntimeError(f"projection month {month:%Y-%m} does not reconcile")
@@ -1033,6 +1120,39 @@ def _warn_once(result: Projection, message: str) -> None:
     """Record a warning, without repeating it for every month it recurs in."""
     if message not in result.warnings:
         result.warnings.append(message)
+
+
+def _div(amount: Money, by: Money) -> Money:
+    """``amount / by`` as exact money (shares, or a price per share)."""
+    return Money(amount.numerator * by.denominator, amount.denominator * by.numerator)
+
+
+def _priced_event(
+    event: planning.PlannedEvent,
+    schedule: ScheduledTransaction | ScenarioSchedule,
+    account: str,
+    prices: dict[str, Money],
+    shares: dict[str, Money],
+) -> planning.PlannedEvent:
+    """An occurrence of a schedule using ``price`` or ``shares``, its legs evaluated
+    at the modeled price and the shares held on its date."""
+    names = {"price": prices[account], "shares": shares.get(account, Money(0))}
+    try:
+        legs = schedule.legs_at(event.planned_date, names)
+    except (FormulaError, ArithmeticError, ValueError):
+        return event
+    splits = tuple(
+        planning.PlannedSplit(
+            leg.account,
+            leg.value,
+            leg.split.planning_flow,
+            leg.split.investment_activity,
+            leg.source,
+        )
+        for leg in legs
+    )
+    amount = _sum(split.amount for split in splits if split.amount > 0)
+    return replace(event, expected_splits=splits, expected_amount=amount)
 
 
 def _sum(values) -> Money:

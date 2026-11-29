@@ -26,6 +26,8 @@ from .scheduled import (
     ScheduledSplit,
     ScheduledTransaction,
     ScheduleGrowthPolicy,
+    ShareValues,
+    uses_share_names,
     versions_of,
 )
 
@@ -305,6 +307,8 @@ class ScenarioSchedule:
         self.versions: list[ScheduledVersion] = sorted_versions(versions or [])
         self.skipped = sorted(set(skipped or []))
         self.estimate_evidence = estimate_evidence
+        #: ``price`` and ``shares`` for its formulas (``engine.share_prices``).
+        self.share_values: ShareValues | None = None
 
     @classmethod
     def from_scheduled(
@@ -329,8 +333,10 @@ class ScenarioSchedule:
             estimate_evidence=schedule.estimate_evidence,
         )
 
-    def context(self, when: date) -> dict[str, Any]:
+    def context(self, when: date, variables: dict[str, Any] | None = None) -> dict[str, Any]:
         context: dict[str, Any] = dict(self.variables)
+        if self.share_values is not None and uses_share_names(self.splits, self.versions):
+            context.update(self.share_values(when))
         if self.has_formulas():
             try:
                 index = self.recurrence.index_of(when)
@@ -338,9 +344,11 @@ class ScenarioSchedule:
                 # Only the template's formulas need the period, on occurrences.
                 if any(split.formula for split in self.splits):
                     raise
+                context.update(variables or {})
                 return context
             context["period"] = index
             context.setdefault("i", index)
+        context.update(variables or {})
         return context
 
     def has_formulas(self) -> bool:
@@ -348,9 +356,9 @@ class ScenarioSchedule:
             split.formula for version in self.versions for split in version.splits
         )
 
-    def legs_at(self, when: date) -> list[ResolvedLeg]:
+    def legs_at(self, when: date, variables: dict[str, Any] | None = None) -> list[ResolvedLeg]:
         """The occurrence's legs, versions layered on the template."""
-        return layered_legs(self.splits, self.versions, self.context(when), when)
+        return layered_legs(self.splits, self.versions, self.context(when, variables), when)
 
     def resolved_splits(self, when: date) -> list[tuple[str, Money]]:
         return [(leg.account, leg.value) for leg in self.legs_at(when)]

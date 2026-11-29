@@ -359,6 +359,7 @@ _SERVICE_MESSAGES = {
     "scenario.drawdown.rate": "The yearly percentage must be more than 0% and at most 100%",
     "scenario.drawdown.dates": "The end date cannot be before the start date",
     "scenario.drawdown.not_found": "That drawdown no longer exists",
+    "scenario.event.not_found": "That scenario event no longer exists",
     "scenario.inherited.kind": "That is not a kind of item a scenario inherits",
     "scenario.inherited.not_found": (
         "The scenario does not inherit that item, or is not leaving it out"
@@ -550,6 +551,10 @@ _SERVICE_MESSAGES = {
     "schedule.versions.too_few": "A version needs at least two legs",
     "schedule.versions.before_start": "A version cannot start before the schedule does",
     "schedule.versions.not_occurrence": "A one-time version's date is not a scheduled occurrence",
+    "schedule.price.account": (
+        "A formula using price or shares needs exactly one leg in a retirement or "
+        "investment account that holds a security"
+    ),
     "schedule.versions.already_entered": (
         "A change dated on or before the last occurrence already entered would never "
         "take effect; date it on the next occurrence or later"

@@ -859,7 +859,11 @@ In Projection, **Explain** (on the toolbar, or **Actions → Explain Month…**)
 month: its **How this month reconciles** section
 shows the Cash, Investments, Debts, and Net worth bridges for that month, and
 **Across the whole projection** the same from the first month to the last (see
-[How a projection reconciles](../USER_GUIDE.md#how-a-projection-reconciles)).
+[How a projection reconciles](../USER_GUIDE.md#how-a-projection-reconciles)). For an
+account holding a security, **Shares (modeled price)** gives the shares at month end
+at the modeled price and the shares bought or sold, such as `90 shares at 151.45;
+sold 10` (see
+[Schedules that buy or sell shares](../USER_GUIDE.md#schedules-that-buy-or-sell-shares)).
 
 The notes under the Projection chart begin with the
 [cash runway](../USER_GUIDE.md#cash-runway); with **Compare** they also say which
@@ -886,7 +890,10 @@ A child scenario's lists (dated assumptions, drawdowns) include its parent's ite
 marked **(from** the parent**)**; one the child has changed is marked **(replaces**
 the parent's**)**. Editing an inherited item makes the child's own copy, and deleting
 or removing one leaves it out of the child only; such items are listed under **Left
-out of this scenario**, where **Inherit again** brings one back. **Inherited items…**
+out of this scenario**, where **Inherit again** brings one back. **Scenario events…** in **Scenarios** lists the chosen scenario's estimates and
+changes to baseline schedules, its parent's included: **Edit…** opens one in the
+schedule editor (an inherited one is saved as this scenario's own copy) and
+**Remove** takes it out of this scenario. **Inherited items…**
 in **Scenarios** lists everything the chosen child inherits (its estimates and
 changes to baseline schedules, and goal and reimbursement changes too), with **Leave
 out** and **Inherit again**. **Alter** in Plan opens a baseline schedule with the

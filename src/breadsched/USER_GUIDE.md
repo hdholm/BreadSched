@@ -875,7 +875,10 @@ repeats, and whether it is a commitment or an estimate, before saving
 
 For alternate assumptions, add a scenario-only estimate or alter an eligible
 baseline schedule within a saved scenario. The original baseline definition stays
-intact. An invalid exception, such as skipping and overriding the same occurrence,
+intact. A scenario's estimates and changes can be edited or removed later
+(**Scenario events…** in the desktop scenario manager, **Edit** and **Remove** in
+the browser's scenario events); removing a change to a baseline schedule leaves the
+baseline as it is in the book. An invalid exception, such as skipping and overriding the same occurrence,
 is rejected without changing the saved scenario.
 
 Imported schedules that BreadSched cannot reproduce safely remain visible but
@@ -939,6 +942,19 @@ undo step as the transaction.
 
 A schedule set to post automatically fetches quotes first too. If nothing prices
 its shares, that date is left due, and the review asks for the price.
+
+To plan a number of shares rather than an amount, write the fund leg's amount (and
+the cash leg's) as a formula using `price`, the fund's price per share, or
+`shares`, the shares the account holds: `10 * price` sells ten shares, and
+`0.1 * shares * price` a tenth of the holding. The schedule needs exactly one leg in
+a retirement or investment account that holds a security. When an occurrence is
+entered, and in the Plan, `price` is the latest quote on or before its date (never
+a later one), so the Plan does not guess where the price is going. In the
+Projection, `price` is the scenario's modeled price: the latest quote, growing from
+the projection's start at the account's projected return (its own rate, the
+scenario's account rate, or the scenario's investment return), and `shares` the
+shares the projection holds then. A security with no quote has no `price`, so such
+a schedule is left out until it has one.
 
 In the desktop window, what was posted opens next in **Posted transactions**: a
 list of what was posted, with the chosen one open in the transaction editor (the
@@ -1487,7 +1503,10 @@ monthly from a start date, to model living on savings. Choose one method:
   share of the account's projected balance each month. Withdrawals then shrink or
   grow with the account.
 
-An optional end date stops the withdrawals. A withdrawal never takes more than the
+An optional end date stops the withdrawals. A drawdown is always an amount of
+money; from an account holding a security, the Projection's month detail shows the
+shares it sells at the modeled price (see
+[Schedules that buy or sell shares](#schedules-that-buy-or-sell-shares)). A withdrawal never takes more than the
 account holds; when the money runs out, the projection warns and takes what is left.
 A withdrawal from a retirement account shows as a retirement distribution in the
 month's detail. Drawdowns belong to the scenario: they are not posted and do not

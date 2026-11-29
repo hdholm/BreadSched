@@ -308,7 +308,9 @@ breadsched scheduled-versions household.breadsched Rent --remove month:1
 `from:DATE`, `once:DATE`, or `month:MONTH` (1 to 12 or the month's name). Without
 `--leg` it starts as the schedule then is, as the editors' **Add version** does (a
 month's as every leg `base * 1.0`); each `--leg ACCOUNT=AMOUNT` gives a leg instead,
-an amount or a formula over `base` and `base_total`, with a leading `-` for the
+an amount or a formula over `base` and `base_total` (and, for a leg in a security
+account, `price` and `shares`; see
+[Schedules that buy or sell shares](../USER_GUIDE.md#schedules-that-buy-or-sell-shares)), with a leading `-` for the
 Decrease column (money out of the account). `--remove KIND:WHEN` removes one
 (repeatable). A version that is refused, such as one that does not balance or one
 dated on or before the last occurrence already entered, changes nothing. `--json` gives each version as it is stored, with its `label` and

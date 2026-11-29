@@ -564,7 +564,30 @@ the inherited one as well, and clearing a goal or reimbursement change leaves th
 parent's out, so each reads as "not in this scenario". Skipping an inherited
 estimate's occurrence from a child's Plan copies the estimate into that child. An
 older record has no removals, so its children simply begin to see their parents'
-items. An older record that stored a
+items.
+
+A schedule's formulas may name `price` and `shares` (`lib.scheduled.SHARE_NAMES`)
+when exactly one of its legs is in a security account
+(`engine.share_prices.security_leg`; the schedule service refuses any other with
+`schedule.price.account` and checks the amounts at a stand-in price). The store
+attaches a `share_values` resolver to each such schedule it loads, baseline or
+scenario: the latest quote on or before the occurrence, never later than today, in
+the reporting currency per share, and the shares held then. So entering, previews,
+and the Plan use it unchanged, and a security without a quote leaves the formula
+unreadable and the schedule unusable rather than valued at zero. The Projection
+models each security holding as shares at a price: the opening price is that
+latest quote, `_advance_event_state` grows it at the holding's own rate (so value
+stays shares × price), and every movement of a holding buys or sells shares at the
+current price, rounded to the security's unit. An occurrence of a `price`
+schedule is re-evaluated on its date at that modeled price and the shares held
+(`_priced_event`) and is never escalated as well. `MonthLedger` carries each
+holding's closing price and shares and the shares moved, and
+`ProjectionAccountDetail` reports them. A drawdown stays an amount of money; the
+shares it sells are those moved.
+
+`services.schedules.remove_scenario_schedule` takes one scenario event out (its own
+copy, and the inherited one through the removals). Saving an estimate given as
+`current` keeps its handle, so an edit replaces it rather than adding a second. An older record that stored a
 complete assumption snapshot loads each stored value as a local override, so an
 established forecast cannot change on upgrade.
 

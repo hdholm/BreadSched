@@ -287,7 +287,11 @@ from ..gen.services.scenarios import (
     SetReimbursementOverride,
     SuppressScenarioSchedule,
 )
-from ..gen.services.schedules import FormulaScenarioScheduleInput, SaveFixedScenarioSchedule
+from ..gen.services.schedules import (
+    FormulaScenarioScheduleInput,
+    RemoveScenarioSchedule,
+    SaveFixedScenarioSchedule,
+)
 from ..gen.services.security_prices import SaveSecurityPrice
 from ..gen.services.tax import SetTaxMarks
 from .context import Api
@@ -1297,6 +1301,12 @@ def drawdown_save(api: Api, _path: Path, body: dict[str, Any]) -> dict:
 def drawdown_remove(api: Api, path: Path, body: dict[str, Any]) -> dict:
     _only(body, set())
     return {"drawdown": to_data(api.book.remove_drawdown(path["handle"], path["drawdown"]))}
+
+
+def scenario_event_remove(api: Api, path: Path, body: dict[str, Any]) -> dict:
+    _only(body, set())
+    request = RemoveScenarioSchedule(path["handle"], path["event"])
+    return {"scenario": to_data(api.book.remove_scenario_schedule(request))}
 
 
 def inherited_item_set(api: Api, path: Path, body: dict[str, Any]) -> dict:

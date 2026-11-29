@@ -41,6 +41,7 @@ from ..gen.services import (
     SuppressScenarioSchedule,
 )
 from ..gen.services.schedule_editing import ScenarioChangeView
+from ..gen.services.schedules import RemoveScenarioSchedule
 from .controls import input_amount, input_money
 from .schedule_controls import (
     frequency_key,
@@ -181,6 +182,15 @@ def _left_out_names(api: Api, scenarios: list[Scenario]) -> dict[str, str]:
                 except ApiError:
                     continue
     return names
+
+
+def scenario_event_remove(api: Api, payload: dict) -> dict:
+    """Take one estimate, or change to a baseline schedule, out of a scenario."""
+    request = RemoveScenarioSchedule(
+        _events_handle(payload.get("handle")), str(payload.get("event") or "").strip()
+    )
+    api.book.remove_scenario_schedule(request)
+    return scenario_events(api, request.scenario)
 
 
 def scenario_inherited_set(api: Api, payload: dict) -> dict:
@@ -692,18 +702,30 @@ def _scenario_schedule_request(api: Api, payload: dict) -> SaveFixedScenarioSche
     except ValueError:
         raise ValueError("choose a valid planning purpose") from None
     additional_splits = parse_additional_splits(payload)
+    estimate_handle = str(payload.get("estimate") or "").strip() or None
     existing_change = (
         next(
             (
                 item
-                for item in scenario.schedule_overrides
+                for item in scenario.effective_schedule_overrides
                 if item.source_schedule == source_handle and item.enabled
             ),
             None,
         )
         if source_handle is not None
+        else next(
+            (
+                item
+                for item in scenario.effective_schedule_overrides
+                if item.source_schedule is None and item.handle == estimate_handle
+            ),
+            None,
+        )
+        if estimate_handle is not None
         else None
     )
+    if estimate_handle is not None and source_handle is None and existing_change is None:
+        raise KeyError(estimate_handle)
     default_growth_policy = (
         existing_change.growth_policy
         if existing_change is not None
@@ -720,6 +742,8 @@ def _scenario_schedule_request(api: Api, payload: dict) -> SaveFixedScenarioSche
     return SaveFixedScenarioSchedule(
         scenario_handle=scenario.handle,
         source_schedule=source_handle,
+        # An estimate being edited keeps its identity (``build_fixed_scenario_schedule``).
+        current=existing_change if source_handle is None else None,
         definition=FixedScheduleInput(
             name=name,
             recurrence=recurrence,
