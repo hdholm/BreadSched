@@ -747,6 +747,58 @@ def test_the_chart_and_totals_carry_quote_evidence_alike(target, book):
     assert quoted.book_balance == Money(10)
 
 
+def test_a_security_accounts_balance_is_its_shares_as_the_register_shows(target, book):
+    """Field report: a commodity account's Balance in Accounts was far from the
+    register's: it summed what the shares cost (split values) and labelled that as
+    shares. It is the shares held, as the register's balance is; Value still
+    prices them."""
+    from breadsched.gen.engine import ledger
+    from breadsched.gen.lib import Account, AccountType, Commodity, CommodityPrice, Split
+    from breadsched.gen.services import transaction_currency
+
+    api, db = target.api, target.db
+    shares = Commodity(namespace="NASDAQ", mnemonic="XYZ", fullname="XYZ Corp")
+    parent = Account(name="Stocks", atype=AccountType.ASSET, parent=book.assets, placeholder=True)
+    holding = Account(
+        name="XYZ", atype=AccountType.INVESTMENT, parent=parent.handle, commodity=shares.handle
+    )
+    buys = []
+    for when, quantity, cost in ((date(2026, 1, 2), "10", "1500"), (date(2026, 2, 2), "5", "800")):
+        buy = Transaction(post_date=when, description="Buy XYZ")
+        leg = Split(holding.handle, Money(cost))
+        leg.quantity = Money(quantity)
+        buy.splits = [leg, Split(book.checking, Money(f"-{cost}"))]
+        buys.append(buy)
+    with db.transaction("Shares") as txn:
+        db.add_commodity(shares, txn)
+        db.add_account(parent, txn)
+        db.add_account(holding, txn)
+        for buy in buys:
+            db.add_transaction(buy, txn)
+        db.add_price(
+            CommodityPrice(
+                commodity=shares.handle,
+                currency=transaction_currency(db),
+                quote_date=date(2026, 3, 1),
+                value=Money("200"),
+                source="sample-source",
+            ),
+            txn,
+        )
+
+    def line(handle):
+        return next(item for item in api.chart() if item.record.account.handle == handle)
+
+    held = line(holding.handle)
+    register = ledger.register(db, holding.handle)
+    assert held.book_balance == Money(15) == register[-1].share_balance
+    assert held.commodity == "XYZ"
+    assert held.balance == Money(3000)  # 15 shares at 200
+    # The parent rolls up in value, not in shares.
+    folder = line(parent.handle)
+    assert folder.book_balance == folder.balance == Money(3000)
+
+
 def test_categorization_rules_alike(target, book, tmp_path):
     from breadsched.gen.services.categorization import AddRule
     from breadsched.gen.services.csv_import import CsvImportRequest, CsvMapping, import_csv

@@ -287,7 +287,8 @@ book still needs, saying why. The account selected stays selected, and in view,
 when the chart is redrawn after an edit. A branch you collapse stays collapsed, and
 the column you sort by (and its order) stays, through edits, tab switches, and the
 next start; collapsed branches are remembered for each book. Its table shows each account's **Balance** in what it holds (its
-own currency, or shares for a security), its **Value** in the reporting currency,
+own currency, or shares for a security, as its register shows them; a parent
+holding unlike commodities rolls up in value), its **Value** in the reporting currency,
 the **Price** that values a security or foreign currency, and the **Last Quote
 Update** (the quote's date and source). See [Accounts](../USER_GUIDE.md#accounts).
 

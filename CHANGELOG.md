@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A security account's Balance is its shares.** In Accounts, a commodity
+  account's Balance summed what its shares cost and labelled that as shares, far
+  from the register's share balance. It now shows the shares held, as the register
+  does (10 shares bought for 1,500 show 10, valued 1,500 until a quote says
+  otherwise), and a parent holding unlike commodities rolls up in value.
+
 ## 2026.11.28.1
 
 The ninth beta, published as a GitHub pre-release; its Windows installer and Linux

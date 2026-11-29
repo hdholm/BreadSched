@@ -343,6 +343,32 @@ def account_outline(db: DbSQLite, include_hidden: bool = False) -> tuple[Outline
     return tuple(lines)
 
 
+def _held_balance(db: DbSQLite, account, as_of: date | None, value: Money | None) -> Money | None:
+    """The Balance column: what the account holds, as its register shows it.
+
+    An account holding a commodity of its own (shares of a security, units of a
+    foreign currency), with every descendant holding the same, shows the units it
+    holds: the sum of its split quantities. Summing split *values* gave what the
+    shares cost, labelled as shares. Any other account rolls up in value, the
+    reporting-currency ``value`` of it and its descendants; without that (a missing
+    quote) it is the ledger balance in the transaction currency, or None when even
+    that mixes unlike commodities.
+    """
+    subtree = [account, *db.descendants(account.handle)]
+    if account.commodity and all(item.commodity == account.commodity for item in subtree):
+        return sum(
+            (valuation.quantity_balance(db, item, as_of=as_of) for item in subtree), Money(0)
+        )
+    if value is not None:
+        return value
+    try:
+        return ledger.balance_recursive_amount(db, account.handle, as_of=as_of).value
+    except TypeError as exc:
+        if "cannot combine unlike commodities" not in str(exc):
+            raise
+        return None
+
+
 def chart_of_accounts(
     db: DbSQLite, as_of: date | None = None, include_hidden: bool = False
 ) -> tuple[ChartLine, ...]:
@@ -357,14 +383,9 @@ def chart_of_accounts(
                 db, accounts=[account, *db.descendants(account.handle)], as_of=as_of
             )
             valued = valuation.account_value(db, account, as_of=as_of)
-            try:
-                book_balance: Money | None = ledger.balance_recursive_amount(
-                    db, account.handle, as_of=as_of
-                ).value
-            except TypeError as exc:
-                if "cannot combine unlike commodities" not in str(exc):
-                    raise
-                book_balance = None
+            book_balance = _held_balance(
+                db, account, as_of, result.amount.value if result.amount is not None else None
+            )
             lines.append(
                 ChartLine(
                     AccountRecord(account, db.full_name(account)),
