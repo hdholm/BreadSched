@@ -317,6 +317,8 @@ class GroupAccountResult:
     missing_quotes: tuple[str, ...] = ()
     #: Descendants included by inference, one line each with any quote evidence.
     members: tuple[str, ...] = ()
+    #: A liability: its total is what is owed, not a value.
+    liability: bool = False
     #: For an asset whose linked loans are in the same group: what they owe, their
     #: names, and the latest repayment date. The loans are not lines of their own;
     #: they only change this asset's row (its equity and loan-to-value).
@@ -1250,6 +1252,7 @@ def _direct_group_totals(
         if account is None or account.hidden:
             continue
         line = _account_group_result(db, account, today, counted)
+        line.liability = account.account_class is AccountClass.LIABILITY
         if handle in asset_of:
             folded.setdefault(asset_of[handle], []).append((account, line))
         else:

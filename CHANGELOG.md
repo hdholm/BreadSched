@@ -8,6 +8,8 @@ GitHub releases.
 
 ## Unreleased
 
+- **A Dashboard group of liabilities shows what it owes under Owed.** Its total
+  was under Equity / total, and each liability's balance under Value.
 - **A security account's Balance is its shares.** In Accounts, a commodity
   account's Balance summed what its shares cost and labelled that as shares, far
   from the register's share balance. It now shows the shares held, as the register
