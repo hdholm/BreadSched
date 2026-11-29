@@ -408,7 +408,9 @@ def _advance_event_state(
             holdings[handle] = balance + growth
             flows.investment_growth[handle] = flows.investment_growth.get(handle, Money(0)) + growth
             if prices is not None and handle in prices and rate:
-                prices[handle] = prices[handle] + prices[handle] * rate
+                prices[handle] = (prices[handle] + prices[handle] * rate).quantize(
+                    _PROJECTION_MONEY_DENOMINATOR
+                )
 
         for handle, owed in list(debts.items()):
             account = accounts[handle]

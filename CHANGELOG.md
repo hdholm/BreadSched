@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **A long projection is fast again with a security holding.** In 2026.11.29.1 a
+  projection of a book with a quoted security in a retirement or investment account
+  took minutes for 30 years, each year slower than the last, because the modeled
+  share price was kept as an ever-longer exact fraction. It is now rounded as values
+  are, and a 30-year projection takes seconds again.
 ## 2026.11.29.1
 
 The eleventh beta, published as a GitHub pre-release; its Windows installer and Linux
