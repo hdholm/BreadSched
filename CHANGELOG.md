@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.11.29.1
+
+The eleventh beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.29.0 still opens a book this version has used.
+
 - **Plan shares, and let the scenario price them.** A schedule's leg in a
   retirement or investment account holding a security can use `price` and
   `shares` in its formula: `10 * price` sells ten shares, `0.1 * shares * price` a
