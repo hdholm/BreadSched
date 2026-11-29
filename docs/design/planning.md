@@ -575,6 +575,11 @@ generated card payments start at `today`. A past commitment still unmet stays, a
 it is still due; one paid by hand without being linked counts twice until Review
 links it.
 
+`_advance_event_state` grows a holding only while it is above zero: a negative
+balance compounded at the investment return fell faster as the return rose, so a
+higher return lowered investments and net worth. Each such holding is named once in
+the projection's warnings.
+
 The Plan and the Projection are one engine. `planning.plan_events` is
 `projection.plan_timeline`: a projection run over the Plan's window with `flat`
 set, so no growth, inflation, interest, or return applies anywhere (a zero

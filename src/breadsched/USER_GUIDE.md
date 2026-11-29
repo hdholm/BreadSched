@@ -1489,7 +1489,12 @@ records from then on as it happened: a payment or a loan paid off by hand, or on
 entered ahead for a later date, on its own date. An estimate whose period ended
 before today counts what was recorded instead, and a card's payments before today are
 those recorded; from today on the plan applies. A transaction already counted as a
-scheduled occurrence's actual is counted once. A calculation from edited draft controls remains temporary until you
+scheduled occurrence's actual is counted once.
+
+A holding earns its projected return only on what it holds. One below zero, usually a
+withdrawal entered the wrong way or shares sold that were never recorded as bought,
+earns nothing, and the notes under the chart name it, so a higher return never lowers
+the projection. A calculation from edited draft controls remains temporary until you
 explicitly save those controls. The Projection summary and scenario comparison use
 the same dated calculation.
 

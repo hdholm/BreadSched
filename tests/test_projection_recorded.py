@@ -186,3 +186,49 @@ class TestPlanAndProjectionCountTheSame:
         projected = [row.cash_close - row.cash_open for row in result.rows[:6]]
         assert [period.planned_cash_change for period in report.periods] == projected
         assert projected == [Money("-1500")] * 6
+
+
+class TestReturnsOnlyGrowWhatIsHeld:
+    def test_a_higher_return_never_lowers_investments_or_net_worth(self, db, book):
+        """An investment account below zero (a withdrawal entered the wrong way, or
+        shares sold that were never recorded as bought) earns no return: compounded,
+        it fell faster the higher the return, so a higher return lowered net worth.
+        The projection says which account it left alone."""
+        with db.transaction("Accounts") as txn:
+            db.add_transaction(
+                Transaction.simple(
+                    date(2025, 12, 1), "Open", book.brokerage, book.opening, "10000"
+                ),
+                txn,
+            )
+            overdrawn = Account(name="IRA", atype=AccountType.RETIREMENT, parent=book.assets)
+            db.add_account(overdrawn, txn)
+            db.add_transaction(
+                Transaction.simple(
+                    date(2025, 12, 1), "Wrong way", book.checking, overdrawn.handle, "50000"
+                ),
+                txn,
+            )
+            brokerage = db.get_account(book.brokerage)
+            brokerage.investment.annual_return = 0
+            db.commit_account(brokerage, txn)
+
+        def ending(rate):
+            assumptions = Assumptions(
+                income_growth="0",
+                expense_inflation="0",
+                investment_return=rate,
+                cash_interest="0",
+                liability_interest="0",
+            )
+            scenario = Scenario(name="R", start=date(2026, 1, 1), years=5, assumptions=assumptions)
+            result = projection.project(db, scenario, today=date(2026, 1, 1))
+            last = result.rows[-1]
+            return last.holdings, last.cash_close + last.holdings - last.liabilities, result
+
+        low_holdings, low_worth, _ = ending("0.02")
+        high_holdings, high_worth, result = ending("0.10")
+        assert high_holdings >= low_holdings
+        assert high_worth >= low_worth
+        assert result.rows[-1].ledger.closing_holdings[overdrawn.handle] == Money("-50000")
+        assert any("IRA" in warning and "below zero" in warning for warning in result.warnings)

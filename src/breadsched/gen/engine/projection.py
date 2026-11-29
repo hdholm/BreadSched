@@ -337,6 +337,8 @@ class _EventMonthFlows:
 
     income: Money = field(default_factory=lambda: Money(0))
     expense: Money = field(default_factory=lambda: Money(0))
+    #: Holdings below zero, which earn no return (named once in the warnings).
+    below_zero: set[str] = field(default_factory=set)
     #: Shares each security holding bought (positive) or sold this month.
     shares_moved: dict[str, Money] = field(default_factory=dict)
     cash_flow: Money = field(default_factory=lambda: Money(0))
@@ -406,11 +408,18 @@ def _advance_event_state(
                 ),
                 days,
             )
+            # A security's modeled price grows with the market, whatever is held.
+            price_rate = rate
+            if rate and balance < 0:
+                # Below zero, a holding has nothing invested to earn on: compounding
+                # it would make a higher return lower the projection.
+                flows.below_zero.add(handle)
+                rate = Rate(0)
             growth = (balance * rate).quantize(_PROJECTION_MONEY_DENOMINATOR) if rate else Money(0)
             holdings[handle] = balance + growth
             flows.investment_growth[handle] = flows.investment_growth.get(handle, Money(0)) + growth
-            if prices is not None and handle in prices and rate:
-                prices[handle] = (prices[handle] + prices[handle] * rate).quantize(
+            if prices is not None and handle in prices and price_rate:
+                prices[handle] = (prices[handle] + prices[handle] * price_rate).quantize(
                     _PROJECTION_MONEY_DENOMINATOR
                 )
 
@@ -1111,6 +1120,13 @@ def _project_events(
         )
         if not month_ledger.reconciles():
             raise RuntimeError(f"projection month {month:%Y-%m} does not reconcile")
+        for handle in sorted(flows.below_zero):
+            _warn_once(
+                result,
+                f"{db.full_name(accounts[handle]) or accounts[handle].name} is below zero, so "
+                "it earns no return in the projection; a withdrawal entered the wrong way, "
+                "or shares sold that were never recorded as bought, can cause it.",
+            )
 
         _report_progress(
             progress,

@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A higher investment return no longer lowers the Projection.** An investment or
+  retirement account below zero (usually a withdrawal entered the wrong way, or
+  shares sold that were never recorded as bought) was compounded at the investment
+  return, falling faster the higher the return, so raising the return could lower
+  investments and net worth. It now earns nothing, and the notes under the chart name
+  the account.
 - **The Plan and the Projection count the same things.** The Plan is now the
   Projection's own calculation, run with no growth, inflation, interest, or return,
   so the two no longer count different card payments or occurrences. A scenario's
