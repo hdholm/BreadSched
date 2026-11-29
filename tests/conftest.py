@@ -368,7 +368,17 @@ def gnucash_household_path(tmp_path):
 @pytest.fixture
 def gnucash_sqlite_path(tmp_path):
     """A GnuCash SQLite3 book with accounts, transactions and a schedule."""
-    path = tmp_path / "household.gnucash"
+    return write_gnucash_sqlite(tmp_path / "household.gnucash")
+
+
+@pytest.fixture(scope="session")
+def gnucash_sqlite_writer():
+    """Writes the ``gnucash_sqlite_path`` book at a given path (for session fixtures)."""
+    return write_gnucash_sqlite
+
+
+def write_gnucash_sqlite(path):
+    """Write the GnuCash book ``gnucash_sqlite_path`` gives at ``path``; its path and ids."""
     conn = sqlite3.connect(path)
     conn.executescript(GNUCASH_SCHEMA)
 
