@@ -124,14 +124,10 @@ class ProjectionView(BaseView):
             getattr(right, f"set_margin_{side}")(12)
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        # The summary cards wrap onto another line rather than run off the side.
-        self.summary = Gtk.FlowBox(
-            selection_mode=Gtk.SelectionMode.NONE,
-            column_spacing=18,
-            row_spacing=8,
-            max_children_per_line=12,
-            homogeneous=False,
-        )
+        # One row of summary cards: with the assumptions in a narrow column the
+        # chart's side has room for them. (A wrapping box made the view's minimum
+        # height that of the cards one per line, too tall for a small screen.)
+        self.summary = Gtk.Box(spacing=18)
         self.summary.set_valign(Gtk.Align.START)
         for side in ("start", "end", "top"):
             getattr(self.summary, f"set_margin_{side}")(12)

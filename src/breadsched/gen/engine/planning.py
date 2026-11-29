@@ -60,7 +60,6 @@ __all__ = [
     "unresolved_events",
     "scenario_events",
     "scheduled_events",
-    "card_payment_events",
     "plan_events",
 ]
 
@@ -664,63 +663,23 @@ def card_payment_dates(card: Account, start: date, end: date) -> list[date]:
     return found
 
 
-def card_payment_events(
-    db: DbSQLite,
-    events: list[PlannedEvent],
-    start: date,
-    end: date,
-) -> list[PlannedEvent]:
-    """The payments each card BreadSched pays (``schedule.planned_card_accounts``)
-    makes from ``start`` through ``end``, for the Plan.
-
-    Each card starts owing its balance the day before ``start`` and owes more for
-    every charge ``events`` put on it; on each payment day it pays what its
-    settings say (all of it, or its usual payment) from its payment account.
-    Without these, planned spending charged to a card never left cash, and the
-    card's debt only grew.
-    """
-    from . import ledger
-    from .schedule import card_payment_amount, planned_card_accounts
-
-    found: list[PlannedEvent] = []
-    for card in planned_card_accounts(db, start):
-        owed = ledger.balance_recursive_amount(
-            db, card.handle, as_of=start - timedelta(days=1)
-        ).value
-        charges = sorted(
-            (event.when, -split.amount)
-            for event in events
-            for split in event.splits
-            if split.account == card.handle
-        )
-        name = db.full_name(card) or card.name
-        index = 0
-        for when in card_payment_dates(card, start, end):
-            while index < len(charges) and charges[index][0] < when:
-                owed = owed + charges[index][1]
-                index += 1
-            amount = card_payment_amount(card, owed)
-            if amount > 0:
-                found.append(card_payment_event(card, when, amount, name))
-                owed = owed - amount
-    return found
-
-
 def plan_events(
     db: DbSQLite,
     scenario: Scenario | None,
     start: date,
     end: date,
+    *,
+    today: date | None = None,
 ) -> list[PlannedEvent]:
-    """What the Plan counts from ``start`` through ``end``: the scenario's events
-    (or the book's schedules), and the card payments they lead to."""
-    events = (
-        scenario_events(db, scenario, start, end)
-        if scenario is not None
-        else scheduled_events(db, start, end, include_actualized=True)
-    )
-    events.extend(card_payment_events(db, events, start, end))
-    return sorted(events, key=lambda item: (item.when, item.planned_date, item.key))
+    """What the Plan counts from ``start`` through ``end``: the scenario's events (or
+    the book's schedules), the card payments they lead to, and its drawdowns.
+
+    They are the Projection's own planned events (``projection.plan_timeline``), from
+    a run with no growth, inflation, interest, or return, so the Plan and the
+    Projection never count different things."""
+    from .projection import plan_timeline
+
+    return plan_timeline(db, scenario, start, end, today=today)
 
 
 def receivable_receipt_events(

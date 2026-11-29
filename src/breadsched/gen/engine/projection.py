@@ -7,6 +7,8 @@ events. Months remain reporting buckets only.
 
 from __future__ import annotations
 
+import json
+import weakref
 from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -731,15 +733,19 @@ def _project_events(
     progress: ProgressCallback | None = None,
     *,
     today: date | None = None,
+    flat: bool = False,
 ) -> Projection:
-    """Project scheduled/one-off events chronologically; months are display buckets."""
+    """Project scheduled/one-off events chronologically; months are display buckets.
+
+    ``flat`` runs it with no growth, inflation, interest, or return at all, for the
+    Plan (``plan_timeline``)."""
     result = Projection(scenario=scenario)
     start = scenario.start.replace(day=1)
     end_exclusive = add_months(start, scenario.months, day=1)
     end = end_exclusive - timedelta(days=1)
     day_before = start - timedelta(days=1)
     today = today or date.today()
-    timeline = _AssumptionTimeline(scenario, start, end)
+    timeline = _AssumptionTimeline(_flat_scenario(scenario) if flat else scenario, start, end)
     fraction = reporting_fraction(db)
     # Foreign values use the quote known on the opening valuation date, once.
     converter = ReportingConverter(db, day_before)
@@ -757,7 +763,7 @@ def _project_events(
     for account in db.iter_accounts():
         if account.is_root or account.placeholder or account.planning.exclude_from_projection:
             continue
-        accounts[account.handle] = account
+        accounts[account.handle] = _without_rates(account) if flat else account
         opening = scenario.effective_opening_overrides.get(account.handle)
         if opening is None:
             valued = valuation.account_value(db, account, as_of=day_before)
@@ -851,9 +857,12 @@ def _project_events(
         **{item.handle: item for item in db.iter_scheduled()},
         **{item.handle: item for item in scenario.effective_schedule_overrides},
     }
+    scheduled_all = planning.scenario_events(db, scenario, start, end, remainders=True)
+    # What the scenario plans, every estimate's occurrence included: the Plan.
+    result.planned_events = [event for event in scheduled_all if event.remainder_of is None]
     planned = [
         event
-        for event in planning.scenario_events(db, scenario, start, end, remainders=True)
+        for event in scheduled_all
         if not _lapsed_estimate(event, scenario, schedules_by_handle, today)
     ]
     # What the ledger already holds after the opening date counts as it happened:
@@ -955,10 +964,7 @@ def _project_events(
         scheduled.extend(
             (when, 2, card)
             for card in paid_cards
-            # A card's payments before today are those recorded; from today, its settings.
-            for when in planning.card_payment_dates(
-                card, max(month, start, today), min(last_day, end)
-            )
+            for when in planning.card_payment_dates(card, max(month, start), min(last_day, end))
         )
         scheduled.sort(key=lambda entry: (entry[0], entry[1]))
         for when, _order, item in scheduled:
@@ -982,6 +988,10 @@ def _project_events(
                 if amount <= 0:
                     continue
                 event = planning.card_payment_event(item, when, amount, card_names[item.handle])
+                result.planned_events.append(event)
+                if when < today:
+                    # Planned, but a card's payments before today are those recorded.
+                    continue
             elif isinstance(item, Drawdown):
                 cash = _advance_event_state(
                     timeline,
@@ -1000,6 +1010,7 @@ def _project_events(
                 if drawn is None:
                     continue
                 event = drawn
+                result.planned_events.append(event)
             else:
                 event = item
                 if (
@@ -1143,6 +1154,7 @@ def _project_events(
         row.goals_set_aside = goals.set_aside
         row.goals_held = goals.held
     result.reimbursements = reimbursement_outlook(db, scenario, start, end)
+    result.planned_events.sort(key=lambda item: (item.when, item.planned_date, item.key))
     _report_progress(progress, end, start, end, "Complete")
     return result
 
@@ -1166,6 +1178,82 @@ def _warn_once(result: Projection, message: str) -> None:
     """Record a warning, without repeating it for every month it recurs in."""
     if message not in result.warnings:
         result.warnings.append(message)
+
+
+_FLAT = Assumptions(
+    income_growth="0",
+    expense_inflation="0",
+    investment_return="0",
+    cash_interest="0",
+    liability_interest="0",
+)
+
+
+def _flat_scenario(scenario: Scenario) -> Scenario:
+    """The scenario's dates with no growth, inflation, interest, or return at all."""
+    return Scenario(
+        name=scenario.name, start=scenario.start, years=scenario.years, assumptions=_FLAT
+    )
+
+
+def _without_rates(account: Account) -> Account:
+    """A copy of ``account`` that earns and charges nothing of its own."""
+    copy = Account.from_dict(account.serialize())
+    copy.handle = account.handle
+    copy.investment.annual_return = Decimal(0)
+    copy.liability.annual_interest = Decimal(0)
+    return copy
+
+
+#: Recent Plan runs per book: (revision, scenario, start, end, today) -> events.
+_PLAN_RUNS: weakref.WeakKeyDictionary[DbSQLite, dict[tuple, list[planning.PlannedEvent]]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def plan_timeline(
+    db: DbSQLite,
+    scenario: Scenario | None,
+    start: date,
+    end: date,
+    *,
+    today: date | None = None,
+) -> list[planning.PlannedEvent]:
+    """What the Plan counts from ``start`` through ``end``: the planned events of the
+    Projection's own run, with no growth, inflation, interest, or return, so the two
+    count the same occurrences, card payments, and drawdowns.
+
+    ``scenario`` None is the book's own schedules (Base). Card payments and
+    drawdowns are sized from the balances the run projects on their dates.
+    """
+    day = today or date.today()
+    key = (
+        db.revision(),
+        json.dumps(scenario.wire_serialize(), sort_keys=True, default=str) if scenario else None,
+        start,
+        end,
+        day,
+    )
+    cached = _PLAN_RUNS.setdefault(db, {})
+    if key in cached:
+        return list(cached[key])
+    first = start.replace(day=1)
+    months = (end.year - first.year) * 12 + end.month - first.month + 1
+    run = (
+        scenario.clone()
+        if scenario is not None
+        else Scenario(name="Base", start=first, years=1, assumptions=_FLAT)
+    )
+    run.start = first
+    run.years = max(1, -(-months // 12))
+    result = _project_events(db, run, today=day, flat=True)
+    events = [event for event in result.planned_events if start <= event.planned_date <= end]
+    # One Plan asks for the same run more than once (its activity, its cash position,
+    # each category); a book change is a new revision, so a stale run is never used.
+    if len(cached) >= 8:
+        cached.clear()
+    cached[key] = events
+    return list(events)
 
 
 def _lapsed_estimate(

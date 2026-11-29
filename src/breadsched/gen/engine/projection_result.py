@@ -327,6 +327,10 @@ class Projection:
     depletions: list[tuple[str, date]] = field(default_factory=list)
     #: Opening balances and events left out for lack of an exchange rate (#236).
     excluded: tuple[Excluded, ...] = ()
+    #: Every planned event as the engine made it, in date order: the scenario's
+    #: occurrences (each estimate's, past or not), the card payments its settings
+    #: make, and its drawdowns. The Plan is these events (``plan_timeline``).
+    planned_events: list[planning.PlannedEvent] = field(default_factory=list)
 
     @property
     def completeness(self) -> Completeness:

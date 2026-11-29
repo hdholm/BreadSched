@@ -114,3 +114,75 @@ def test_a_transaction_entered_ahead_counts_on_its_date_and_history_once(db, boo
     assert _month(result, 2026, 1).ledger.opening_liabilities[loan.handle] == Money("4000")
     assert _month(result, 2026, 8).ledger.closing_liabilities[loan.handle] == Money("4000")
     assert _month(result, 2026, 9).ledger.closing_liabilities[loan.handle] == Money("3000")
+
+
+class TestPlanAndProjectionCountTheSame:
+    """The Plan is the Projection's own run with no growth, inflation, interest, or
+    return (``projection.plan_timeline``): both count the same occurrences, card
+    payments, and drawdowns."""
+
+    def test_a_drawdown_shows_in_the_plan(self, db, book):
+        from breadsched.gen.engine.activity import ReportingPeriod, build_activity_report
+        from breadsched.gen.lib import Drawdown
+
+        with db.transaction("Savings") as txn:
+            db.add_transaction(
+                Transaction.simple(
+                    date(2025, 12, 1), "Open", book.brokerage, book.opening, "120000"
+                ),
+                txn,
+            )
+        rule = Drawdown(
+            book.brokerage, book.checking, date(2027, 1, 15), annual_amount=Money("24000")
+        )
+        rule.escalate = False
+        scenario = Scenario(name="Retire", start=date(2027, 1, 1), years=1, assumptions=FLAT)
+        scenario.drawdowns = [rule]
+        with db.transaction("Scenario") as txn:
+            db.add_scenario(scenario, txn)
+        report = build_activity_report(
+            db,
+            date(2027, 1, 1),
+            date(2027, 3, 31),
+            period=ReportingPeriod.MONTH,
+            scenario=db.get_scenario(scenario.handle),
+            as_of=date(2026, 12, 1),
+        )
+        assert [period.planned_cash_change for period in report.periods] == [Money("2000")] * 3
+
+    def test_future_months_move_cash_alike_in_both(self, db, book):
+        from breadsched.gen.engine.activity import ReportingPeriod, build_activity_report
+
+        with db.transaction("Card") as txn:
+            card = db.get_account(book.card)
+            card.card.payment_day = 20
+            card.card.payment_account = book.checking
+            card.card.pays_in_full = True
+            db.commit_account(card, txn)
+            for name, account, amount, day in (
+                ("Groceries", book.card, "300", 3),
+                ("Rent", book.checking, "1200", 1),
+            ):
+                category = book.groceries if name == "Groceries" else book.rent
+                estimate = ScheduledTransaction(
+                    name=name,
+                    recurrence=Recurrence(PeriodType.MONTH, start=date(2027, 1, day)),
+                    splits=[
+                        ScheduledSplit(category, Money(amount)),
+                        ScheduledSplit(account, -Money(amount)),
+                    ],
+                )
+                estimate.placeholder = True
+                db.add_scheduled(estimate, txn)
+        scenario = Scenario(name="Year", start=date(2027, 1, 1), years=1, assumptions=FLAT)
+        result = projection.project(db, scenario, today=date(2026, 12, 1))
+        report = build_activity_report(
+            db,
+            date(2027, 1, 1),
+            date(2027, 6, 30),
+            period=ReportingPeriod.MONTH,
+            as_of=date(2026, 12, 1),
+        )
+        projected = [row.cash_close - row.cash_open for row in result.rows[:6]]
+        assert [period.planned_cash_change for period in report.periods] == projected
+        assert projected == [Money("-1500")] * 6

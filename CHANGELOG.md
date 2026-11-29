@@ -8,6 +8,15 @@ GitHub releases.
 
 ## Unreleased
 
+- **The Plan and the Projection count the same things.** The Plan is now the
+  Projection's own calculation, run with no growth, inflation, interest, or return,
+  so the two no longer count different card payments or occurrences. A scenario's
+  retirement drawdowns now show in its Plan, as withdrawals into cash in the months
+  they happen.
+- **The desktop Projection fits a small screen again.** In 2026.11.29.2 its summary
+  cards could wrap, which made the view's smallest height that of the cards one per
+  line, taller than a 700-pixel screen; they keep one row again, which the narrow
+  assumptions column leaves room for.
 - **The Projection counts what the book records after its start.** A projection that
   starts in the past, as the desktop's Base does on 1 January, opened with each
   account's balance the day before and then counted only the plan, so a loan paid
