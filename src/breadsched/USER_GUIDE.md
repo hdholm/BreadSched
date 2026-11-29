@@ -1044,7 +1044,9 @@ Groups are listed in the order you give them. An asset whose linked loan is in t
 same group (a loan's linked asset is set on the loan; choosing either one brings the
 other into the group) has one row: the asset's value, what its loans owe, its
 equity, loan-to-value, and loan end, with each loan named when you hover over the
-row. The loan is not a row of its own.
+row. The loan is not a row of its own. A liability's balance, and the total of a
+group of liabilities only, is what is owed, so it is under **Owed** rather than
+Value or Equity / total.
 
 When there are no committed outgoings, Emergency fund and Months covered say
 “No committed outgoings” instead of presenting zero as a measured need or duration.
@@ -1190,10 +1192,17 @@ actuals remain unchanged.
 
 The first section is a signed spendable-cash bridge. Income and retirement
 distributions add cash. Ordinary expenses, retirement saving, benefit funding,
-debt principal, and escrow funding use cash. A residual timing/financing row
-explains events such as credit purchases whose expense date differs from cash
-settlement. The bridge reconciles to the projected change in spendable cash and
-shows the lowest balance and its date.
+debt principal, and escrow funding use cash. **Charged to cards (paid later)** adds
+back spending on a card, which leaves cash only when the card is paid; **Card and
+loan payments** is that cash leaving; **Transfers to and from other accounts** is
+money moved to or from an account that is not cash (a savings fund, a brokerage
+account) with no planning purpose; and **Other cash timing** is whatever is left.
+A card with a payment day and a payment account (and no schedule of its own paying
+it) is paid in the Plan and in the Projection as its settings say, all of its
+balance or its usual payment, from its payment account, so its spending leaves
+cash and its debt does not grow without end. A card paid in full accrues no
+interest in the Projection. The bridge reconciles to the projected change in
+spendable cash and shows the lowest balance and its date.
 
 Income and expense detail uses familiar positive magnitudes followed by Income less
 expenses. Balance-sheet classifications are informational and deliberately have no

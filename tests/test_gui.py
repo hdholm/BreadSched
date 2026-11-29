@@ -5372,6 +5372,18 @@ class TestNavigationHighlight:
         assert self._active(window) == ["plan"]
 
 
+def _plan_texts(view) -> list[str]:
+    """Every label of the Plan's table: its fixed headings, then its rows."""
+    from breadsched.gui.gi_setup import Gtk
+
+    return [
+        widget.get_text()
+        for grid in (view.header_grid, view.grid)
+        for widget in _descendants(grid)
+        if isinstance(widget, Gtk.Label)
+    ]
+
+
 class TestDerivedPlanView:
     def test_net_worth_history_dialog_charts_complete_points(
         self, app, window, populated_book, monkeypatch, tmp_path
@@ -5608,14 +5620,7 @@ class TestDerivedPlanView:
         assert view.currency_note.has_css_class("negative")
 
         def grid_texts():
-            texts = []
-            child = view.grid.get_first_child()
-            while child is not None:
-                label = child.get_child() if hasattr(child, "get_child") else child
-                if hasattr(label, "get_text"):
-                    texts.append(label.get_text())
-                child = child.get_next_sibling()
-            return texts
+            return _plan_texts(view)
 
         # #236: the partial period, cell, and totals say so as text.
         assert view.summary.get_text().startswith("Partial: excludes 1 unconverted amount")
@@ -5782,17 +5787,11 @@ class TestDerivedPlanView:
         assert stored["measure"] == "variance"
 
     def test_plan_grid_includes_row_column_and_net_cash_totals(self, app, window, populated_book):
-        from breadsched.gui.gi_setup import Gtk
 
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
-        labels = []
-        child = view.grid.get_first_child()
-        while child is not None:
-            if isinstance(child, Gtk.Label):
-                labels.append(child.get_text())
-            child = child.get_next_sibling()
+        labels = _plan_texts(view)
 
         assert "Total" in labels
         assert "Income total" in labels
@@ -5800,6 +5799,51 @@ class TestDerivedPlanView:
         assert "Spendable cash bridge" in labels
         assert "Net change in spendable cash" in labels
         assert "Income less expenses" in labels
+
+    def test_sections_stand_apart_and_the_headings_stay_put(self, app, window, populated_book):
+        """Field report: a section's total ran into the next section's title, which
+        read as one longer title, and the period headings scrolled away with the
+        rows. Each title is a larger row of its own under a rule and space, each
+        total has a rule over it, and the headings sit above the scrolled rows,
+        each column as wide as its heading."""
+        from breadsched.gui.gi_setup import Gtk
+
+        app.open_book(populated_book)
+        window.show_category("plan")
+        view = window._views["plan"]
+        width = len(view._report.activity.periods) + 2
+        sections = [
+            widget for widget in _descendants(view.grid) if widget.has_css_class("plan-section")
+        ]
+        titles = [
+            next(w for w in _descendants(box) if isinstance(w, Gtk.Label)) for box in sections
+        ]
+        assert [t.get_text() for t in titles][:3] == ["Spendable cash bridge", "Income", "Expenses"]
+        for box, title in zip(sections, titles, strict=True):
+            assert view.grid.query_child(box)[2] == width  # spans the whole table
+            assert title.has_css_class("plan-section-title")
+        # Every title after the first has a rule above it, and space.
+        for box in sections[1:]:
+            assert isinstance(box.get_first_child(), Gtk.Separator) and box.get_margin_top() > 0
+        totals = [
+            w
+            for w in _descendants(view.grid)
+            if isinstance(w, Gtk.Label) and w.get_text() == "Income total"
+        ]
+        assert totals and totals[0].has_css_class("plan-total")
+        # The headings are not in the scrolled rows, and share their columns' widths.
+        headings = [
+            w.get_text() for w in _descendants(view.header_grid) if isinstance(w, Gtk.Label)
+        ]
+        assert headings[0] == "Category" and headings[-1] == "Total"
+        assert "Category" not in [
+            w.get_text() for w in _descendants(view.grid) if isinstance(w, Gtk.Label)
+        ]
+        header_scroll = view.header_grid.get_parent().get_parent()
+        body_scroll = view.grid.get_parent().get_parent()
+        assert header_scroll.get_hadjustment() is body_scroll.get_hadjustment()
+        assert len(view._columns) == width
+        assert all(len(group.get_widgets()) > 1 for group in view._columns)
 
     def test_plan_grid_shows_whole_mortgage_payment_as_informational(
         self, app, window, populated_book
@@ -5838,12 +5882,7 @@ class TestDerivedPlanView:
             )
         window.show_category("plan")
         view = window._views["plan"]
-        labels = []
-        child = view.grid.get_first_child()
-        while child is not None:
-            if isinstance(child, Gtk.Label):
-                labels.append(child.get_text())
-            child = child.get_next_sibling()
+        labels = _plan_texts(view)
 
         assert "Cash requirements (informational)" in labels
         assert "Mortgage payment — Liabilities:Mortgage" in labels

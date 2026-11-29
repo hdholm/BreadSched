@@ -34,10 +34,13 @@ exact period totals; the final report still executes the cash-conservation check
 The primary reconciliation is a signed, non-overlapping spendable-cash bridge:
 income received minus ordinary expense, plus retirement distributions, minus
 retirement saving, benefit funding, debt principal, and escrow funding, plus an
-explicit residual for timing/financing differences. The bridge must equal cash
-movement derived directly from every event's spendable-cash splits for planned and
-actual measures. The residual is intentionally visible rather than silently forcing
-credit-card purchases or similar expense/cash timing differences into another row.
+rows for what the residual is made of: charges to cards (spending not yet paid in
+cash), card and loan payments, and transfers to or from other accounts (each leg on
+a balance-sheet account that no classified row explains, `_cash_timing`), and a
+last residual, Other cash timing, for anything they leave. The bridge must equal
+cash movement derived directly from every event's spendable-cash splits for planned
+and actual measures. The residual stays visible rather than silently forcing a
+timing difference into another row.
 Opening and ending balances anchor the bridge to ledger cash, and exact-dated event
 application identifies the minimum projected spendable-cash balance and its date.
 
@@ -470,10 +473,18 @@ statement amount is held exactly once. Any positive card payment funded by a
 cash-like account resolves the overdue occurrence, even when partial, and the next
 occurrence then uses the entire current balance normally. Merchant refunds and
 payment reversals do not resolve it. Any enabled usable explicit/imported schedule with a
-positive leg against the card suppresses the derived definition. The derived
-definition intentionally does not generate an indefinite Projection recurrence:
-future statement balances are not known, while the underlying purchases and an
-explicit repayment plan are already the explainable forecast inputs. A finished
+positive leg against the card suppresses the derived definition. Plan and
+Projection pay the same cards (`schedule.planned_card_accounts`: a payment day and
+payment account, not hidden, not covered by a schedule). The Plan works each card's
+balance forward from the planned charges on it (`planning.card_payment_events`, via
+`plan_events`), and the Projection sizes each payment from the card's projected
+balance on its payment day, after that day's events, as it sizes drawdowns; both
+pay what the card's settings say (`card_payment_amount`: the whole balance, or the
+usual payment capped at it) from its payment account, as `EventSource.CARD_PAYMENT`
+events that inflation and growth never scale. A card paid in full accrues no
+Projection interest, its purchases paid within the grace period. Earlier the
+derived definition produced no future payments at all, so planned spending on a
+card never left cash and the Projection's card debt grew without end. A finished
 bounded schedule stops suppressing the account definition once all of its
 occurrences have been posted or skipped.
 

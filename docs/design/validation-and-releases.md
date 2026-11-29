@@ -108,9 +108,14 @@ collection or startup into a traceback.
 
 ## Packaging
 
-BreadSched requires Python 3.11 or later (`requires-python`), and CI tests 3.11
-through 3.14 on Linux, macOS, and Windows; the Flatpak and Windows installer
-bundle their own interpreter.
+BreadSched requires Python 3.12 or later (`requires-python`): Ubuntu 24.04 LTS,
+the oldest distribution its packages target, ships 3.12, and Debian 12 (3.11)
+left regular support in July 2026. CI tests 3.12 through 3.15 on Linux and macOS,
+and only the newest on Windows, where users run the installer: the Flatpak and the
+Windows installer bundle their own interpreter (the GNOME runtime's, and MSYS2's
+UCRT64 Python, which the installer job builds and exercises). The `.deb` is
+installed on Ubuntu 24.04 and 26.04 and the `.rpm` on the latest Fedora, so the
+packages run on the oldest and newest system Pythons they support.
 
 **Flatpak.** The manifest builds the application into `/app` with the GNOME 49 SDK
 and grants Documents access (the default book location) and network access (the
@@ -166,12 +171,12 @@ WHEEL OUT` installs the wheel with `pip --target` into a private
 writes `/usr/bin/breadsched` and `breadsched-gtk` launchers for the system
 `/usr/bin/python3`, and installs the desktop entry, metainfo, icon, and licence.
 Both formats install that one tree:
-- The `.deb` is assembled with `dpkg-deb`. It depends on `python3 (>= 3.11)`,
+- The `.deb` is assembled with `dpkg-deb`. It depends on `python3 (>= 3.12)`,
   `python3-gi`, `python3-gi-cairo`, `python3-cairo`, and `gir1.2-gtk-4.0`, and
   recommends `libfinance-quote-perl`. Its `postinst` byte-compiles for the system
   Python and its `prerm` removes the caches.
 - The `.rpm` is built with `rpmbuild` from a generated noarch spec. It requires
-  `python3 >= 3.11`, `python3-gobject`, `python3-cairo`, and `gtk4`, and recommends
+  `python3 >= 3.12`, `python3-gobject`, `python3-cairo`, and `gtk4`, and recommends
   `perl-Finance-Quote`.
 
 A calendar version is already a valid dpkg and rpm version, so packages carry it

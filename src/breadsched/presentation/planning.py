@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING
 
 from ..gen.lib.money import Money
 from .benefits import reimbursement_outlook_text
@@ -15,9 +15,6 @@ if TYPE_CHECKING:
     from ..gen.engine.savings_goals import GoalProgress
     from ..gen.lib.scenario import GoalOverride
     from ..gen.services.plan import PlanGoalMilestone
-
-
-_Pending = TypeVar("_Pending")
 
 
 def goal_status_text(progress: GoalProgress) -> str:
@@ -200,14 +197,14 @@ def _goal_milestone_verdict(milestone: GoalMilestone) -> str:
 UNCATEGORIZED_REVIEW_GROUP = "No category"
 
 
-def review_groups(actuals: Sequence[_Pending]) -> list[tuple[str, list[_Pending]]]:
+def review_groups[Pending](actuals: Sequence[Pending]) -> list[tuple[str, list[Pending]]]:
     """Review's pending actuals grouped by category.
 
     Each actual goes under its first category (``PendingActual.categories``), so a
     month's grocery purchases are worked through together. Groups are in name
     order with the uncategorized last; each keeps the queue's oldest-first order.
     """
-    groups: dict[str, list[_Pending]] = {}
+    groups: dict[str, list[Pending]] = {}
     for actual in actuals:
         categories = getattr(actual, "categories", ()) or ()
         groups.setdefault(categories[0] if categories else UNCATEGORIZED_REVIEW_GROUP, []).append(

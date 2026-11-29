@@ -14,6 +14,26 @@ GitHub releases.
   before the last occurrence entered is now refused, in the desktop (when it is
   added, naming the next occurrence), the browser, and the command line; changes
   saved before are kept.
+- **Python 3.12 or later is required.** Python 3.11 is no longer supported, and
+  Python 3.15 is. The Windows installer and the Flatpak carry their own Python and
+  are unaffected; the `.deb` and `.rpm` now need the system's Python 3.12, so the
+  `.deb` no longer installs on Debian 12 (Python 3.11, out of regular support since
+  July 2026; use the Flatpak there, or Debian 13).
+- **Plan and Projection pay your cards.** A card with a payment day and a payment
+  account is now paid in the Plan and the Projection as its settings say (all of
+  the balance, or the usual payment), from its payment account. Spending planned on
+  a card leaves cash when the card is paid, and the Projection's card debt no longer
+  grows without end; a card paid in full accrues no Projection interest.
+- **The Plan's cash bridge names its timing rows.** Other cash timing / financing,
+  which could outweigh the income and expense rows, is now Charged to cards (paid
+  later), Card and loan payments, Transfers to and from other accounts, and a much
+  smaller Other cash timing.
+- **The desktop Plan's sections stand apart, and its headings stay put.** Each
+  section's title has a line of its own under a rule, with a rule over each total,
+  so a total no longer reads as part of the next title; the period headings stay in
+  place while the rows scroll.
+- **A Dashboard group of liabilities shows what it owes under Owed.** Its total
+  was under Equity / total, and each liability's balance under Value.
 - **A security account's Balance is its shares.** In Accounts, a commodity
   account's Balance summed what its shares cost and labelled that as shares, far
   from the register's share balance. It now shows the shares held, as the register

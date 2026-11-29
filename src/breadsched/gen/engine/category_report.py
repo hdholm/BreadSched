@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from ..db.sqlite import DbSQLite
-from ..lib.account import Account, AccountClass
+from ..lib.account import Account, AccountClass, AccountType
 from ..lib.money import Money
 from ..lib.scenario import Scenario
 from ..lib.transaction import PlanningFlowKind
@@ -43,8 +43,7 @@ from .conversion import (
 from .escrow import recognition as escrow_recognition
 from .planning import (
     PlannedSplit,
-    scenario_events,
-    scheduled_events,
+    plan_events,
 )
 
 __all__ = [
@@ -102,8 +101,46 @@ def _cash_bridge_contributions(
         CashBridgeKind.ESCROW_FUNDING: -escrow,
     }
     classified = _sum_money(contributions.values())
-    contributions[CashBridgeKind.OTHER] = cash - classified
+    named = _cash_timing(splits, accounts)
+    contributions.update(named)
+    # Whatever no row names, so the bridge still reconciles to the change in cash.
+    contributions[CashBridgeKind.OTHER] = cash - classified - _sum_money(named.values())
     return contributions
+
+
+def _cash_timing(
+    splits: tuple[PlannedSplit, ...], accounts: dict[str, Account]
+) -> dict[CashBridgeKind, Money]:
+    """What the residual of the bridge is made of: each leg on a balance-sheet
+    account that no classified row (a planning purpose, escrow) explains, as the
+    cash it stands in for. A charge to a card is spending not yet paid in cash; a
+    payment to a card or loan is cash out with no expense; anything else moves cash
+    to or from another account."""
+    explained = set(escrow_planning_flows(splits, accounts))
+    found = {
+        CashBridgeKind.CARD_CHARGES: Money(0),
+        CashBridgeKind.CARD_PAYMENTS: Money(0),
+        CashBridgeKind.TRANSFERS: Money(0),
+    }
+    for split in splits:
+        account = accounts.get(split.account)
+        if (
+            account is None
+            or account.is_spendable_cash
+            or account.account_class in (AccountClass.INCOME, AccountClass.EXPENSE)
+            or account.handle in explained
+            or inferred_planning_flow(split, splits, accounts) is not None
+        ):
+            continue
+        cash_equivalent = -split.amount
+        if account.account_class is AccountClass.LIABILITY and split.amount > 0:
+            kind = CashBridgeKind.CARD_PAYMENTS
+        elif account.atype is AccountType.CREDIT:
+            kind = CashBridgeKind.CARD_CHARGES
+        else:
+            kind = CashBridgeKind.TRANSFERS
+        found[kind] = found[kind] + cash_equivalent
+    return found
 
 
 @dataclass(slots=True)
@@ -412,15 +449,8 @@ def _planned_cash_position(
     if start > as_of:
         opening = _spendable_cash_balance(db, accounts, as_of)
         if as_of < start - timedelta(days=1):
-            prior_events = (
-                scenario_events(db, scenario, as_of + timedelta(days=1), start - timedelta(days=1))
-                if scenario is not None
-                else scheduled_events(
-                    db,
-                    as_of + timedelta(days=1),
-                    start - timedelta(days=1),
-                    include_actualized=True,
-                )
+            prior_events = plan_events(
+                db, scenario, as_of + timedelta(days=1), start - timedelta(days=1)
             )
             for original in prior_events:
                 event = converter.event(original)
@@ -447,11 +477,7 @@ def _planned_cash_position(
     current = opening
     minimum = opening
     minimum_date = start
-    events = (
-        scenario_events(db, scenario, start, end)
-        if scenario is not None
-        else scheduled_events(db, start, end, include_actualized=True)
-    )
+    events = plan_events(db, scenario, start, end)
     for original in sorted(events, key=lambda item: (item.planned_date, item.key)):
         event = converter.event(original)
         if event is None:

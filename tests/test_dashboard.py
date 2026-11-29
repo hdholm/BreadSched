@@ -1343,6 +1343,28 @@ class TestLoansPairWithTheirAssets:
         for group in board.groups:
             assert group.loan_to_value is None
 
+    def test_a_group_of_liabilities_shows_its_total_as_owed(self, db, book):
+        """Field report: a Dashboard group of liabilities showed its total under
+        Equity / total, and each liability's balance under Value; both are what is
+        owed, so they are under Owed."""
+        from breadsched.plugins.export.report_layout import _groups_blocks
+
+        with db.transaction("card debt") as txn:
+            db.add_transaction(
+                Transaction.simple(TODAY, "Card purchase", book.groceries, book.card, "75.50"),
+                txn,
+            )
+        config = dashboard.DashboardConfig(
+            groups=[dashboard.GroupConfig("Cards", [book.card], "liability")]
+        )
+        board = dashboard.build(db, config, as_of=TODAY)
+        _heading, table = _groups_blocks(board)
+        rows = {row.cells[0].text: [cell.text for cell in row.cells] for row in table.rows}
+        # Columns: Group, Value, Owed, Equity / total, LTV, Loan end.
+        assert rows["Cards"][1:4] == ["—", "75.50", ""]
+        card_name = db.full_name(db.get_account(book.card))
+        assert rows[card_name][1:4] == ["", "75.50", ""]
+
     def test_a_group_mixing_value_and_debt_reports_a_ratio(self, db, linked):
         """Whatever the group is called, a value against a debt has an LTV."""
         house, mortgage = linked

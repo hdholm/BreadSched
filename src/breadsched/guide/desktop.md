@@ -53,8 +53,9 @@ not yet code-signed, so Windows SmartScreen may ask you to confirm before it run
 
 ### Install on Linux
 
-On Ubuntu 24.04 or later, Debian 12 or later, or Fedora, the release's native package
-uses your system's Python 3 and GTK 4. Unlike the Flatpak, it can use Finance::Quote
+On Ubuntu 24.04 or later, Debian 13 or later, or Fedora, the release's native package
+uses your system's Python (3.12 or later) and GTK 4; on Debian 12, whose Python is
+3.11, use the Flatpak. Unlike the Flatpak, it can use Finance::Quote
 for [online quotes](#online-quotes), which it installs as a recommended package.
 Check the file against `SHA256SUMS`, then install it with your package manager,
 which also fetches what it needs:
@@ -823,7 +824,10 @@ Next** for a schedule that buys shares asks for their price the same way. See
 ## Plan and projection
 
 Set the Plan controls and apply them; they are yours, shared with the browser when you
-use it on this computer, while anyone else the book is shared with keeps their own. Select a
+use it on this computer, while anyone else the book is shared with keeps their own. The
+table's period headings stay in place while its rows scroll, and each section (the
+spendable cash bridge, Income, Expenses, and the informational sections) starts with
+its title on a line of its own, under a rule, with a rule over each total. Select a
 value to inspect its occurrences and actual splits, and use **Resolve Actuals…** (a
 toolbar icon while Plan is shown; the line under the Plan summary counts the actuals
 in its range still to match) to match an actual, mark it unexpected, or review it.

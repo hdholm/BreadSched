@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import date
 from enum import Enum
-from typing import Any, TypeVar
+from typing import Any
 
 from ..gen.lib.money import Money
 from ..gen.lib.recurrence import Recurrence
@@ -41,9 +41,6 @@ __all__ = [
     "formula_request_from_json",
     "formula_request_json",
 ]
-
-E = TypeVar("E", bound=Enum)
-T = TypeVar("T")
 
 
 # ------------------------------------------------------------------ encoding
@@ -200,7 +197,7 @@ def _money(value: Any, key: str) -> Money:
         raise ValueError(f"{key} is not an amount") from None
 
 
-def _choice(kind: type[E], value: Any, key: str) -> E | None:
+def _choice[E: Enum](kind: type[E], value: Any, key: str) -> E | None:
     if value is None:
         return None
     try:
@@ -209,7 +206,7 @@ def _choice(kind: type[E], value: Any, key: str) -> E | None:
         raise ValueError(f"{key} is not one of the known values") from None
 
 
-def _parts(data: Mapping[str, Any], key: str, read: Callable[[Any], T]) -> tuple[T, ...]:
+def _parts[T](data: Mapping[str, Any], key: str, read: Callable[[Any], T]) -> tuple[T, ...]:
     raw = data.get(key)
     if raw is None:
         return ()

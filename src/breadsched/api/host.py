@@ -17,7 +17,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from ..gen.db.sqlite import DbError, DbSQLite
 from ..gen.services import ServiceError
@@ -37,8 +37,6 @@ __all__ = [
 
 #: The request header naming the book a request is for.
 BOOK_HEADER = "X-BreadSched-Book"
-
-T = TypeVar("T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +65,7 @@ def host_refusal(status: int, code: str) -> ApiError:
     return _refuse(status, code, ())
 
 
-def choose_book(books: Mapping[str, T], wanted: str) -> T:
+def choose_book[T](books: Mapping[str, T], wanted: str) -> T:
     """The book ``wanted`` names, or the only one a host holds when it names none."""
     if wanted:
         chosen = books.get(wanted)
