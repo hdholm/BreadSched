@@ -14,6 +14,12 @@ GitHub releases.
   before the last occurrence entered is now refused, in the desktop (when it is
   added, naming the next occurrence), the browser, and the command line; changes
   saved before are kept.
+## 2026.11.29.0
+
+The tenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.28.1 still opens a book this version has used.
+
 - **Python 3.12 or later is required.** Python 3.11 is no longer supported, and
   Python 3.15 is. The Windows installer and the Flatpak carry their own Python and
   are unaffected; the `.deb` and `.rpm` now need the system's Python 3.12, so the
