@@ -1178,15 +1178,22 @@ class DbSQLite(ChangeVerification):
     def remove_scheduled(self, handle: str, txn: DbTxn) -> None:
         self._delete("scheduled", handle, txn)
 
+    def _with_share_values(self, schedule):
+        """Give a schedule using ``price`` or ``shares`` what they stand for here."""
+        from ..engine import share_prices
+
+        share_prices.attach(self, schedule)
+        return schedule
+
     def get_scheduled(self, handle: str) -> ScheduledTransaction | None:
         data = self._read("scheduled", handle)
-        return ScheduledTransaction.from_dict(data) if data else None
+        return self._with_share_values(ScheduledTransaction.from_dict(data)) if data else None
 
     def iter_scheduled(self) -> Iterator[ScheduledTransaction]:
         for row in self._require().execute("SELECT handle, blob FROM scheduled ORDER BY name"):
             obj = self._decode_row("scheduled", row["handle"], row["blob"], ScheduledTransaction)
             if obj is not None:
-                yield obj
+                yield self._with_share_values(obj)
 
     def add_scenario(self, scenario: Scenario, txn: DbTxn) -> str:
         self._validate_scenario_parent(scenario)
@@ -1234,6 +1241,8 @@ class DbSQLite(ChangeVerification):
     def _with_parent_assumptions(
         self, scenario: Scenario, resolving: tuple[str, ...] = ()
     ) -> Scenario:
+        for schedule in scenario.schedule_overrides:
+            self._with_share_values(schedule)
         if not scenario.inherits_base_assumptions:
             return scenario
         if scenario.handle in resolving:

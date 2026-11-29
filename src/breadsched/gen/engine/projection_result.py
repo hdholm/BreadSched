@@ -81,6 +81,11 @@ class MonthLedger:
     escrow_explanations: list[str] = field(default_factory=list)
     #: Exact dated plan events that contributed to this reporting month.
     events: list[planning.PlannedEvent] = field(default_factory=list)
+    #: Each security holding's modeled price per share and shares at month end,
+    #: and the shares it bought (positive) or sold this month.
+    closing_prices: dict[str, Money] = field(default_factory=dict)
+    closing_shares: dict[str, Money] = field(default_factory=dict)
+    shares_moved: dict[str, Money] = field(default_factory=dict)
     closing_cash: Money = field(default_factory=lambda: Money(0))
     closing_holdings: dict[str, Money] = field(default_factory=dict)
     closing_liabilities: dict[str, Money] = field(default_factory=dict)
@@ -263,6 +268,11 @@ class ProjectionAccountDetail:
     annual_rate: Decimal
     annual_rate_source: str
     activities: dict[str, Money] = field(default_factory=dict)
+    #: For a security holding: its modeled price per share and the shares held at
+    #: month end, and the shares bought (positive) or sold in the month.
+    price: Money | None = None
+    shares: Money | None = None
+    shares_moved: Money | None = None
 
 
 @dataclass(frozen=True, slots=True)

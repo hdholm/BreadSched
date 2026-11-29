@@ -2406,6 +2406,98 @@ class TestProjectionView:
         finally:
             dialog.destroy()
 
+    def test_projection_explanation_shows_shares_at_the_modeled_price(
+        self, app, window, populated_book
+    ):
+        """A schedule selling ten shares a month: the month's holding row shows the
+        shares left at the modeled price and the shares sold."""
+        from breadsched.api.local import book_server
+        from breadsched.gen.engine import projection
+        from breadsched.gen.lib import (
+            Account,
+            AccountType,
+            Assumptions,
+            Commodity,
+            CommodityPrice,
+            Scenario,
+            Split,
+        )
+        from breadsched.gen.services import SaveSchedule, save_schedule
+        from breadsched.gui.dialogs.projection_detail_dialog import (
+            ProjectionDetailDialog,
+            _children,
+        )
+
+        app.open_book(populated_book)
+        db = app.db
+        assets = next(item for item in db.iter_accounts() if item.name == "Assets")
+        checking = db.get_account_by_name("Assets:Checking Account")
+        equity = next(item for item in db.iter_accounts() if item.atype is AccountType.EQUITY)
+        usd = db.get_commodity_by_mnemonic("USD")
+        fund = Commodity(namespace="FUND", mnemonic="IDX", fullname="Index fund", fraction=1000)
+        with db.transaction("Fund") as txn:
+            db.add_commodity(fund, txn)
+            ira = Account(
+                name="IRA",
+                atype=AccountType.RETIREMENT,
+                parent=assets.handle,
+                commodity=fund.handle,
+            )
+            db.add_account(ira, txn)
+            bought = Transaction(post_date=date(2025, 12, 1), description="Buy")
+            bought.add_split(Split(ira.handle, Money("15000"), quantity=Money("100")))
+            bought.add_split(Split(equity.handle, Money("-15000")))
+            db.add_transaction(bought, txn)
+            db.add_price(
+                CommodityPrice(
+                    commodity=fund.handle,
+                    currency=usd.handle,
+                    quote_date=date(2025, 12, 1),
+                    value=Money("150"),
+                    source="breadsched",
+                ),
+                txn,
+            )
+        schedule = ScheduledTransaction(
+            name="Sell shares",
+            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 15)),
+            splits=[
+                ScheduledSplit(checking.handle, formula="10 * price"),
+                ScheduledSplit(
+                    ira.handle,
+                    formula="10 * price",
+                    direction=-1,
+                    investment_activity="retirement_distribution",
+                ),
+            ],
+        )
+        schedule.placeholder = True
+        assert save_schedule(db, SaveSchedule(schedule)).ok
+        flat = Assumptions(
+            income_growth="0",
+            expense_inflation="0",
+            investment_return="0",
+            cash_interest="0",
+            liability_interest="0",
+        )
+        scenario = Scenario(name="Sell", start=date(2026, 1, 1), years=1, assumptions=flat)
+        result = projection.project(db, scenario)
+        dialog = ProjectionDetailDialog(window, book_server(db), result)
+        try:
+
+            def texts(widget):
+                for child in _children(widget):
+                    if isinstance(child, Gtk.Label):
+                        yield child.get_text()
+                    yield from texts(child)
+
+            dialog.month_picker.set_selected(0)
+            shown = list(texts(dialog.content))
+            assert "Shares (modeled price)" in shown
+            assert "90 shares at 150.00; sold 10" in shown
+        finally:
+            dialog.destroy()
+
     def test_many_projection_notes_are_separated_and_height_bounded(
         self, app, window, populated_book
     ):
@@ -6360,6 +6452,52 @@ class TestDerivedPlanView:
             rule.handle
         ]
         assert items.left_out_picker.get_model().get_n_items() == 0
+
+    def test_scenario_events_lists_and_removes_an_estimate(self, app, window, populated_book):
+        """Scenario events… lists the scenario's estimates (a child's parent's marked as
+        from it) and Remove takes one out of the scenario."""
+        from breadsched.gen.lib import Scenario, ScenarioSchedule
+        from breadsched.gui.dialogs.scenario_events_dialog import ScenarioEventsDialog
+        from breadsched.gui.dialogs.scenario_manager_dialog import ScenarioManagerDialog
+        from breadsched.gui.planning_context import baseline_scenario
+
+        app.open_book(populated_book)
+        db = app.db
+        base = baseline_scenario(window, db)
+        rent = db.get_account_by_name("Expenses:Rent")
+        bank = db.get_account_by_name("Assets:Checking Account")
+        estimate = ScenarioSchedule(
+            name="Travel",
+            recurrence=Recurrence(PeriodType.MONTH, start=date(2027, 1, 10)),
+            splits=[
+                ScheduledSplit(rent.handle, Money("300")),
+                ScheduledSplit(bank.handle, Money("-300")),
+            ],
+        )
+        parent = Scenario.derived_from_base(base.assumptions, name="Travel more")
+        parent.schedule_overrides.append(estimate)
+        with db.transaction("Parent") as txn:
+            db.add_scenario(parent, txn)
+        child = Scenario.derived_from_base(
+            base.assumptions, name="Travel later", parent_handle=parent.handle
+        )
+        with db.transaction("Child") as txn:
+            db.add_scenario(child, txn)
+
+        manager = ScenarioManagerDialog(window, db, window)
+        manager.picker.set_selected(
+            next(i for i, item in enumerate(manager._scenarios, 1) if item.handle == child.handle)
+        )
+        assert manager.events_button.get_sensitive() is True
+        saved: list[str] = []
+        events = ScenarioEventsDialog(manager, db, db.get_scenario(child.handle), saved.append)
+        assert events.picker.get_model().get_string(0) == "Travel — Estimate (from Travel more)"
+        events._on_remove(None)
+        assert db.get_scenario(child.handle).effective_schedule_overrides == []
+        assert [item.handle for item in db.get_scenario(parent.handle).schedule_overrides] == [
+            estimate.handle
+        ]
+        assert saved == [child.handle] and events.picker.get_model().get_n_items() == 0
 
     def test_scenario_manager_reparents_without_offering_a_descendant(
         self, app, window, populated_book
@@ -11460,6 +11598,7 @@ class TestDialogsFitTheScreen:
         ("csv_import_dialog", "CsvImportDialog", None),
         ("drawdown_dialog", "DrawdownsDialog", "scenario"),
         ("inherited_items_dialog", "InheritedItemsDialog", "scenario"),
+        ("scenario_events_dialog", "ScenarioEventsDialog", "scenario"),
         ("exchange_rate_dialog", "ExchangeRateDialog", None),
         ("fsa_claims_dialog", "FsaClaimsDialog", None),
         ("gnucash_writeback_dialog", "GnuCashWritebackDialog", None),

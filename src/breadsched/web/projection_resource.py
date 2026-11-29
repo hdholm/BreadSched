@@ -16,6 +16,7 @@ from ..gen.services import (
     SaveScenarioAssumptions,
 )
 from ..presentation import (
+    projected_shares_text,
     projection_goal_notes,
     reimbursement_outlook_text,
     runway_comparison_text,
@@ -43,6 +44,14 @@ def projection_month_report(book: BookApi, scenario: Scenario, month_index: int)
             "annual_rate": item.annual_rate,
             "annual_rate_source": item.annual_rate_source,
             "activities": dict(item.activities),
+            "price": item.price,
+            "shares": item.shares,
+            "shares_moved": item.shares_moved,
+            "shares_text": (
+                projected_shares_text(item.shares, item.price, item.shares_moved)
+                if item.price is not None
+                else None
+            ),
         }
 
     return {

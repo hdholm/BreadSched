@@ -198,6 +198,7 @@ from ..gen.services.schedule_editing import (
 )
 from ..gen.services.schedules import (
     FormulaScenarioScheduleInput,
+    RemoveScenarioSchedule,
     SavedScenarioSchedule,
     SaveFixedScenarioSchedule,
 )
@@ -1109,6 +1110,12 @@ class HttpBookClient:
     def remove_drawdown(self, scenario: str, drawdown: str) -> Drawdown:
         path = f"/scenarios/{quote(scenario, safe='')}/drawdowns/{quote(drawdown, safe='')}"
         return from_data(Drawdown, self._call("DELETE", path)["drawdown"], "drawdown")
+
+    def remove_scenario_schedule(self, request: RemoveScenarioSchedule) -> Scenario:
+        path = (
+            f"/scenarios/{quote(request.scenario, safe='')}/events/{quote(request.handle, safe='')}"
+        )
+        return from_data(Scenario, self._call("DELETE", path)["scenario"], "scenario")
 
     def set_inherited_item(self, request: SetInheritedItem) -> Scenario:
         path = f"/scenarios/{quote(request.scenario, safe='')}/inherited"

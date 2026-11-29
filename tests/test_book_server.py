@@ -1319,6 +1319,66 @@ def test_a_child_scenario_inherits_and_leaves_out_alike(target, book):
     assert sorted(repr(s.serialize()) for s in db.iter_scenarios()) == before
 
 
+def test_a_scenario_estimate_is_edited_and_removed_alike(target, book):
+    """An estimate edited keeps its identity (no duplicate); removing it takes it out,
+    and removing a child's inherited estimate leaves it out of the child only. A
+    refused removal changes nothing."""
+    from breadsched.gen.lib import Scenario
+    from breadsched.gen.lib.scenario import Assumptions
+    from breadsched.gen.services import (
+        FixedScheduleInput,
+        RemoveScenarioSchedule,
+        SaveFixedScenarioSchedule,
+    )
+    from breadsched.gen.services.scenarios import SaveScenario
+
+    api, db = target.api, target.db
+    parent = api.save_scenario(
+        SaveScenario(Scenario.derived_from_base(Assumptions(), name="Travel more"))
+    )
+    child = api.save_scenario(
+        SaveScenario(
+            Scenario.derived_from_base(
+                Assumptions(), name="Travel more, later", parent_handle=parent.handle
+            )
+        )
+    )
+
+    def definition(amount):
+        return FixedScheduleInput(
+            name="Travel",
+            recurrence=Recurrence(period=PeriodType.MONTH, interval=1, start=date(2027, 1, 10)),
+            category=book.rent,
+            funding=book.checking,
+            amount=Money(amount),
+            placeholder=True,
+        )
+
+    api.save_fixed_scenario_schedule(SaveFixedScenarioSchedule(parent.handle, definition("300")))
+    (estimate,) = db.get_scenario(parent.handle).schedule_overrides
+    api.save_fixed_scenario_schedule(
+        SaveFixedScenarioSchedule(parent.handle, definition("400"), current=estimate)
+    )
+    (edited,) = db.get_scenario(parent.handle).schedule_overrides
+    assert edited.handle == estimate.handle
+    assert Money("400") in [value for _account, value in edited.resolved_splits(date(2027, 1, 10))]
+
+    left = api.remove_scenario_schedule(RemoveScenarioSchedule(child.handle, estimate.handle))
+    assert left.effective_schedule_overrides == []
+    assert [item.handle for item in db.get_scenario(parent.handle).schedule_overrides] == [
+        estimate.handle
+    ]
+
+    before = sorted(repr(s.serialize()) for s in db.iter_scenarios())
+    with pytest.raises(ApiError) as refused:
+        api.remove_scenario_schedule(RemoveScenarioSchedule(parent.handle, "nothing"))
+    assert (refused.value.status, refused.value.code) == (404, "scenario.event.not_found")
+    assert sorted(repr(s.serialize()) for s in db.iter_scenarios()) == before
+
+    gone = api.remove_scenario_schedule(RemoveScenarioSchedule(parent.handle, estimate.handle))
+    assert gone.schedule_overrides == []
+
+
 def test_scenarios_and_assumptions_alike(target, book):
     from breadsched.gen.lib import Scenario
     from breadsched.gen.lib.money import Rate

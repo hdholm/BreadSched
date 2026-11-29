@@ -423,8 +423,9 @@ Projection chart shades partial months (see [Complete, partial, and unavailable 
 
 **Manage scenarios…** in Plan opens the scenario list, which shows each effective assumption and its source, along with
 the saved dated periods and eligible account-specific rate choices. In
-**Projection**, open a month to inspect its cash movement, holdings and liabilities,
-dated events, and assumption sources; **How this month reconciles** shows its Cash,
+**Projection**, open a month to inspect its cash movement, holdings and liabilities
+(a security holding's **Shares (modeled price)** gives its shares at the modeled
+price and the shares bought or sold), dated events, and assumption sources; **How this month reconciles** shows its Cash,
 Investments, Debts, and Net worth bridges, and **How the projection reconciles**
 under the chart shows them across the whole projection (see
 [How a projection reconciles](../USER_GUIDE.md#how-a-projection-reconciles)). **Open in new tab** keeps the chosen
@@ -442,7 +443,9 @@ a refused entry explains why and changes nothing.
 A child scenario's dated assumptions, drawdowns, and scenario events include its
 parent's, with **Source** naming the scenario each comes from. Editing an inherited
 item makes the child's own copy; deleting or removing one, or **Leave out** on an
-inherited scenario event, leaves it out of the child only. **Left out of this
+inherited scenario event, leaves it out of the child only. **Edit** on a scenario
+estimate opens it in the event form, and **Remove** takes an estimate or a change to
+a baseline schedule out of the scenario. **Left out of this
 scenario** lists those items (and left-out goal and reimbursement changes), each
 with **Inherit again**.
 

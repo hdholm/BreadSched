@@ -43,12 +43,13 @@ async function scenarioEventPanel(handle, fromMonth) {
     const select = el("select", { name:"source" }, baselineOptions);
     editor = el("form", { class:"toolbar", onsubmit:async(e)=>{ e.preventDefault(); const v=Object.fromEntries(new FormData(e.target)); await post("/api/scenario/event/suppress", {handle, source_schedule:v.source}); state.scenarioEvent=null; say("Baseline schedule suppressed in this scenario."); render(); } },
       el("label", {}, "Baseline schedule ", select), el("button", {class:"action primary"}, "Suppress"), el("button", {class:"action", type:"button", onclick:()=>{state.scenarioEvent=null;render();}}, "Cancel"));
-  } else if (mode && (mode.kind === "add" || mode.kind === "alter")) {
+  } else if (mode && (mode.kind === "add" || mode.kind === "alter" || mode.kind === "edit")) {
     const simpleBase = data.baseline.filter(x=>x.simple);
     let source = mode.kind === "alter" ? simpleBase.find(x=>x.handle===mode.source) || simpleBase[0] : null;
     const categories = data.accounts;
     const sourceSelect = mode.kind === "alter" ? el("select", {name:"source", onchange:e=>{state.scenarioEvent={kind:"alter",source:e.target.value};render();}}, simpleBase.map(x=>el("option",{value:x.handle,selected:x.handle===source?.handle?"selected":null},x.name))) : null;
-    const existing = mode.kind === "alter" ? data.changes.find((x)=>x.source_schedule===source?.handle && x.enabled) : null;
+    const existing = mode.kind === "alter" ? data.changes.find((x)=>x.source_schedule===source?.handle && x.enabled)
+      : mode.kind === "edit" ? data.changes.find((x)=>x.handle===mode.estimate) : null;
     const editSource = mode.draft || existing || source;
     const category = editSource?.category || categories[0]?.handle || "";
     const funding = editSource?.funding || data.accounts.find(a=>a.handle!==category)?.handle || "";
@@ -71,7 +72,7 @@ async function scenarioEventPanel(handle, fromMonth) {
       el("summary", {}, changeCount ? `Future changes (${changeCount})` : "Future changes"),
       versions.node, skipEditor.node);
     // One body for saving and for the preview of what a save would store.
-    const saveBody = () => { const v=Object.fromEntries(new FormData(form)); return {handle, source_schedule:mode.kind==="alter"?v.source:null, name:v.name, growth_policy:v.growth_policy, category:v.category, funding:v.funding, category_planning_flow:v.category_planning_flow || null, planning_flow:v.planning_flow || null, investment_activity:v.investment_activity || null, amount:v.amount, additional_splits:additionalSplits.values(), versions:versions.values(), skipped:skipEditor.values(), frequency:v.frequency, interval:v.interval, start:v.start, end:v.end, count:v.count, weekend:v.weekend, estimate_evidence:editSource?.estimate_evidence || null}; };
+    const saveBody = () => { const v=Object.fromEntries(new FormData(form)); return {handle, source_schedule:mode.kind==="alter"?v.source:null, estimate:mode.kind==="edit"?mode.estimate:null, name:v.name, growth_policy:v.growth_policy, category:v.category, funding:v.funding, category_planning_flow:v.category_planning_flow || null, planning_flow:v.planning_flow || null, investment_activity:v.investment_activity || null, amount:v.amount, additional_splits:additionalSplits.values(), versions:versions.values(), skipped:skipEditor.values(), frequency:v.frequency, interval:v.interval, start:v.start, end:v.end, count:v.count, weekend:v.weekend, estimate_evidence:editSource?.estimate_evidence || null}; };
     const form = el("form", { class:"scenario-fields", onsubmit:async(e)=>{e.preventDefault(); await post("/api/scenario/event/save", saveBody()); state.scenarioEvent=null; say("Scenario event saved."); render(); } },
       sourceSelect ? el("label", {}, "Baseline schedule", sourceSelect) : null,
       el("label", {}, "Name", el("input", {name:"name", required:"required", value:editSource?.name || ""})),
@@ -142,16 +143,22 @@ async function scenarioEventPanel(handle, fromMonth) {
       el("td", {}, change.source_name || "Scenario-only estimate"),
       el("td", {}, change.enabled ? "Active" : "Suppressed"),
       el("td", {}, originNote(change)),
-      el("td", {}, change.inherited ? el("button", {
-        class: "action", type: "button",
-        onclick: async () => {
-          try {
-            await setInherited(handle, "schedule_overrides", change.key, false);
-            say("Left out of this scenario.");
-            render();
-          } catch (error) { say(error.message, "error"); }
-        },
-      }, "Leave out") : ""))))
+      el("td", {}, el("div", { class: "toolbar compact" },
+        change.source_schedule === null ? el("button", {
+          class: "action", type: "button",
+          onclick: () => { state.scenarioEvent = {kind:"edit", estimate:change.handle}; render(); },
+        }, "Edit") : null,
+        el("button", {
+          class: "action destructive", type: "button",
+          onclick: async () => {
+            if (!confirm(change.inherited ? "Leave this event out of this scenario?" : "Remove this scenario event?")) return;
+            try {
+              await post("/api/scenario/event/remove", { handle, event: change.handle });
+              say(change.inherited ? "Left out of this scenario." : "Scenario event removed.");
+              render();
+            } catch (error) { say(error.message, "error"); }
+          },
+        }, change.inherited ? "Leave out" : "Remove"))))))
     : el("p", { class:"note" }, "No scenario-specific recurring changes yet.");
   const leftOut = leftOutTable(handle, "schedule_overrides", data.left_out, (row) => row.name || row.key);
   return el("div", {class:"panel scenario-events"}, el("h3",{},`Scenario events — ${data.scenario.name}`), actions, editor, changes, leftOut);

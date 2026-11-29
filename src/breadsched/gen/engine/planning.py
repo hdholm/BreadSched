@@ -19,6 +19,7 @@ from enum import Enum
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass
+from ..lib.formula import FormulaError
 from ..lib.money import Money
 from ..lib.recurrence import add_months
 from ..lib.scenario import OneOff, Scenario, ScenarioSchedule, item_key
@@ -541,11 +542,15 @@ def _scenario_scheduled_events(
                 continue
             key = schedule.occurrence_key(scenario.handle, when)
             parts = linked.get(key)
-            found.append(
-                _scenario_schedule_event(
+            try:
+                event = _scenario_schedule_event(
                     scenario, schedule, when, parts[0].transaction if parts else None
                 )
-            )
+            except (FormulaError, ArithmeticError):
+                # A formula that cannot be read here, such as one using ``price`` for
+                # a security without a quote, plans nothing rather than failing.
+                break
+            found.append(event)
     return found
 
 

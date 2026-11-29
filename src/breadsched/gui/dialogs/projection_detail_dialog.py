@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from ...api import BookApi
 from ...gen.engine import projection
 from ...gen.engine.projection_bridge import StockBridge, month_bridges, projection_bridges
+from ...presentation import projected_shares_text
 from ..gi_setup import Gtk
 from ..widgets.bounded import BoundedWindow
 from ..widgets.choice import bounded_dropdown
@@ -252,13 +253,23 @@ class ProjectionDetailDialog(BoundedWindow):
                 self._money(item.accrual),
                 self._money(item.closing),
                 f"{item.annual_rate:.2%} ({item.annual_rate_source})",
+                projected_shares_text(item.shares, item.price, item.shares_moved),
             )
             for item in detail.holdings
         ]
         if holding_rows:
             self.content.append(
                 self._table(
-                    ("Account", "Opening", "Movement", "Activity", "Growth", "Closing", "Rate"),
+                    (
+                        "Account",
+                        "Opening",
+                        "Movement",
+                        "Activity",
+                        "Growth",
+                        "Closing",
+                        "Rate",
+                        "Shares (modeled price)",
+                    ),
                     holding_rows,
                 )
             )

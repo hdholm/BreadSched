@@ -8,7 +8,8 @@ evaluated with :mod:`decimal`, never with :func:`eval`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -231,6 +232,26 @@ def versions_of(data: Mapping[str, Any]) -> list[ScheduledVersion]:
     )
 
 
+#: Formula names for a schedule with a leg in a security account: the security's
+#: price per share, and the shares the account holds. What they stand for is given
+#: from outside (``engine.share_prices``): the latest quote and the shares held for
+#: the Plan and for entering, and the scenario's modeled price in the Projection.
+SHARE_NAMES = ("price", "shares")
+_SHARE_NAME = re.compile(r"\b(?:price|shares)\b")
+
+
+def uses_share_names(splits: list[ScheduledSplit], versions: list[ScheduledVersion]) -> bool:
+    """Whether a formula of the template or of a version uses ``price`` or ``shares``."""
+    formulas = [split.formula for split in splits] + [
+        split.formula for version in versions for split in version.splits
+    ]
+    return any(formula and _SHARE_NAME.search(formula) for formula in formulas)
+
+
+#: Gives ``price`` and ``shares`` for an occurrence date, or nothing it cannot price.
+ShareValues = Callable[[date | None], dict[str, Any]]
+
+
 def formula_problem(
     splits: list[ScheduledSplit], versions: list[ScheduledVersion], context: Mapping[str, Any]
 ) -> str | None:
@@ -292,6 +313,9 @@ class ScheduledTransaction(PrimaryObject):
         self.versions: list[ScheduledVersion] = sorted_versions(versions or [])
         self.last_posted: date | None = None
         self.variables: dict[str, str] = {}
+        #: ``price`` and ``shares`` for its formulas, attached when it is loaded from
+        #: a book (``engine.share_prices.attach``); never stored.
+        self.share_values: ShareValues | None = None
         #: An estimated item: a planning figure rather than a commitment. It shapes
         #: Plan and forecasts and is never posted to the ledger, which is how a
         #: household plans "about 600 a month on groceries" without pretending it
@@ -374,6 +398,8 @@ class ScheduledTransaction(PrimaryObject):
             # GnuCash's loan assistant writes the period as `i`. Both names are
             # offered so an imported mortgage evaluates without being rewritten.
             merged.setdefault("i", index)
+        if self.share_values is not None and uses_share_names(self.splits, self.versions):
+            merged.update(self.share_values(when))
         merged.update(variables or {})
         return merged
 
@@ -480,6 +506,9 @@ class ScheduledTransaction(PrimaryObject):
     def formula_problem(self, when: date | None = None) -> str | None:
         """Explain the first formula that the safe evaluator cannot resolve."""
         context = self.context(when or self.recurrence.start)
+        if self.share_values is None:
+            # Away from its book (a remote copy), only the names can be checked.
+            context = {**dict.fromkeys(SHARE_NAMES, 1), **context}
         return formula_problem(self.splits, self.versions, context)
 
     @property

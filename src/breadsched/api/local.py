@@ -267,6 +267,7 @@ from ..gen.services.scenarios import (
     SetReimbursementOverride,
     SuppressScenarioSchedule,
 )
+from ..gen.services.schedules import RemoveScenarioSchedule
 from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice, SecurityQuote
 from ..gen.services.tax import SetTaxMarks, TaxMarks
 from ..presentation import service_error_message
@@ -668,6 +669,9 @@ class LocalBookServer:
 
     def set_inherited_item(self, request: SetInheritedItem) -> Scenario:
         return unwrap(scenario_service.set_inherited_item(self.db, request))
+
+    def remove_scenario_schedule(self, request: RemoveScenarioSchedule) -> Scenario:
+        return unwrap(schedule_service.remove_scenario_schedule(self.db, request))
 
     def base_assumptions(self) -> Assumptions:
         return assumption_service.base_assumptions(self.db)

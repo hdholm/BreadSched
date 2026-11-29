@@ -185,6 +185,7 @@ from ..gen.services.schedule_editing import (
 )
 from ..gen.services.schedules import (
     FormulaScenarioScheduleInput,
+    RemoveScenarioSchedule,
     SavedScenarioSchedule,
     SaveFixedScenarioSchedule,
 )
@@ -751,6 +752,10 @@ class BookApi(Protocol):
 
     def set_inherited_item(self, request: SetInheritedItem) -> Scenario:
         """Leave out, or inherit again, an item a scenario inherits from its parent."""
+        ...
+
+    def remove_scenario_schedule(self, request: RemoveScenarioSchedule) -> Scenario:
+        """Take one estimate, or change to a baseline schedule, out of a scenario."""
         ...
 
     def base_assumptions(self) -> Assumptions:

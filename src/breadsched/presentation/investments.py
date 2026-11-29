@@ -118,3 +118,17 @@ def share_summary_text(mnemonic: str, held, valued, evidence: str) -> str:
     if valued.source == "market":
         return f"{text} · worth {valued.total.format(parens_negative=True)} · {evidence}"
     return f"{text} · no quote; ledger amount {valued.total.format(parens_negative=True)}"
+
+
+def projected_shares_text(shares: Money | None, price: Money | None, moved: Money | None) -> str:
+    """A projected security holding's month: its shares at the modeled price, and the
+    shares bought or sold, such as ``90 shares at 151.45; sold 10``."""
+    from ..gen.engine.cost_basis import shares_text
+
+    if shares is None or price is None:
+        return "—"
+    text = f"{shares_text(shares)} shares at {price.quantize(100).format()}"
+    if moved:
+        verb = "bought" if moved > 0 else "sold"
+        text += f"; {verb} {shares_text(abs(moved))}"
+    return text
