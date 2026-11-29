@@ -108,7 +108,7 @@ class _AssumptionTimeline:
 
     def __post_init__(self) -> None:
         points = {self.start}
-        for period in self.scenario.assumption_periods:
+        for period in self.scenario.effective_assumption_periods:
             if self.start < period.start <= self.end:
                 points.add(period.start)
             if period.end is not None:
@@ -635,7 +635,7 @@ class _Drawdowns:
 
     def due(self, month: date) -> list[tuple[date, Drawdown]]:
         found: list[tuple[date, Drawdown]] = []
-        for drawdown in self.scenario.drawdowns:
+        for drawdown in self.scenario.effective_drawdowns:
             when = _drawdown_date(drawdown, month)
             if when is not None:
                 found.append((when, drawdown))
@@ -730,7 +730,7 @@ def _project_events(
         if account.is_root or account.placeholder or account.planning.exclude_from_projection:
             continue
         accounts[account.handle] = account
-        opening = scenario.opening_overrides.get(account.handle)
+        opening = scenario.effective_opening_overrides.get(account.handle)
         if opening is None:
             valued = valuation.account_value(db, account, as_of=day_before)
             opening = valued.total
@@ -783,7 +783,7 @@ def _project_events(
             )
             continue
         record_formula_schedule(scheduled_tx)
-    for scenario_schedule in scenario.schedule_overrides:
+    for scenario_schedule in scenario.effective_schedule_overrides:
         record_formula_schedule(scenario_schedule)
 
     _report_progress(progress, start, start, end, "Preparing events")

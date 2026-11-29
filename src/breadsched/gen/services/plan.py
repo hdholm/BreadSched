@@ -118,8 +118,8 @@ def _bounds(db: DbSQLite, today: date) -> tuple[date, date]:
         dates.append(first)
     dates.extend(schedule.recurrence.start for schedule in db.iter_scheduled())
     for scenario in db.iter_scenarios():
-        dates.extend(item.recurrence.start for item in scenario.schedule_overrides)
-        dates.extend(item.when for item in scenario.one_offs)
+        dates.extend(item.recurrence.start for item in scenario.effective_schedule_overrides)
+        dates.extend(item.when for item in scenario.effective_one_offs)
     minimum = min(dates, default=date(today.year, 1, 1)).replace(day=1)
     anniversary_year = today.year + 150
     anniversary = date(

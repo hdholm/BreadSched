@@ -87,7 +87,7 @@ def cmd_goals(args: argparse.Namespace) -> int:
                     purchase_account=buy_into.handle if buy_into else None,
                 )
             )
-            override = changed.goal_overrides.get(handle)
+            override = changed.effective_goal_overrides.get(handle)
             if override is None:
                 text = f"{scenario.name} now follows the goal unchanged"
             elif override.excluded:
@@ -567,7 +567,7 @@ def _scenario_expectation(book: BookApi, args: argparse.Namespace) -> int:
             on=date.fromisoformat(args.on) if args.on else None,
         ),
     )
-    overrides = changed.reimbursement_overrides
+    overrides = changed.effective_reimbursement_overrides
     change = overrides.get(receivable.handle)
     emit(
         {

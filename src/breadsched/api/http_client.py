@@ -186,6 +186,7 @@ from ..gen.services.scenarios import (
     SaveDrawdown,
     SavedScenario,
     SaveScenario,
+    SetInheritedItem,
     SetReimbursementOverride,
     SuppressScenarioSchedule,
 )
@@ -1108,6 +1109,11 @@ class HttpBookClient:
     def remove_drawdown(self, scenario: str, drawdown: str) -> Drawdown:
         path = f"/scenarios/{quote(scenario, safe='')}/drawdowns/{quote(drawdown, safe='')}"
         return from_data(Drawdown, self._call("DELETE", path)["drawdown"], "drawdown")
+
+    def set_inherited_item(self, request: SetInheritedItem) -> Scenario:
+        path = f"/scenarios/{quote(request.scenario, safe='')}/inherited"
+        found = self._call("POST", path, body=to_data(request))
+        return from_data(Scenario, found["scenario"], "scenario")
 
     def base_assumptions(self) -> Assumptions:
         found = self._call("GET", "/assumptions")

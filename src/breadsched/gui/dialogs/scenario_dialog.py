@@ -86,6 +86,9 @@ class SaveScenarioDialog(BoundedWindow):
         target.drawdowns = list(self.scenario.drawdowns)
         target.assumption_periods = list(self.scenario.assumption_periods)
         target.schedule_overrides = list(self.scenario.schedule_overrides)
+        target.inherited_removals = {
+            kind: set(keys) for kind, keys in self.scenario.inherited_removals.items()
+        }
 
         try:
             book.save_scenario(

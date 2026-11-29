@@ -329,7 +329,7 @@ class PlanView(BaseView):
                 "to add an estimate, or alter or suppress a baseline schedule."
             )
         else:
-            count = len(selected.schedule_overrides)
+            count = len(selected.effective_schedule_overrides)
             inherited = sum(
                 source != selected.name for source in selected.assumption_sources().values()
             )
@@ -400,7 +400,7 @@ class PlanView(BaseView):
         current = next(
             (
                 item
-                for item in scenario.schedule_overrides
+                for item in scenario.effective_schedule_overrides
                 if item.source_schedule == schedule.handle
             ),
             None,

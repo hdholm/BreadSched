@@ -1104,6 +1104,78 @@ class TestScenarios:
         )
         (row,) = run_json(capsys, "drawdown", planned, "list", *common)
         assert row["annual_rate"] == "0.04" and row["annual_amount"] is None
+        # A child inherits the drawdown, listed with its source; the child can leave it
+        # out (the parent keeps it) and inherit it again.
+        run(
+            capsys,
+            "scenario",
+            planned,
+            "save",
+            "--name",
+            "Retire lean",
+            "--parent",
+            "Retire",
+            "--income-growth",
+            "0.01",
+        )
+        child = ("--scenario", "Retire lean")
+        listed = {row["name"]: row for row in run_json(capsys, "scenario", planned, "list")}
+        # A child of Retire: only the rate given is its own, the rest Retire's.
+        assert listed["Retire lean"]["parent"] == "Retire"
+        assert listed["Retire lean"]["income_growth"] == "0.01"
+        assert listed["Retire lean"]["investment_return"] == listed["Retire"]["investment_return"]
+        (inherited,) = run_json(capsys, "drawdown", planned, "list", *child)
+        assert (inherited["handle"], inherited["scenario_source"], inherited["inherited"]) == (
+            saved["handle"],
+            "Retire",
+            True,
+        )
+        (item,) = [
+            row
+            for row in run_json(capsys, "scenario", planned, "inherited", "--name", "Retire lean")
+            if row["kind"] == "drawdowns"
+        ]
+        assert (item["from"], item["state"]) == ("Retire", "inherited")
+        left = run_json(
+            capsys,
+            "scenario",
+            planned,
+            "inherited",
+            "--name",
+            "Retire lean",
+            "--leave-out",
+            f"drawdowns:{saved['handle'][:8]}",
+        )
+        assert [row["state"] for row in left if row["kind"] == "drawdowns"] == ["left out"]
+        assert run_json(capsys, "drawdown", planned, "list", *child) == []
+        assert len(run_json(capsys, "drawdown", planned, "list", *common)) == 1
+        assert (
+            main(
+                [
+                    "scenario",
+                    planned,
+                    "inherited",
+                    "--name",
+                    "Retire lean",
+                    "--inherit",
+                    "drawdowns:nothing",
+                ]
+            )
+            == 2
+        )
+        run_json(
+            capsys,
+            "scenario",
+            planned,
+            "inherited",
+            "--name",
+            "Retire lean",
+            "--inherit",
+            f"drawdowns:{saved['handle']}",
+        )
+        assert len(run_json(capsys, "drawdown", planned, "list", *child)) == 1
+        run(capsys, "scenario", planned, "delete", "--name", "Retire lean")
+
         run_json(capsys, "drawdown", planned, "remove", *common, "--handle", saved["handle"][:8])
         assert run_json(capsys, "drawdown", planned, "list", *common) == []
 

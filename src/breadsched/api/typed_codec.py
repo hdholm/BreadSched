@@ -65,6 +65,10 @@ def to_data(value: Any) -> Any:
         return str(value)
     if isinstance(value, Enum):
         return to_data(value.value)
+    if callable(getattr(value, "wire_serialize", None)):
+        # A record whose stored form leaves out what it resolved on loading (a
+        # scenario's inherited assumptions and items) carries both over the wire.
+        return value.wire_serialize()
     if _stored_form(type(value)):
         return value.serialize()
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
@@ -195,8 +199,9 @@ def from_data(kind: Any, data: Any, where: str = "value") -> Any:
     if _stored_form(kind):
         if not isinstance(data, dict):
             raise _fail(where, "an object")
+        reader = getattr(kind, "from_wire", None) or getattr(kind, "from_dict")  # noqa: B009
         try:
-            return getattr(kind, "from_dict")(data)  # noqa: B009 - mypy cannot see it
+            return reader(data)
         except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
             raise ValueError(f"{where} is not a valid {kind.__name__}: {exc}") from None
     if dataclasses.is_dataclass(kind):

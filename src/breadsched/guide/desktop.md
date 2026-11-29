@@ -882,6 +882,16 @@ end date, and either **A fixed yearly amount** (with **Rise with expense inflati
 each year**) or **A yearly share of the balance (%)**. **Edit…** changes the chosen
 drawdown and **Remove** deletes it; a refused entry explains why and changes nothing.
 
+A child scenario's lists (dated assumptions, drawdowns) include its parent's items,
+marked **(from** the parent**)**; one the child has changed is marked **(replaces**
+the parent's**)**. Editing an inherited item makes the child's own copy, and deleting
+or removing one leaves it out of the child only; such items are listed under **Left
+out of this scenario**, where **Inherit again** brings one back. **Inherited items…**
+in **Scenarios** lists everything the chosen child inherits (its estimates and
+changes to baseline schedules, and goal and reimbursement changes too), with **Leave
+out** and **Inherit again**. **Alter** in Plan opens a baseline schedule with the
+change the scenario has, its parent's included.
+
 ### Expense Explorer
 
 Apply the Plan controls first, then choose the **Explore** toolbar icon while Plan

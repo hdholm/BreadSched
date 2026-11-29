@@ -1439,11 +1439,24 @@ To keep several scenarios in view, open each one's Projection in a tab of its ow
 [Desktop guide](guide/desktop.md#find-your-way-around) and the
 [Browser guide](guide/web.md#find-your-way-around).
 
-Untouched assumptions inherit through a deterministic, cycle-free scenario chain.
-Later parent edits reach inheriting children; deliberate child overrides remain.
-Dated assumption periods and scenario events belong to their owning scenario.
-Review each effective assumption's source after changing a parent to see which
-values a child still inherits.
+A child scenario starts as everything its parent is, and keeps following it. It
+inherits, through a deterministic, cycle-free scenario chain:
+
+- the parent's assumptions and account-specific rates;
+- its dated assumption periods;
+- its scenario events: estimates, and changes to and suppressions of baseline
+  schedules;
+- its retirement drawdowns;
+- its savings-goal and expected-reimbursement changes.
+
+That includes everything the parent itself inherits, and later changes to the
+parent. Each list names where an inherited item comes from. Changing an item in the
+child makes the child's own copy, which replaces the parent's there only; removing
+or clearing one leaves it out of the child only (a cleared goal change means the
+goal unchanged in the child). **Inherited items…** in the desktop scenario manager,
+the **Left out of this scenario** lists in the browser, and `breadsched scenario …
+inherited` bring a left-out item back. Review each effective assumption's source
+after changing a parent to see which values a child still inherits.
 
 Projection advances account state between dated actual, scheduled, estimated, and
 one-off events. Months and years are reports of those transitions, not the engine's
@@ -1477,8 +1490,10 @@ monthly from a start date, to model living on savings. Choose one method:
 An optional end date stops the withdrawals. A withdrawal never takes more than the
 account holds; when the money runs out, the projection warns and takes what is left.
 A withdrawal from a retirement account shows as a retirement distribution in the
-month's detail. Drawdowns belong to their own scenario: they are not posted, do not
-appear in the Plan, and a child scenario does not inherit them. Older BreadSched
+month's detail. Drawdowns belong to the scenario: they are not posted and do not
+appear in the Plan. A child scenario has its parent's drawdowns too (see
+[Projection and scenarios](#projection-and-scenarios)); editing one there makes the
+child's own copy, and removing one leaves it out of the child only. Older BreadSched
 versions ignore a scenario's drawdowns and drop them if they save that scenario.
 
 Set drawdowns up from a saved scenario in the

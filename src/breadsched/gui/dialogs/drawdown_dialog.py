@@ -14,6 +14,7 @@ from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow, scroll_body
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import attach_date_keys, parse_date_text, shown_date
+from ..widgets.inherited import LeftOutItems, source_note
 
 __all__ = ["DrawdownEditDialog", "DrawdownsDialog", "drawdown_summary"]
 
@@ -61,7 +62,10 @@ class DrawdownsDialog(BoundedWindow):
                 label=(
                     "A drawdown withdraws from a retirement or investment account into a "
                     "cash account every month from its start date. It exists only in this "
-                    "scenario's projection: nothing is posted and the Plan is unchanged."
+                    "scenario's projection: nothing is posted and the Plan is unchanged. "
+                    "A scenario has its parent's drawdowns too: editing one makes this "
+                    "scenario's own copy, and removing one leaves it out of this scenario "
+                    "only."
                 ),
                 xalign=0,
                 wrap=True,
@@ -83,18 +87,34 @@ class DrawdownsDialog(BoundedWindow):
         row.append(self.remove_button)
         box.append(row)
 
+        self.left_out = LeftOutItems(
+            db, "drawdowns", lambda item: drawdown_summary(db, item), self._restored
+        )
+        box.append(self.left_out)
+
         self.summary = Gtk.Label(xalign=0, wrap=True)
         self.summary.add_css_class("dim")
         box.append(self.summary)
         self.actions(box)
         self._reload()
 
+    def _restored(self, scenario: Scenario) -> None:
+        self.scenario = scenario
+        self._reload()
+        if self.saved_callback is not None:
+            self.saved_callback(scenario.handle)
+
     def _reload(self, selected: int = 0) -> None:
         model = Gtk.StringList()
-        for drawdown in self.scenario.drawdowns:
-            model.append(drawdown_summary(self.db, drawdown))
+        drawdowns = self.scenario.effective_drawdowns
+        for drawdown in drawdowns:
+            model.append(
+                drawdown_summary(self.db, drawdown)
+                + source_note(self.scenario, "drawdowns", drawdown.handle)
+            )
         self.picker.set_model(model)
-        count = len(self.scenario.drawdowns)
+        self.left_out.show_for(self.scenario)
+        count = len(drawdowns)
         if count:
             self.picker.set_selected(min(selected, count - 1))
         self.edit_button.set_sensitive(bool(count))
@@ -110,7 +130,7 @@ class DrawdownsDialog(BoundedWindow):
 
     def _selected(self) -> Drawdown | None:
         index = self.picker.get_selected()
-        drawdowns = self.scenario.drawdowns
+        drawdowns = self.scenario.effective_drawdowns
         return drawdowns[index] if index < len(drawdowns) else None
 
     def _on_add(self, _button) -> None:
@@ -137,7 +157,7 @@ class DrawdownsDialog(BoundedWindow):
             self.scenario = book_server(self.db).find_scenario(self.scenario.handle)
         except ApiError:
             pass
-        handles = [item.handle for item in self.scenario.drawdowns]
+        handles = [item.handle for item in self.scenario.effective_drawdowns]
         self._reload(handles.index(handle) if handle in handles else 0)
         if self.saved_callback is not None:
             self.saved_callback(self.scenario.handle)

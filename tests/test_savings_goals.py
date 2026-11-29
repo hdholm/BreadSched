@@ -393,6 +393,53 @@ def test_service_overrides_a_goal_per_scenario_and_cleans_up(db, book):
     assert db.get_scenario(scenario.handle).goal_overrides == {}
 
 
+def test_a_child_scenario_inherits_a_goal_change_and_can_follow_the_goal(db, book):
+    """A child sees its parent's goal change, listed as from the parent. Changing the
+    goal in the child replaces it there only; clearing the child's change leaves the
+    goal unchanged in the child, not the parent's change, until it is inherited again."""
+    from breadsched.gen.lib import Assumptions, Scenario
+    from breadsched.gen.services import (
+        SetGoalOverride,
+        SetInheritedItem,
+        save_savings_goal,
+        set_goal_override,
+        set_inherited_item,
+    )
+    from breadsched.gen.services.savings_goals import savings_goals_view
+
+    goal = save_savings_goal(db, _request(book)).value
+    parent = Scenario.derived_from_base(Assumptions(), name="Lean", start=date(2026, 7, 1))
+    with db.transaction("Parent") as txn:
+        db.add_scenario(parent, txn)
+    child = Scenario.derived_from_base(
+        Assumptions(), name="Leaner", start=date(2026, 7, 1), parent_handle=parent.handle
+    )
+    with db.transaction("Child") as txn:
+        db.add_scenario(child, txn)
+    set_goal_override(db, SetGoalOverride(parent.handle, goal.handle, target_amount=Money(900)))
+
+    def child_target():
+        found = db.get_scenario(child.handle).effective_goal_overrides.get(goal.handle)
+        return None if found is None else found.target_amount
+
+    assert child_target() == Money(900)
+    lines = savings_goals_view(db, date(2026, 7, 1)).overrides[goal.handle]
+    assert [line.scenario_name for line in lines] == ["Lean", "Leaner (from Lean)"]
+
+    set_goal_override(db, SetGoalOverride(child.handle, goal.handle, target_amount=Money(700)))
+    assert child_target() == Money(700)
+    assert db.get_scenario(parent.handle).goal_overrides[goal.handle].target_amount == Money(900)
+
+    set_goal_override(db, SetGoalOverride(child.handle, goal.handle))
+    assert child_target() is None
+    assert db.get_scenario(parent.handle).goal_overrides[goal.handle].target_amount == Money(900)
+
+    assert set_inherited_item(
+        db, SetInheritedItem(child.handle, "goal_overrides", goal.handle, True)
+    ).ok
+    assert child_target() == Money(900)
+
+
 def test_transfers_into_a_goal_account_are_not_projected_as_expenses(db, book):
     from breadsched.gen.engine import projection
     from breadsched.gen.lib import Scenario

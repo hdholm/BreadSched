@@ -28,6 +28,7 @@ from ..gen.lib import (
     Scenario,
     ScheduleGrowthPolicy,
 )
+from ..gen.lib.scenario import item_key
 from ..gen.lib.schedule_versions import starting_version
 from ..gen.services import (
     DuplicateScenario,
@@ -36,6 +37,7 @@ from ..gen.services import (
     SaveDrawdown,
     SaveFixedScenarioSchedule,
     SaveScenarioAssumptions,
+    SetInheritedItem,
     SuppressScenarioSchedule,
 )
 from ..gen.services.schedule_editing import ScenarioChangeView
@@ -94,13 +96,103 @@ def scenario_payload(scenario: Scenario, *, base: bool = False) -> dict:
         "assumption_sources": scenario.assumption_sources(),
         "account_assumption_sources": scenario.account_assumption_sources(),
         "assumption_overrides": sorted(scenario.assumption_overrides),
-        "periods": [
-            {"index": index, **period.serialize()}
-            for index, period in enumerate(scenario.assumption_periods)
-        ],
-        "schedule_changes": 0 if base else len(scenario.schedule_overrides),
-        "drawdowns": [] if base else [drawdown_payload(item) for item in scenario.drawdowns],
+        "periods": [] if base else _period_rows(scenario),
+        "schedule_changes": 0 if base else len(scenario.effective_schedule_overrides),
+        "drawdowns": (
+            []
+            if base
+            else [
+                {**drawdown_payload(item), **_origin(scenario, "drawdowns", item.handle)}
+                for item in scenario.effective_drawdowns
+            ]
+        ),
+        "left_out": {} if base else _left_out(scenario),
     }
+
+
+def _origin(scenario: Scenario, kind: str, key: str) -> dict:
+    """Where an effective item comes from: this scenario, or (inherited) a parent."""
+    return {
+        "key": key,
+        "scenario_source": scenario.item_source(kind, key),
+        "inherited": scenario.is_inherited(kind, key),
+    }
+
+
+def _period_rows(scenario: Scenario) -> list[dict]:
+    """Every dated period in force: this scenario's own (with its ``index``) and
+    those it inherits (``index`` null), each with its origin."""
+    own = list(scenario.assumption_periods)
+    rows = []
+    for period in scenario.effective_assumption_periods:
+        key = item_key("assumption_periods", period)
+        index = next((i for i, item in enumerate(own) if item is period), None)
+        origin = _origin(scenario, "assumption_periods", key)
+        rows.append({"index": index, **period.serialize(), **origin})
+    return rows
+
+
+def _left_out(scenario: Scenario) -> dict[str, list[dict]]:
+    """The inherited items the scenario leaves out, by kind, each with its key."""
+    found: dict[str, list[dict]] = {}
+    for kind, keys in scenario.inherited_removals.items():
+        inherited = scenario.inherited_items(kind)
+        items = (
+            inherited
+            if isinstance(inherited, dict)
+            else {item_key(kind, item): item for item in inherited}
+        )
+        for key in sorted(keys):
+            if key not in items:
+                continue
+            item = items[key]
+            found.setdefault(kind, []).append(
+                {
+                    "key": key,
+                    "scenario_source": scenario.inherited_source(kind, key) or "",
+                    "item": (
+                        drawdown_payload(item)
+                        if kind == "drawdowns"
+                        else item.serialize()
+                        if hasattr(item, "serialize")
+                        else str(item)
+                    ),
+                    "name": getattr(item, "name", ""),
+                }
+            )
+    return found
+
+
+def _left_out_names(api: Api, scenarios: list[Scenario]) -> dict[str, str]:
+    """Names for the goals and expected reimbursements whose inherited changes some
+    scenario leaves out, by handle: the goal's name, or the payer's."""
+    names: dict[str, str] = {}
+    for scenario in scenarios:
+        for kind in ("goal_overrides", "reimbursement_overrides"):
+            for key in scenario.inherited_removals.get(kind, ()):
+                if key in names:
+                    continue
+                try:
+                    names[key] = (
+                        api.book.find_savings_goal(key).name
+                        if kind == "goal_overrides"
+                        else api.book.find_receivable(key).payer
+                    )
+                except ApiError:
+                    continue
+    return names
+
+
+def scenario_inherited_set(api: Api, payload: dict) -> dict:
+    """Leave out, or inherit again, one item the scenario inherits from its parent."""
+    handle = str(payload.get("handle", "")).strip()
+    request = SetInheritedItem(
+        handle,
+        str(payload.get("kind", "")),
+        str(payload.get("key", "")),
+        bool(payload.get("inherit")),
+    )
+    return scenario_payload(api.book.set_inherited_item(request))
 
 
 def drawdown_payload(drawdown: Drawdown) -> dict:
@@ -148,11 +240,13 @@ def scenarios_report(api: Api, base: Scenario) -> dict:
         named = [{"handle": handle, "name": names.get(handle, handle)} for handle in handles]
         return sorted(named, key=lambda item: item["name"].casefold())
 
+    saved = list(api.book.scenarios())
     return {
         "scenarios": [
             scenario_payload(base, base=True),
-            *(scenario_payload(item) for item in api.book.scenarios()),
+            *(scenario_payload(item) for item in saved),
         ],
+        "left_out_names": _left_out_names(api, saved),
         "projection_accounts": projection_accounts,
         "drawdown_sources": choices(sources),
         "drawdown_targets": choices(targets),
@@ -272,6 +366,9 @@ def scenario_event_payload(change: ScenarioChangeView, names: dict[str, str] | N
         "name": item.name,
         "source_schedule": item.source_schedule,
         "source_name": change.source_name,
+        "key": change.key,
+        "scenario_source": change.scenario_source,
+        "inherited": change.inherited,
         "enabled": item.enabled,
         "growth_policy": item.growth_policy.value,
         "simple": (simple is not None and frequency_key(item.recurrence) is not None),
@@ -412,6 +509,13 @@ def scenario_period_save(api: Api, payload: dict) -> dict:
     api.book.save_assumption_period(
         scenario.handle, period, None if existing_period is None else index
     )
+    replaced = str(payload.get("inherited_key") or "")
+    if replaced and replaced != item_key("assumption_periods", period):
+        # An inherited period edited at other dates: this scenario's own copy
+        # replaces it, so the inherited one is left out here.
+        api.book.set_inherited_item(
+            SetInheritedItem(scenario.handle, "assumption_periods", replaced, False)
+        )
     return scenario_payload(_stored(api, scenario.handle))
 
 
@@ -420,10 +524,22 @@ def scenario_period_delete(api: Api, payload: dict) -> dict:
     scenario = _stored(api, handle, missing=None) if handle else None
     if scenario is None:
         raise ValueError("dated assumptions belong to a saved scenario")
-    index = int(payload.get("index", -1))
-    if index < 0 or index >= len(scenario.assumption_periods):
-        raise ValueError("dated assumption period no longer exists")
-    api.book.delete_assumption_period(scenario.handle, index)
+    key = str(payload.get("inherited_key") or "")
+    if not key:
+        index = int(payload.get("index", -1))
+        if index < 0 or index >= len(scenario.assumption_periods):
+            raise ValueError("dated assumption period no longer exists")
+        key = item_key("assumption_periods", scenario.assumption_periods[index])
+        api.book.delete_assumption_period(scenario.handle, index)
+    # Deleting leaves the period out of this scenario entirely, the parent's too.
+    inherited = {
+        item_key("assumption_periods", item)
+        for item in scenario.inherited_items("assumption_periods")
+    }
+    if key in inherited:
+        api.book.set_inherited_item(
+            SetInheritedItem(scenario.handle, "assumption_periods", key, False)
+        )
     return scenario_payload(_stored(api, scenario.handle))
 
 
@@ -516,6 +632,7 @@ def scenario_events(api: Api, handle: str | None) -> dict:
             for item in (editor.schedule,)
         ],
         "changes": [scenario_event_payload(change, names) for change in view.changes],
+        "left_out": _left_out(scenario).get("schedule_overrides", []),
     }
 
 

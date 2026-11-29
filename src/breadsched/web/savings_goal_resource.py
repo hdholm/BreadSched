@@ -168,7 +168,7 @@ def savings_goal_override(api: Api, payload: Mapping[str, Any]) -> dict[str, obj
         purchase_account=_text(payload, "purchase_account", optional=True) or None,
     )
     scenario = api.book.set_goal_override(request)
-    override = scenario.goal_overrides.get(request.goal)
+    override = scenario.effective_goal_overrides.get(request.goal)
     return {
         "scenario": scenario.handle,
         "text": (

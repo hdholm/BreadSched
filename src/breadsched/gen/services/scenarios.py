@@ -10,7 +10,14 @@ from ..db.sqlite import DbSQLite
 from ..lib.account import AccountClass
 from ..lib.base import create_handle
 from ..lib.money import Money
-from ..lib.scenario import Drawdown, ReimbursementOverride, Scenario, ScenarioSchedule
+from ..lib.scenario import (
+    INHERITED_ITEM_KINDS,
+    Drawdown,
+    ReimbursementOverride,
+    Scenario,
+    ScenarioSchedule,
+    item_key,
+)
 from .contracts import ServiceError, ServiceResult
 
 
@@ -208,8 +215,9 @@ def save_drawdown(db: DbSQLite, request: SaveDrawdown) -> ServiceResult[Drawdown
     scenario = db.get_scenario(request.scenario)
     if scenario is None:
         return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
+    # A drawdown inherited from the parent is edited as this scenario's own copy.
     if request.handle is not None and not any(
-        item.handle == request.handle for item in scenario.drawdowns
+        item.handle == request.handle for item in scenario.effective_drawdowns
     ):
         return ServiceResult.failure(ServiceError("scenario.drawdown.not_found", ("handle",)))
     if (problem := _drawdown_error(db, request)) is not None:
@@ -232,17 +240,76 @@ def save_drawdown(db: DbSQLite, request: SaveDrawdown) -> ServiceResult[Drawdown
 
 
 def remove_drawdown(db: DbSQLite, scenario_handle: str, handle: str) -> ServiceResult[Drawdown]:
-    """Remove one drawdown from its scenario as one undo step."""
+    """Remove one drawdown from its scenario as one undo step.
+
+    It leaves the scenario entirely: its own copy is deleted and, if the parent has
+    the drawdown too, the inherited one is left out of this scenario
+    (:func:`set_inherited_item` brings it back).
+    """
     scenario = db.get_scenario(scenario_handle)
     if scenario is None:
         return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
-    found = [item for item in scenario.drawdowns if item.handle == handle]
+    found = [item for item in scenario.effective_drawdowns if item.handle == handle]
     if not found:
         return ServiceResult.failure(ServiceError("scenario.drawdown.not_found", ("handle",)))
     scenario.drawdowns = [item for item in scenario.drawdowns if item.handle != handle]
+    if any(item.handle == handle for item in scenario.inherited_items("drawdowns")):
+        scenario.remove_inherited("drawdowns", handle)
     with db.transaction(f"Remove drawdown from {scenario.name}") as txn:
         db.commit_scenario(scenario, txn)
     return ServiceResult.success(found[0])
+
+
+@dataclass(frozen=True, slots=True)
+class SetInheritedItem:
+    """Leave an item a scenario inherits from its parent out of it, or bring it back.
+
+    ``kind`` is one of :data:`~breadsched.gen.lib.scenario.INHERITED_ITEM_KINDS` and
+    ``key`` the item's identity (``item_key``; a goal, receivable, or account
+    handle for the keyed kinds).
+    """
+
+    scenario: str
+    kind: str
+    key: str
+    inherit: bool
+
+
+def inherited_item_keys(scenario: Scenario, kind: str) -> list[str]:
+    """The identities of the items ``scenario`` inherits of ``kind``, in order."""
+    items = scenario.inherited_items(kind)
+    if isinstance(items, dict):
+        return list(items)
+    return [item_key(kind, item) for item in items]
+
+
+def set_inherited_item(db: DbSQLite, request: SetInheritedItem) -> ServiceResult[Scenario]:
+    """Leave out, or inherit again, one of a scenario's inherited items (one undo step).
+
+    A replacement of the item the scenario has of its own is unaffected: it applies
+    in place of the inherited one either way.
+    """
+    if request.kind not in INHERITED_ITEM_KINDS:
+        return ServiceResult.failure(ServiceError("scenario.inherited.kind", ("kind",)))
+    scenario = db.get_scenario(request.scenario)
+    if scenario is None:
+        return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
+    removed = scenario.inherited_removals.get(request.kind, set())
+    if request.inherit:
+        if request.key not in removed:
+            return ServiceResult.failure(ServiceError("scenario.inherited.not_found", ("key",)))
+        scenario.restore_inherited(request.kind, request.key)
+        message = f"Inherit again in {scenario.name}"
+    else:
+        if request.key not in inherited_item_keys(scenario, request.kind):
+            return ServiceResult.failure(ServiceError("scenario.inherited.not_found", ("key",)))
+        scenario.remove_inherited(request.kind, request.key)
+        message = f"Leave out of {scenario.name}"
+    with db.transaction(message) as txn:
+        db.commit_scenario(scenario, txn)
+    found = db.get_scenario(scenario.handle)
+    assert found is not None
+    return ServiceResult.success(found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,11 +355,15 @@ def set_reimbursement_override(
     if request.on is not None and request.on < day:
         return ServiceResult.failure(ServiceError("scenario.reimbursement.date", ("on",)))
     if request.amount is None and request.on is None:
+        # No change here means the payer's terms, even where the parent changes them.
         scenario.reimbursement_overrides.pop(receivable.handle, None)
+        if receivable.handle in scenario.inherited_items("reimbursement_overrides"):
+            scenario.remove_inherited("reimbursement_overrides", receivable.handle)
     else:
         scenario.reimbursement_overrides[receivable.handle] = ReimbursementOverride(
             request.amount, request.on
         )
+        scenario.restore_inherited("reimbursement_overrides", receivable.handle)
     with db.transaction(f"Change expected reimbursement in {scenario.name}") as txn:
         db.commit_scenario(scenario, txn)
     return ServiceResult.success(scenario)

@@ -6284,6 +6284,83 @@ class TestDerivedPlanView:
         manager._reload(scenario.handle)
         assert manager.drawdown_summary.get_text() == "0 retirement drawdown(s)."
 
+    def test_a_child_scenario_shows_and_leaves_out_inherited_items(
+        self, app, window, populated_book
+    ):
+        """A child's drawdowns and dated assumptions list the parent's, marked as from
+        it; Inherited items… leaves one out of the child only, and Inherit again
+        brings it back."""
+        from breadsched.gen.lib import (
+            Account,
+            AccountType,
+            AssumptionPeriod,
+            Drawdown,
+            Money,
+            Scenario,
+        )
+        from breadsched.gen.services import drawdown_accounts
+        from breadsched.gui.dialogs.drawdown_dialog import DrawdownsDialog
+        from breadsched.gui.dialogs.inherited_items_dialog import InheritedItemsDialog
+        from breadsched.gui.dialogs.scenario_manager_dialog import (
+            AssumptionTimelineDialog,
+            ScenarioManagerDialog,
+        )
+        from breadsched.gui.planning_context import baseline_scenario
+
+        app.open_book(populated_book)
+        db = app.db
+        base = baseline_scenario(window, db)
+        assets = next(item for item in db.iter_accounts() if item.name == "Assets")
+        with db.transaction("Retirement setup") as txn:
+            ira = Account(name="IRA", atype=AccountType.RETIREMENT, parent=assets.handle)
+            db.add_account(ira, txn)
+        _sources, targets = drawdown_accounts(db)
+        parent = Scenario.derived_from_base(base.assumptions, name="Retire")
+        rule = Drawdown(ira.handle, targets[0], date(2031, 1, 1), annual_amount=Money("24000"))
+        parent.drawdowns.append(rule)
+        parent.assumption_periods.append(AssumptionPeriod(date(2032, 1, 1), description="Slow"))
+        with db.transaction("Parent") as txn:
+            db.add_scenario(parent, txn)
+        child = Scenario.derived_from_base(
+            base.assumptions, name="Retire lean", parent_handle=parent.handle
+        )
+        with db.transaction("Child") as txn:
+            db.add_scenario(child, txn)
+
+        manager = ScenarioManagerDialog(window, db, window)
+        manager.picker.set_selected(
+            next(i for i, item in enumerate(manager._scenarios, 1) if item.handle == child.handle)
+        )
+        assert manager.inherited_button.get_sensitive() is True
+        assert manager.drawdown_summary.get_text() == "1 retirement drawdown(s)."
+
+        found = db.get_scenario(child.handle)
+        drawdowns = DrawdownsDialog(manager, db, found)
+        assert drawdowns.picker.get_model().get_string(0).endswith("(from Retire)")
+        timeline = AssumptionTimelineDialog(manager, db, found, lambda _handle: None)
+        assert timeline.picker.get_model().get_string(0).endswith("(from Retire)")
+
+        saved: list[str] = []
+        items = InheritedItemsDialog(manager, db, found, saved.append)
+        texts = [
+            items.inherited_picker.get_model().get_string(i)
+            for i in range(items.inherited_picker.get_model().get_n_items())
+        ]
+        index = next(i for i, text in enumerate(texts) if text.startswith("Retirement drawdown"))
+        items.inherited_picker.set_selected(index)
+        items._set(False)
+        assert db.get_scenario(child.handle).effective_drawdowns == []
+        assert [item.handle for item in db.get_scenario(parent.handle).drawdowns] == [rule.handle]
+        assert saved == [child.handle]
+        assert items.left_out_picker.get_model().get_string(0).startswith("Retirement drawdown")
+
+        items.left_out_picker.set_selected(0)
+        items._set(True)
+        assert [item.handle for item in db.get_scenario(child.handle).effective_drawdowns] == [
+            rule.handle
+        ]
+        assert items.left_out_picker.get_model().get_n_items() == 0
+
     def test_scenario_manager_reparents_without_offering_a_descendant(
         self, app, window, populated_book
     ):
@@ -11382,6 +11459,7 @@ class TestDialogsFitTheScreen:
         ("account_dialog", "AccountDialog", "account"),
         ("csv_import_dialog", "CsvImportDialog", None),
         ("drawdown_dialog", "DrawdownsDialog", "scenario"),
+        ("inherited_items_dialog", "InheritedItemsDialog", "scenario"),
         ("exchange_rate_dialog", "ExchangeRateDialog", None),
         ("fsa_claims_dialog", "FsaClaimsDialog", None),
         ("gnucash_writeback_dialog", "GnuCashWritebackDialog", None),

@@ -697,7 +697,10 @@ breadsched drawdown household.breadsched remove --scenario "Retire at 62" --hand
 ```
 
 `--level` keeps a fixed amount from rising with inflation; `--handle` with `save`
-replaces an existing drawdown.
+replaces an existing drawdown. `list` includes those the scenario inherits from its
+parent, with the scenario each comes from (`source`); saving one with its
+`--handle` makes the scenario's own copy, and `remove` leaves an inherited one out
+of this scenario only.
 
 ## Walkthrough: set up a household
 
@@ -762,7 +765,12 @@ breadsched compare household.breadsched Base "Lower returns"
 ```
 
 A child scenario inherits everything from its parent except what it changes; Base
-itself is unchanged. `compare` lists each year's net worth in both scenarios and the
+itself is unchanged. `scenario save --parent` makes a new scenario a child of Base or a
+saved scenario, its own only for the rates given; without `--parent`, a new scenario
+starts from the rates given (and the defaults). `scenario inherited --name NAME`
+lists what a scenario inherits and whether it keeps, replaces, or leaves out each
+item; `--leave-out KIND:KEY` leaves one out of that scenario and `--inherit KIND:KEY`
+brings it back (a key prefix is enough). `compare` lists each year's net worth in both scenarios and the
 difference.
 
 ## Protect and recover a book

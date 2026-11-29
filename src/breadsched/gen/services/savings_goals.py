@@ -289,19 +289,24 @@ def set_goal_override(db: DbSQLite, request: SetGoalOverride) -> ServiceResult[S
     ):
         override = None
     if override is None:
+        # No change here means the goal unchanged, even where the parent changes it.
         scenario.goal_overrides.pop(goal.handle, None)
+        if goal.handle in scenario.inherited_items("goal_overrides"):
+            scenario.remove_inherited("goal_overrides", goal.handle)
     else:
         scenario.goal_overrides[goal.handle] = override
+        scenario.restore_inherited("goal_overrides", goal.handle)
     with db.transaction(f"Change savings goal {goal.name} in {scenario.name}") as txn:
         db.commit_scenario(scenario, txn)
     return ServiceResult.success(scenario)
 
 
 def goal_overrides(db: DbSQLite) -> dict[str, list[tuple[Scenario, GoalOverride]]]:
-    """Every scenario change to each goal, by goal handle, in scenario-name order."""
+    """Every scenario change to each goal, by goal handle, in scenario-name order: a
+    scenario's own and those it inherits from its parent."""
     found: dict[str, list[tuple[Scenario, GoalOverride]]] = {}
     for scenario in sorted(db.iter_scenarios(), key=lambda item: item.name.casefold()):
-        for handle, override in scenario.goal_overrides.items():
+        for handle, override in scenario.effective_goal_overrides.items():
             found.setdefault(handle, []).append((scenario, override))
     return found
 
@@ -357,7 +362,9 @@ def savings_goals_view(
         report,
         {
             goal: tuple(
-                GoalOverrideLine(scenario.handle, scenario.name, override)
+                GoalOverrideLine(
+                    scenario.handle, scenario.name_for("goal_overrides", goal), override
+                )
                 for scenario, override in changes
             )
             for goal, changes in goal_overrides(db).items()

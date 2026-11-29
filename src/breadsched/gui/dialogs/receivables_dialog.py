@@ -655,7 +655,7 @@ class ReceivablesDialog(BoundedWindow):
         except ApiError as error:
             self._message(str(error), True)
             return False
-        override = changed.reimbursement_overrides.get(self.editing)
+        override = changed.effective_reimbursement_overrides.get(self.editing)
         self._refresh_detail()
         self._message(
             shown_text(reimbursement_override_text(changed.name, override)) + "."

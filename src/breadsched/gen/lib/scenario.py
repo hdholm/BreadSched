@@ -39,6 +39,8 @@ __all__ = [
     "Assumptions",
     "AssumptionPeriod",
     "Scenario",
+    "INHERITED_ITEM_KINDS",
+    "item_key",
 ]
 
 ASSUMPTION_FIELDS = (
@@ -587,6 +589,35 @@ class AssumptionPeriod:
         )
 
 
+#: The scenario items a child inherits from its parent, alongside its assumptions:
+#: each is followed live, a child's own item with the same identity replaces the
+#: parent's, and a child may remove an inherited item for itself only.
+INHERITED_ITEM_KINDS = (
+    "assumption_periods",
+    "schedule_overrides",
+    "one_offs",
+    "opening_overrides",
+    "goal_overrides",
+    "reimbursement_overrides",
+    "drawdowns",
+)
+_DICT_ITEM_KINDS = frozenset({"opening_overrides", "goal_overrides", "reimbursement_overrides"})
+
+
+def item_key(kind: str, item: Any) -> str:
+    """The identity of one list item of ``kind`` (a dict kind's key is its own)."""
+    if kind == "assumption_periods":
+        return f"{item.start.isoformat()}:{item.end.isoformat() if item.end else ''}"
+    if kind == "schedule_overrides":
+        # An alteration or suppression is of a baseline schedule; an estimate is itself.
+        return f"source:{item.source_schedule}" if item.source_schedule else item.handle
+    if kind == "one_offs":
+        return f"{item.when.isoformat()}:{item.account}:{item.amount}:{item.description}"
+    if kind == "drawdowns":
+        return item.handle
+    raise ValueError(f"not a list item kind: {kind}")
+
+
 class Scenario(PrimaryObject):
     """A named, saveable set of forecasting assumptions."""
 
@@ -645,6 +676,12 @@ class Scenario(PrimaryObject):
         self.reimbursement_overrides: dict[str, ReimbursementOverride] = {}
         #: Balance-dependent withdrawals this scenario models (projection only).
         self.drawdowns: list[Drawdown] = []
+        #: Inherited items this scenario leaves out, by kind and item key.
+        self.inherited_removals: dict[str, set[str]] = {}
+        #: The parent's effective items by kind, attached when the scenario is loaded
+        #: (never stored), and the scenario each came from, by kind and key.
+        self._parent_items: dict[str, Any] = {}
+        self._parent_item_sources: dict[tuple[str, str], str] = {}
 
     @classmethod
     def derived_from_base(cls, base: Assumptions, **kwargs: Any) -> Scenario:
@@ -687,7 +724,178 @@ class Scenario(PrimaryObject):
                 assumption_sources=self._parent_assumption_sources,
                 account_assumption_sources=self._parent_account_assumption_sources,
             )
+        clone._parent_items = dict(self._parent_items)
+        clone._parent_item_sources = dict(self._parent_item_sources)
         return clone
+
+    def wire_serialize(self) -> dict[str, Any]:
+        """The stored form plus what was resolved on loading, for a remote client."""
+        data = self.serialize()
+        resolved: dict[str, Any] = {
+            "parent_name": self._parent_name,
+            "assumption_sources": self._parent_assumption_sources,
+            "account_assumption_sources": self._parent_account_assumption_sources,
+            "item_sources": [
+                [kind, key, source] for (kind, key), source in self._parent_item_sources.items()
+            ],
+            "items": {
+                kind: (
+                    {key: _wire_item(kind, value) for key, value in items.items()}
+                    if kind in _DICT_ITEM_KINDS
+                    else [item.serialize() for item in items]
+                )
+                for kind, items in self._parent_items.items()
+            },
+        }
+        if self._base_assumptions is not None:
+            resolved["assumptions"] = self._base_assumptions.serialize()
+        data["resolved_parent"] = resolved
+        return data
+
+    @classmethod
+    def from_wire(cls, data: dict[str, Any]) -> Scenario:
+        """Read :meth:`wire_serialize`'s form (or a stored form, with nothing resolved)."""
+        scenario = cls.from_dict(data)
+        resolved = data.get("resolved_parent")
+        if not isinstance(resolved, dict):
+            return scenario
+        if isinstance(resolved.get("assumptions"), dict):
+            scenario.attach_parent_assumptions(
+                Assumptions.from_dict(resolved["assumptions"]),
+                parent_name=str(resolved.get("parent_name") or "Base"),
+                assumption_sources=resolved.get("assumption_sources") or {},
+                account_assumption_sources=resolved.get("account_assumption_sources") or {},
+            )
+        else:
+            scenario._parent_name = str(resolved.get("parent_name") or "Base")
+        scenario._parent_items = {
+            kind: (
+                {key: _read_wire_item(kind, value) for key, value in items.items()}
+                if kind in _DICT_ITEM_KINDS
+                else [_LIST_ITEM_TYPES[kind].from_dict(item) for item in items]
+            )
+            for kind, items in (resolved.get("items") or {}).items()
+            if kind in INHERITED_ITEM_KINDS
+        }
+        scenario._parent_item_sources = {
+            (str(kind), str(key)): str(source)
+            for kind, key, source in resolved.get("item_sources") or []
+        }
+        return scenario
+
+    # ------------------------------------------------------- inherited items
+
+    def attach_parent_items(self, parent: Scenario) -> None:
+        """Attach a resolved parent's effective items, which this scenario inherits."""
+        self._parent_items = {}
+        self._parent_item_sources = {}
+        for kind in INHERITED_ITEM_KINDS:
+            items = parent.effective_items(kind)
+            self._parent_items[kind] = items
+            keys = items if kind in _DICT_ITEM_KINDS else [item_key(kind, i) for i in items]
+            for key in keys:
+                self._parent_item_sources[(kind, key)] = parent.item_source(kind, key)
+
+    def effective_items(self, kind: str) -> Any:
+        """This scenario's items of ``kind`` with every inherited one it keeps: the
+        parent's (less those removed or replaced here), then its own."""
+        own = getattr(self, kind)
+        removed = self.inherited_removals.get(kind, set())
+        inherited = self._parent_items.get(kind)
+        if kind in _DICT_ITEM_KINDS:
+            merged = {
+                key: value
+                for key, value in (inherited or {}).items()
+                if key not in removed and key not in own
+            }
+            merged.update(own)
+            return merged
+        own_keys = {item_key(kind, item) for item in own}
+        kept = [
+            item
+            for item in inherited or []
+            if (key := item_key(kind, item)) not in removed and key not in own_keys
+        ]
+        return [*kept, *own]
+
+    def item_source(self, kind: str, key: str) -> str:
+        """The scenario an effective item comes from: this one for its own items."""
+        own = getattr(self, kind)
+        mine = (
+            key in own
+            if kind in _DICT_ITEM_KINDS
+            else any(item_key(kind, item) == key for item in own)
+        )
+        if mine:
+            return self.name or "Scenario"
+        return self._parent_item_sources.get((kind, key), self._parent_name)
+
+    def name_for(self, kind: str, key: str) -> str:
+        """This scenario's name as a list of changes shows it: "Child (from Parent)"
+        for a change it inherits."""
+        if self.is_inherited(kind, key):
+            return f"{self.name} (from {self.item_source(kind, key)})"
+        return self.name
+
+    def inherited_source(self, kind: str, key: str) -> str | None:
+        """The scenario the parent's item of this identity comes from, if it has one."""
+        return self._parent_item_sources.get((kind, key))
+
+    def is_inherited(self, kind: str, key: str) -> bool:
+        """Whether an effective item comes from the parent rather than this scenario."""
+        own = getattr(self, kind)
+        if kind in _DICT_ITEM_KINDS:
+            return key not in own and key in (self._parent_items.get(kind) or {})
+        return not any(item_key(kind, item) == key for item in own) and any(
+            item_key(kind, item) == key for item in self._parent_items.get(kind) or []
+        )
+
+    def inherited_items(self, kind: str) -> Any:
+        """The parent's effective items of ``kind``, before removals and replacements."""
+        items = self._parent_items.get(kind)
+        if kind in _DICT_ITEM_KINDS:
+            return dict(items or {})
+        return list(items or [])
+
+    def remove_inherited(self, kind: str, key: str) -> None:
+        """Leave an inherited item out of this scenario only."""
+        self.inherited_removals.setdefault(kind, set()).add(key)
+
+    def restore_inherited(self, kind: str, key: str) -> None:
+        """Inherit again an item this scenario had left out."""
+        removed = self.inherited_removals.get(kind)
+        if removed is not None:
+            removed.discard(key)
+            if not removed:
+                del self.inherited_removals[kind]
+
+    @property
+    def effective_assumption_periods(self) -> list[AssumptionPeriod]:
+        return self.effective_items("assumption_periods")
+
+    @property
+    def effective_schedule_overrides(self) -> list[ScenarioSchedule]:
+        return self.effective_items("schedule_overrides")
+
+    @property
+    def effective_one_offs(self) -> list[OneOff]:
+        return self.effective_items("one_offs")
+
+    @property
+    def effective_opening_overrides(self) -> dict[str, Money]:
+        return self.effective_items("opening_overrides")
+
+    @property
+    def effective_goal_overrides(self) -> dict[str, GoalOverride]:
+        return self.effective_items("goal_overrides")
+
+    @property
+    def effective_reimbursement_overrides(self) -> dict[str, ReimbursementOverride]:
+        return self.effective_items("reimbursement_overrides")
+
+    @property
+    def effective_drawdowns(self) -> list[Drawdown]:
+        return self.effective_items("drawdowns")
 
     def effective_assumptions(self) -> Assumptions:
         """Resolve Base inheritance and local overrides before dated periods."""
@@ -718,12 +926,15 @@ class Scenario(PrimaryObject):
             for field in ASSUMPTION_FIELDS
         }
         if when is not None:
-            for period in sorted(self.assumption_periods, key=lambda item: item.start):
+            for period in sorted(self.effective_assumption_periods, key=lambda item: item.start):
                 if not period.applies(when):
                     continue
+                source = self.item_source(
+                    "assumption_periods", item_key("assumption_periods", period)
+                )
                 for field in ASSUMPTION_FIELDS:
                     if getattr(period, field) is not None:
-                        sources[field] = scenario_source
+                        sources[field] = source
         return sources
 
     def account_assumption_sources(self, when: date | None = None) -> dict[str, str]:
@@ -739,10 +950,13 @@ class Scenario(PrimaryObject):
             for handle in effective.per_account
         }
         if when is not None:
-            for period in sorted(self.assumption_periods, key=lambda item: item.start):
+            for period in sorted(self.effective_assumption_periods, key=lambda item: item.start):
                 if period.applies(when):
+                    source = self.item_source(
+                        "assumption_periods", item_key("assumption_periods", period)
+                    )
                     for handle in period.per_account:
-                        sources[handle] = scenario_source
+                        sources[handle] = source
         return sources
 
     def set_assumption_override(self, field: str, value: Rate | Decimal | str) -> None:
@@ -780,7 +994,8 @@ class Scenario(PrimaryObject):
         keeping scenarios without periods exactly backward compatible.
         """
         current = self.effective_assumptions()
-        for period in sorted(self.assumption_periods, key=lambda item: item.start):
+        # Sorted is stable: on one start date the parent's periods apply first.
+        for period in sorted(self.effective_assumption_periods, key=lambda item: item.start):
             if period.applies(when):
                 current = period.apply_to(current)
         return current
@@ -833,6 +1048,9 @@ class Scenario(PrimaryObject):
             "reimbursement_overrides": {
                 handle: item.serialize()
                 for handle, item in sorted(self.reimbursement_overrides.items())
+            },
+            "inherited_removals": {
+                kind: sorted(keys) for kind, keys in sorted(self.inherited_removals.items()) if keys
             },
         }
 
@@ -890,6 +1108,13 @@ class Scenario(PrimaryObject):
             handle: ReimbursementOverride.from_dict(item)
             for handle, item in data.get("reimbursement_overrides", {}).items()
         }
+        self.inherited_removals = {
+            kind: set(keys)
+            for kind, keys in data.get("inherited_removals", {}).items()
+            if kind in INHERITED_ITEM_KINDS and keys
+        }
+        self._parent_items = {}
+        self._parent_item_sources = {}
 
     def account_references(self) -> set[str]:
         """Every account this scenario names, which must exist while it is saved."""
@@ -908,3 +1133,25 @@ class Scenario(PrimaryObject):
 
     def __repr__(self) -> str:
         return f"<Scenario {self.name!r} {self.years}y>"
+
+
+_LIST_ITEM_TYPES: dict[str, Any] = {
+    "assumption_periods": AssumptionPeriod,
+    "schedule_overrides": ScenarioSchedule,
+    "one_offs": OneOff,
+    "drawdowns": Drawdown,
+}
+
+
+def _wire_item(kind: str, value: Any) -> Any:
+    if kind == "opening_overrides":
+        return [value.numerator, value.denominator]
+    return value.serialize()
+
+
+def _read_wire_item(kind: str, value: Any) -> Any:
+    if kind == "opening_overrides":
+        return Money(*value)
+    if kind == "goal_overrides":
+        return GoalOverride.from_dict(value)
+    return ReimbursementOverride.from_dict(value)

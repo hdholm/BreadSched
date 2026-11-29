@@ -283,6 +283,7 @@ from ..gen.services.scenarios import (
     DuplicateScenario,
     SaveDrawdown,
     SaveScenario,
+    SetInheritedItem,
     SetReimbursementOverride,
     SuppressScenarioSchedule,
 )
@@ -1296,6 +1297,11 @@ def drawdown_save(api: Api, _path: Path, body: dict[str, Any]) -> dict:
 def drawdown_remove(api: Api, path: Path, body: dict[str, Any]) -> dict:
     _only(body, set())
     return {"drawdown": to_data(api.book.remove_drawdown(path["handle"], path["drawdown"]))}
+
+
+def inherited_item_set(api: Api, path: Path, body: dict[str, Any]) -> dict:
+    request = from_data(SetInheritedItem, {**body, "scenario": path["handle"]}, "request")
+    return {"scenario": to_data(api.book.set_inherited_item(request))}
 
 
 def base_assumptions_get(api: Api, _path: Path, query: QueryParams) -> dict:

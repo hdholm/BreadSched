@@ -239,7 +239,7 @@ def receivable_scenario(api: Api, payload: Mapping[str, Any]) -> dict[str, objec
             _date(payload, "on", optional=True),
         )
     )
-    override = scenario.reimbursement_overrides.get(receivable)
+    override = scenario.effective_reimbursement_overrides.get(receivable)
     return {
         "scenario": scenario.handle,
         "text": (

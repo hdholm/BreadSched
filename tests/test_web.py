@@ -5080,6 +5080,100 @@ class TestScenarioManagementApi:
         assert status == 200
         assert deleted["deleted"] == parent["handle"]
 
+    def test_a_child_scenario_inherits_drawdowns_and_dated_assumptions(self, client):
+        """A child lists its parent's drawdown and dated period as from the parent.
+        Leaving one out lists it under left_out until it is inherited again; deleting
+        an inherited period, or editing it at other dates, leaves the parent's out
+        of the child only. A refused request changes nothing."""
+        _status, listing = client.get("/api/scenarios")
+        sources = {item["name"]: item["handle"] for item in listing["drawdown_sources"]}
+        targets = {item["name"]: item["handle"] for item in listing["drawdown_targets"]}
+        _status, parent = client.post("/api/scenario/duplicate", {"handle": None})
+        parent["name"] = "Retire early"
+        _status, parent = client.post("/api/scenario/save", parent)
+        _status, child = client.post("/api/scenario/duplicate", {"handle": None})
+        child["name"] = "Retire early, lean"
+        child["parent_handle"] = parent["handle"]
+        _status, child = client.post("/api/scenario/save", child)
+        client.post(
+            "/api/scenario/drawdown/save",
+            {
+                "handle": parent["handle"],
+                "account": sources["Assets:401(k)"],
+                "into": targets["Assets:Checking"],
+                "start": "2040-07-01",
+                "end": "",
+                "method": "amount",
+                "annual_amount": "36,000.00",
+                "annual_rate": "",
+                "escalate": True,
+            },
+        )
+        period = {
+            "handle": parent["handle"],
+            "start": "2041-01-01",
+            "end": "",
+            "description": "Lower returns",
+            "investment_return": "0.03",
+            "expense_inflation": "",
+            "income_growth": "",
+            "cash_interest": "",
+            "liability_interest": "",
+        }
+        client.post("/api/scenario/period/save", period)
+
+        def stored(handle):
+            _status, found = client.get("/api/scenarios")
+            return next(item for item in found["scenarios"] if item["handle"] == handle)
+
+        seen = stored(child["handle"])
+        (drawdown,) = seen["drawdowns"]
+        assert (drawdown["inherited"], drawdown["scenario_source"]) == (True, "Retire early")
+        (inherited,) = seen["periods"]
+        assert inherited["inherited"] and inherited["index"] is None
+
+        _status, left = client.post(
+            "/api/scenario/inherited",
+            {"handle": child["handle"], "kind": "drawdowns", "key": drawdown["key"]},
+        )
+        assert left["drawdowns"] == []
+        assert [row["key"] for row in left["left_out"]["drawdowns"]] == [drawdown["key"]]
+        _status, back = client.post(
+            "/api/scenario/inherited",
+            {
+                "handle": child["handle"],
+                "kind": "drawdowns",
+                "key": drawdown["key"],
+                "inherit": True,
+            },
+        )
+        assert [item["key"] for item in back["drawdowns"]] == [drawdown["key"]]
+        assert back["left_out"] == {}
+
+        _status, moved = client.post(
+            "/api/scenario/period/save",
+            {
+                **period,
+                "handle": child["handle"],
+                "start": "2042-01-01",
+                "inherited_key": inherited["key"],
+            },
+        )
+        assert [(row["start"], row["inherited"]) for row in moved["periods"]] == [
+            ("2042-01-01", False)
+        ]
+        assert [row["start"] for row in stored(parent["handle"])["periods"]] == ["2041-01-01"]
+
+        before = stored(child["handle"])
+        for bad in (
+            {"handle": child["handle"], "kind": "budgets", "key": "x"},
+            {"handle": child["handle"], "kind": "drawdowns", "key": "nothing"},
+        ):
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                client.post("/api/scenario/inherited", bad)
+            assert caught.value.code in (400, 404)
+        assert stored(child["handle"]) == before
+
     def test_dated_account_specific_projection_rates_can_be_saved(self, client):
         _status, listing = client.get("/api/scenarios")
         account = listing["projection_accounts"][0]
@@ -5231,7 +5325,8 @@ class TestScenarioManagementPage:
         assert '"Manage scenarios…"' in page
         assert "async function showScenarios" in page
         assert "Inherit assumptions from" in page
-        assert "Dated assumptions and scenario events remain local" in page
+        assert "inherits everything from its parent" in page
+        assert "async function setInherited" in page
         assert "Add dated assumptions…" in page
         assert "Dated assumption periods belong to saved scenarios" in page
 

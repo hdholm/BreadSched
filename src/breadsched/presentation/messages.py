@@ -359,6 +359,10 @@ _SERVICE_MESSAGES = {
     "scenario.drawdown.rate": "The yearly percentage must be more than 0% and at most 100%",
     "scenario.drawdown.dates": "The end date cannot be before the start date",
     "scenario.drawdown.not_found": "That drawdown no longer exists",
+    "scenario.inherited.kind": "That is not a kind of item a scenario inherits",
+    "scenario.inherited.not_found": (
+        "The scenario does not inherit that item, or is not leaving it out"
+    ),
     "savings_goal.purchase.incomplete": "Give both the purchase date and the account it buys into",
     "savings_goal.purchase.before_target": (
         "The purchase date must be on or after the goal's target date"
