@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.11.29.2
+
+The twelfth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.29.1 still opens a book this version has used.
+
 - **A long projection is fast again with a security holding.** In 2026.11.29.1 a
   projection of a book with a quoted security in a retirement or investment account
   took minutes for 30 years, each year slower than the last, because the modeled
@@ -16,6 +22,7 @@ GitHub releases.
 - **The desktop Projection gives the chart the width.** Its assumptions took about
   half the window and the summary cards could run off the side; the assumptions now
   keep a narrow column (the divider still widens it) and the cards wrap.
+
 ## 2026.11.29.1
 
 The eleventh beta, published as a GitHub pre-release; its Windows installer and Linux
