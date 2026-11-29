@@ -8,6 +8,14 @@ GitHub releases.
 
 ## Unreleased
 
+- **The Projection counts what the book records after its start.** A projection that
+  starts in the past, as the desktop's Base does on 1 January, opened with each
+  account's balance the day before and then counted only the plan, so a loan paid
+  off by hand kept its old balance through every projected year, and other recorded
+  spending and payments were missing too. It now counts each recorded transaction on
+  its date (one already counted as a schedule's occurrence is counted once); an
+  estimate whose period has ended counts what was recorded instead, and a card's
+  payments before today are those recorded.
 ## 2026.11.29.2
 
 The twelfth beta, published as a GitHub pre-release; its Windows installer and Linux

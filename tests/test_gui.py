@@ -2512,7 +2512,7 @@ class TestProjectionView:
             liability_interest="0",
         )
         scenario = Scenario(name="Sell", start=date(2026, 1, 1), years=1, assumptions=flat)
-        result = projection.project(db, scenario)
+        result = projection.project(db, scenario, today=date(2026, 1, 1))
         dialog = ProjectionDetailDialog(window, book_server(db), result)
         try:
 

@@ -65,7 +65,11 @@ def test_projection_matches_hand_calculated_golden(name, tmp_path):
     try:
         scenario = db.get_scenario(declaration["scenarios"][0]["id"])
         assert scenario is not None
-        actual = projection_snapshot(db, scenario)
+        # The book's own "today", which divides what was recorded from what is planned.
+        today = declaration.get("plan", {}).get("today")
+        actual = projection_snapshot(
+            db, scenario, today=date.fromisoformat(today) if today else None
+        )
     finally:
         db.close()
     assert_subset(actual, read_expected(name, "projection"))

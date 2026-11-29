@@ -271,10 +271,12 @@ def plan_snapshot(db: DbSQLite, spec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def projection_snapshot(db: DbSQLite, scenario: Scenario, month_count: int = 2) -> dict[str, Any]:
+def projection_snapshot(
+    db: DbSQLite, scenario: Scenario, month_count: int = 2, *, today: date | None = None
+) -> dict[str, Any]:
     from breadsched.gen.engine import projection
 
-    result = projection.project(db, scenario)
+    result = projection.project(db, scenario, today=today)
     rows = result.rows[:month_count]
     return {
         "scenario": scenario.name,

@@ -104,6 +104,14 @@ def page_scripts(client) -> tuple[int, bytes, object]:
 REQUEST_TIMEOUT = 60
 
 
+def _server_json(value):
+    """Encode a value as the web server writes it (``transport._encode``): money as
+    plain decimal text, so an in-process result compares with the HTTP response."""
+    from breadsched.web.transport import _encode
+
+    return _encode(value)
+
+
 @pytest.fixture
 def book_path(tmp_path, capsys):
     source = create_book(
@@ -2093,7 +2101,7 @@ class TestItServes:
         )
         status, actual = client.get("/api/projection?years=2")
         assert status == 200
-        assert actual == json.loads(json.dumps(expected, default=str))
+        assert actual == json.loads(json.dumps(expected, default=_server_json))
         assert len(actual["rows"]) == 24
         # Year-end balances by account: one column per year, net worth as its total.
         balances = actual["balances_chart"]
@@ -2120,7 +2128,7 @@ class TestItServes:
             {"handle": None, "compare_handle": clone["handle"], "years": 1},
         )
         assert status == 200
-        assert actual == json.loads(json.dumps(expected, default=str))
+        assert actual == json.loads(json.dumps(expected, default=_server_json))
         assert actual["comparison"]["rows"][-1]["net_worth_delta"] == "0.00"
         # The primary chart overlays the compared scenario's net worth (slot 4).
         overlay = actual["primary"]["chart"]["series"][-1]
@@ -2183,7 +2191,7 @@ class TestItServes:
             {"handle": None, "years": 2, "month_index": 5},
         )
         assert status == 200
-        assert actual == json.loads(json.dumps(expected, default=str))
+        assert actual == json.loads(json.dumps(expected, default=_server_json))
         assert actual["index"] == 5
         assert actual["cash"]["closing"] is not None
         assert (
@@ -4266,7 +4274,7 @@ class TestDashboardApi:
         _status, original = client.get("/api/dashboard")
         _status, requested = client.get("/api/dashboard?liquidity_days=45&emergency_months=9")
         expected = dashboard_report(book_server(client.database), 45, 9)
-        assert requested == json.loads(json.dumps(expected, default=str))
+        assert requested == json.loads(json.dumps(expected, default=_server_json))
         assert requested["config"]["liquidity_days"] == 45
         assert requested["config"]["emergency_months"] == 9
         _status, restored = client.get("/api/dashboard")
@@ -4963,7 +4971,7 @@ class TestScenarioManagementApi:
 
         base = management_base_scenario(base_assumptions(client.database))
         expected = scenarios_report(Api(client.database), base)
-        assert listing == json.loads(json.dumps(expected, default=str))
+        assert listing == json.loads(json.dumps(expected, default=_server_json))
         assert listing["scenarios"][1]["assumption_sources"]["income_growth"] == "Base"
         names = [item["name"].casefold() for item in listing["projection_accounts"]]
         assert names == sorted(names)

@@ -1476,7 +1476,13 @@ after changing a parent to see which values a child still inherits.
 
 Projection advances account state between dated actual, scheduled, estimated, and
 one-off events. Months and years are reports of those transitions, not the engine's
-clock. A calculation from edited draft controls remains temporary until you
+clock. A projection that starts in the past (the desktop's Base starts on 1 January)
+opens with each account's balance the day before its start, then counts what the book
+records from then on as it happened: a payment or a loan paid off by hand, or one
+entered ahead for a later date, on its own date. An estimate whose period ended
+before today counts what was recorded instead, and a card's payments before today are
+those recorded; from today on the plan applies. A transaction already counted as a
+scheduled occurrence's actual is counted once. A calculation from edited draft controls remains temporary until you
 explicitly save those controls. The Projection summary and scenario comparison use
 the same dated calculation.
 

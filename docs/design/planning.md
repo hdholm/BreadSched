@@ -566,6 +566,16 @@ estimate's occurrence from a child's Plan copies the estimate into that child. A
 older record has no removals, so its children simply begin to see their parents'
 items.
 
+A projection counts every recorded transaction in its window that no planned event
+counts as its actual (`planning.recorded_event`, `EventSource.RECORDED`), so one
+that starts in the past reaches each account's ledger balance by `today` (a
+`project` argument, defaulting to the real date). Before `today` the ledger stands
+in for the plan where both would count the same money: an estimate's occurrence
+whose period ended with nothing linked to it is left out (`_lapsed_estimate`), and
+generated card payments start at `today`. A past commitment still unmet stays, as
+it is still due; one paid by hand without being linked counts twice until Review
+links it. The Plan's own calculation is unchanged.
+
 A schedule's formulas may name `price` and `shares` (`lib.scheduled.SHARE_NAMES`)
 when exactly one of its legs is in a security account
 (`engine.share_prices.security_leg`; the schedule service refuses any other with

@@ -159,7 +159,7 @@ class TestPlanAndEntering:
 class TestProjection:
     def test_the_projection_sells_shares_at_the_modeled_price(self, db, fund):
         _sell(db, fund, "10 * price")
-        result = projection.project(db, _scenario(db))
+        result = projection.project(db, _scenario(db), today=START)
         sold = [
             sum(
                 (
@@ -195,7 +195,7 @@ class TestProjection:
         projection took longer than the last."""
         scenario = _scenario(db)
         scenario.years = 30
-        result = projection.project(db, scenario)
+        result = projection.project(db, scenario, today=START)
         price = result.rows[-1].ledger.closing_prices[fund.ira]
         assert price.denominator <= 100_000_000
         # About 150 x 1.12^30 by then, the 12% return compounding for 30 years.
@@ -203,7 +203,7 @@ class TestProjection:
 
     def test_without_growth_the_modeled_price_stays_at_the_quote(self, db, fund):
         _sell(db, fund, "10 * price")
-        result = projection.project(db, _scenario(db, "0"))
+        result = projection.project(db, _scenario(db, "0"), today=START)
         detail = projection.explain_month(db, result, 2)
         assert _ira(detail, fund.ira).price == Money("150")
         assert _ira(detail, fund.ira).shares == Money("70")
@@ -211,7 +211,7 @@ class TestProjection:
     def test_a_drawdown_stays_in_money_and_shows_the_shares_it_sells(self, db, fund):
         rule = Drawdown(fund.ira, fund.checking, date(2026, 1, 15), annual_amount=Money("18000"))
         rule.escalate = False
-        result = projection.project(db, _scenario(db, "0", rule))
+        result = projection.project(db, _scenario(db, "0", rule), today=START)
         detail = projection.explain_month(db, result, 0)
         ira = _ira(detail, fund.ira)
         assert ira.closing == Money("13500")
@@ -226,6 +226,8 @@ class TestPresentation:
 
         _sell(db, fund, "10 * price")
         scenario = _scenario(db, "0")
+        # The book server projects as of the real today; that year must be ahead.
+        scenario.start = date.today().replace(day=1)
         report = projection_month_report(LocalBookServer(db), scenario, 0)
         (ira,) = [row for row in report["holdings"]["accounts"] if row["handle"] == fund.ira]
         assert ira["shares"] == Money("90") and ira["price"] == Money("150")

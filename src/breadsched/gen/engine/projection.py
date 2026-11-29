@@ -726,7 +726,11 @@ class _Drawdowns:
 
 
 def _project_events(
-    db: DbSQLite, scenario: Scenario, progress: ProgressCallback | None = None
+    db: DbSQLite,
+    scenario: Scenario,
+    progress: ProgressCallback | None = None,
+    *,
+    today: date | None = None,
 ) -> Projection:
     """Project scheduled/one-off events chronologically; months are display buckets."""
     result = Projection(scenario=scenario)
@@ -734,6 +738,7 @@ def _project_events(
     end_exclusive = add_months(start, scenario.months, day=1)
     end = end_exclusive - timedelta(days=1)
     day_before = start - timedelta(days=1)
+    today = today or date.today()
     timeline = _AssumptionTimeline(scenario, start, end)
     fraction = reporting_fraction(db)
     # Foreign values use the quote known on the opening valuation date, once.
@@ -842,8 +847,36 @@ def _project_events(
             formula_schedule_handles.add(candidate.handle)
 
     _report_progress(progress, start, start, end, "Preparing events")
+    schedules_by_handle: dict[str, ScheduledTransaction | ScenarioSchedule] = {
+        **{item.handle: item for item in db.iter_scheduled()},
+        **{item.handle: item for item in scenario.effective_schedule_overrides},
+    }
+    planned = [
+        event
+        for event in planning.scenario_events(db, scenario, start, end, remainders=True)
+        if not _lapsed_estimate(event, scenario, schedules_by_handle, today)
+    ]
+    # What the ledger already holds after the opening date counts as it happened:
+    # every transaction no planned event counts as its actual (a payment or a loan
+    # paid off by hand, or one entered ahead for a later date). A projection that
+    # starts in the past, as Base does on 1 January, then reaches each account's
+    # ledger balance by today instead of carrying the opening balance forward.
+    counted = {
+        handle
+        for event in planned
+        for handle in (
+            event.actual_transaction,
+            *(actual.transaction.handle for actual in event.actuals),
+        )
+        if handle
+    }
+    recorded = [
+        planning.recorded_event(transaction)
+        for transaction in db.iter_transactions(start=start, end=end)
+        if transaction.handle not in counted
+    ]
     all_events = []
-    for original in planning.scenario_events(db, scenario, start, end, remainders=True):
+    for original in [*planned, *recorded]:
         event = converter.event(original)
         if event is not None and event.actual_transaction is not None:
             if not converter.reporting_actual(event):
@@ -922,7 +955,10 @@ def _project_events(
         scheduled.extend(
             (when, 2, card)
             for card in paid_cards
-            for when in planning.card_payment_dates(card, max(month, start), min(last_day, end))
+            # A card's payments before today are those recorded; from today, its settings.
+            for when in planning.card_payment_dates(
+                card, max(month, start, today), min(last_day, end)
+            )
         )
         scheduled.sort(key=lambda entry: (entry[0], entry[1]))
         for when, _order, item in scheduled:
@@ -1112,16 +1148,45 @@ def _project_events(
 
 
 def project(
-    db: DbSQLite, scenario: Scenario, progress: ProgressCallback | None = None
+    db: DbSQLite,
+    scenario: Scenario,
+    progress: ProgressCallback | None = None,
+    *,
+    today: date | None = None,
 ) -> Projection:
-    """Run a scenario, optionally reporting calendar progress through its horizon."""
-    return _project_events(db, scenario, progress)
+    """Run a scenario, optionally reporting calendar progress through its horizon.
+
+    ``today`` (default: today) divides what has happened from what is planned: before
+    it the ledger's recorded transactions stand in for estimates whose period has
+    ended and for the payments cards make."""
+    return _project_events(db, scenario, progress, today=today)
 
 
 def _warn_once(result: Projection, message: str) -> None:
     """Record a warning, without repeating it for every month it recurs in."""
     if message not in result.warnings:
         result.warnings.append(message)
+
+
+def _lapsed_estimate(
+    event: planning.PlannedEvent,
+    scenario: Scenario,
+    schedules: dict[str, ScheduledTransaction | ScenarioSchedule],
+    today: date,
+) -> bool:
+    """Whether an event is an estimate's occurrence whose period ended before today
+    with nothing counted toward it: what was recorded then stands in for it."""
+    if event.source not in (
+        planning.EventSource.SCHEDULED,
+        planning.EventSource.SCENARIO_SCHEDULE,
+    ):
+        return False
+    if event.actual_transaction is not None or event.actuals or event.remainder_of:
+        return False
+    schedule = schedules.get(event.source_handle or "")
+    if schedule is None or not schedule.placeholder:
+        return False
+    return planning.period_end(schedule, event.planned_date) < today  # type: ignore[arg-type]
 
 
 def _div(amount: Money, by: Money) -> Money:
