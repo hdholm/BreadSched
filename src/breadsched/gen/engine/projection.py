@@ -22,6 +22,7 @@ from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
 from ..lib.transaction import InvestmentActivityKind
 from . import investment, planning, valuation
+from . import schedule as schedule_engine
 from .conversion import (
     ReportingConverter,
     UnconvertedActivity,
@@ -840,6 +841,14 @@ def _project_events(
             events_by_month.setdefault((event.when.year, event.when.month), []).append(event)
 
     drawdowns = _Drawdowns(db, result, scenario, timeline, accounts, fraction)
+    # Cards BreadSched pays from their settings: each payment is sized from the
+    # card's projected balance on its day, so planned spending on a card leaves
+    # cash when the card is paid instead of growing the debt without end.
+    paid_cards = schedule_engine.planned_card_accounts(db, start)
+    card_names = {card.handle: db.full_name(card) or card.name for card in paid_cards}
+    # A card paid in full each month pays its purchases within the grace period:
+    # it accrues no interest, as a schedule-driven liability accrues none here.
+    schedule_driven_liabilities.update(card.handle for card in paid_cards if card.card.pays_in_full)
     for index in range(scenario.months):
         month = add_months(start, index, day=1)
         next_month = add_months(start, index + 1, day=1)
@@ -850,13 +859,38 @@ def _project_events(
         cursor = month
 
         # A drawdown is sized from the state on its own date, after that day's events.
-        scheduled: list[tuple[date, int, planning.PlannedEvent | Drawdown]] = [
+        scheduled: list[tuple[date, int, planning.PlannedEvent | Drawdown | Account]] = [
             (event.when, 0, event) for event in events_by_month.get((month.year, month.month), [])
         ]
         scheduled.extend((when, 1, item) for when, item in drawdowns.due(month))
+        last_day = next_month - timedelta(days=1)
+        scheduled.extend(
+            (when, 2, card)
+            for card in paid_cards
+            for when in planning.card_payment_dates(card, max(month, start), min(last_day, end))
+        )
         scheduled.sort(key=lambda entry: (entry[0], entry[1]))
         for when, _order, item in scheduled:
-            if isinstance(item, Drawdown):
+            if isinstance(item, Account):
+                cash = _advance_event_state(
+                    timeline,
+                    accounts,
+                    cursor,
+                    when,
+                    cash,
+                    holdings,
+                    debts,
+                    flows,
+                    schedule_driven_liabilities,
+                )
+                cursor = when
+                amount = schedule_engine.card_payment_amount(
+                    item, debts.get(item.handle, Money(0)).quantize(fraction)
+                )
+                if amount <= 0:
+                    continue
+                event = planning.card_payment_event(item, when, amount, card_names[item.handle])
+            elif isinstance(item, Drawdown):
                 cash = _advance_event_state(
                     timeline,
                     accounts,

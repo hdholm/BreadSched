@@ -8,6 +8,15 @@ GitHub releases.
 
 ## Unreleased
 
+- **Plan and Projection pay your cards.** A card with a payment day and a payment
+  account is now paid in the Plan and the Projection as its settings say (all of
+  the balance, or the usual payment), from its payment account. Spending planned on
+  a card leaves cash when the card is paid, and the Projection's card debt no longer
+  grows without end; a card paid in full accrues no Projection interest.
+- **The Plan's cash bridge names its timing rows.** Other cash timing / financing,
+  which could outweigh the income and expense rows, is now Charged to cards (paid
+  later), Card and loan payments, Transfers to and from other accounts, and a much
+  smaller Other cash timing.
 - **The desktop Plan's sections stand apart, and its headings stay put.** Each
   section's title has a line of its own under a rule, with a rule over each total,
   so a total no longer reads as part of the next title; the period headings stay in
