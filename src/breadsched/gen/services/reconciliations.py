@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from typing import TypeVar
 
 from ..db.sqlite import DbSQLite
 from ..engine import reconciliation
@@ -45,10 +44,7 @@ class ReconciliationAction:
     handle: str
 
 
-T = TypeVar("T")
-
-
-def _result(call: Callable[[], T]) -> ServiceResult[T]:
+def _result[T](call: Callable[[], T]) -> ServiceResult[T]:
     try:
         return ServiceResult.success(call())
     except reconciliation.ReconciliationError as exc:

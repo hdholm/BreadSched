@@ -80,7 +80,7 @@ portal and books kept outside Documents.
 
 ## Install and run for development
 
-BreadSched requires Python 3.11 or later.
+BreadSched requires Python 3.12 or later.
 
 ```bash
 pip install -e ".[gui,dev]"          # PyGObject + GTK 4 runtime are also required

@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Generic, TypeVar
-
-T = TypeVar("T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +14,7 @@ class ServiceError:
 
 
 @dataclass(frozen=True, slots=True)
-class ServiceResult(Generic[T]):
+class ServiceResult[T]:
     """Exactly one typed value or one-or-more structured validation failures."""
 
     value: T | None = None

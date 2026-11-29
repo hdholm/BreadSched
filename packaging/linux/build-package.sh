@@ -82,7 +82,7 @@ Maintainer: Howard Holm <hdholm@alumni.iastate.edu>
 Section: misc
 Priority: optional
 Homepage: https://github.com/hdholm/BreadSched
-Depends: python3 (>= 3.11), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0
+Depends: python3 (>= 3.12), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-4.0
 Recommends: libfinance-quote-perl
 Description: $summary
 $(sed 's/^/ /' <<< "$description")
@@ -116,7 +116,7 @@ License:        AGPL-3.0-or-later
 URL:            https://github.com/hdholm/BreadSched
 Source0:        breadsched-tree.tar.gz
 BuildArch:      noarch
-Requires:       python3 >= 3.11
+Requires:       python3 >= 3.12
 Requires:       python3-gobject
 Requires:       python3-cairo
 Requires:       gtk4

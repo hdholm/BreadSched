@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import fields, is_dataclass, replace
 from datetime import date
-from typing import Any, TypeVar
+from typing import Any
 
 from ...gen.engine.entry_input import DATE_KEYS, EntryInputError, parse_entry_date
 from ...gen.utils import date_format
@@ -42,7 +42,6 @@ __all__ = [
     "shown_text",
 ]
 
-T = TypeVar("T")
 
 #: Fields of a report document that are not words for people: where a row goes,
 #: what it sorts by, and names that identify rather than describe.
@@ -72,7 +71,7 @@ def shown_text(text: str) -> str:
     return date_format.rewrite_iso_dates(text, date_format.current())
 
 
-def shown_document(document: T) -> T:
+def shown_document[T](document: T) -> T:
     """``document`` (a report or Dashboard document, or any part of one) with every
     ISO date in its words shown as the desktop shows dates.
 

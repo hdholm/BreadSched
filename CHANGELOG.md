@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **Python 3.12 or later is required.** Python 3.11 is no longer supported, and
+  Python 3.15 is. The Windows installer and the Flatpak carry their own Python and
+  are unaffected; the `.deb` and `.rpm` now need the system's Python 3.12, so the
+  `.deb` no longer installs on Debian 12 (Python 3.11, out of regular support since
+  July 2026; use the Flatpak there, or Debian 13).
+
 ## 2026.11.28.1
 
 The ninth beta, published as a GitHub pre-release; its Windows installer and Linux
