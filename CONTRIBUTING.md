@@ -148,7 +148,14 @@ mutable objects. GTK runtime tests also run in two xdist workers in CI (`make
 test-gui-parallel`, under a session bus). Each test's application gets an identity
 that includes its worker, its own settings directory, and its own book, so keep new
 GTK tests free of process-global widget state; `make test-gui` remains the serial
-path for diagnosing a failure. Every test run, including a plain `pytest` or
+path for diagnosing a failure. The `populated_book` fixture is imported once per
+pytest process and copied for each test (importing it for every test was most of the
+GTK suite's time); a test that also asks for `gnucash_sqlite_path` gets a book
+imported from that file, so the import source the book remembers is its own. Prefer
+`populated_book`, or a small book the test builds, to a fresh import. The GTK CI job
+runs the GTK tests serially and in two workers, then the rest of the suite with a
+display present (`pytest -m "not gui and not performance" -n auto`), so a GTK test
+is never run a third time. Every test run, including a plain `pytest` or
 `pytest -n auto`, puts the windows on a private virtual X display when `Xvfb` is
 installed (`xvfb` on Debian and Ubuntu, `xorg-x11-server-Xvfb` on Fedora): each
 pytest process starts its own server before GTK loads (`tests/private_display.py`)
