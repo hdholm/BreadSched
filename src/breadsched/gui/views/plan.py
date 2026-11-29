@@ -210,14 +210,31 @@ class PlanView(BaseView):
         self.append(note)
 
         self.grid = Gtk.Grid(column_spacing=12, row_spacing=3)
-        self.grid.set_margin_top(8)
         self.grid.set_margin_bottom(12)
         self.grid.set_margin_start(12)
         self.grid.set_margin_end(12)
         scroll = Gtk.ScrolledWindow(child=self.grid)
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_vexpand(True)
+        # The period headings stay put while the rows scroll: a grid of their own
+        # above the scroller, scrolled sideways with it, each column kept as wide
+        # as the one below by a size group (_put).
+        self.header_grid = Gtk.Grid(column_spacing=12)
+        self.header_grid.add_css_class("plan-header")
+        self.header_grid.set_margin_top(8)
+        self.header_grid.set_margin_bottom(4)
+        self.header_grid.set_margin_start(12)
+        self.header_grid.set_margin_end(12)
+        header_scroll = Gtk.ScrolledWindow(
+            child=self.header_grid, hadjustment=scroll.get_hadjustment()
+        )
+        header_scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        header_scroll.set_propagate_natural_height(True)
+        self.append(header_scroll)
+        self.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         self.append(scroll)
+        #: One horizontal size group per column, shared by the headings and rows.
+        self._columns: list[Gtk.SizeGroup] = []
 
     def set_db(self, db) -> None:
         """Attach a book and restore its last applied Plan presentation."""
@@ -696,11 +713,43 @@ class PlanView(BaseView):
         return render_html(document) if document is not None else None
 
     def _clear_grid(self) -> None:
-        child = self.grid.get_first_child()
-        while child is not None:
-            nxt = child.get_next_sibling()
-            self.grid.remove(child)
-            child = nxt
+        for grid in (self.grid, self.header_grid):
+            child = grid.get_first_child()
+            while child is not None:
+                nxt = child.get_next_sibling()
+                grid.remove(child)
+                child = nxt
+        for group in self._columns:
+            for widget in list(group.get_widgets()):
+                group.remove_widget(widget)
+        self._columns = []
+
+    def _put(self, widget: Gtk.Widget, column: int, row: int, *, header: bool = False) -> None:
+        """Place one cell, kept as wide as its column's heading and other cells."""
+        while len(self._columns) <= column:
+            self._columns.append(Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL))
+        self._columns[column].add_widget(widget)
+        (self.header_grid if header else self.grid).attach(
+            widget, column, 0 if header else row, 1, 1
+        )
+
+    def _attach_section(self, title: str, row: int) -> int:
+        """A section's title in a row of its own, larger, with a rule across the
+        table and space above it, so the total before it does not read as part of
+        its title. It starts at the left: the table is usually wider than the
+        window, and a title centered across it would be out of sight."""
+        width = len(self._report.activity.periods) + 2 if self._report is not None else 1
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.add_css_class("plan-section")
+        if row > 0:
+            box.set_margin_top(14)
+            box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        label = Gtk.Label(label=title, xalign=0)
+        label.add_css_class("heading")
+        label.add_css_class("plan-section-title")
+        box.append(label)
+        self.grid.attach(box, 0, row, width, 1)
+        return row + 1
 
     def _render(self, *_args) -> None:
         self._clear_grid()
@@ -709,7 +758,7 @@ class PlanView(BaseView):
         periods = self._report.activity.periods
         heading = Gtk.Label(label="Category", xalign=0)
         heading.add_css_class("heading")
-        self.grid.attach(heading, 0, 0, 1, 1)
+        self._put(heading, 0, 0, header=True)
         for col, period in enumerate(periods, 1):
             coverage = period.completeness
             label = Gtk.Label(
@@ -721,21 +770,18 @@ class PlanView(BaseView):
             if not coverage.complete:
                 label.add_css_class("negative")
                 label.set_tooltip_text("\n".join((coverage.label, *coverage.detail())))
-            self.grid.attach(label, col, 0, 1, 1)
+            self._put(label, col, 0, header=True)
         total_heading = Gtk.Label(label="Total", xalign=1)
         total_heading.add_css_class("heading")
         total_heading.add_css_class("numeric")
-        self.grid.attach(total_heading, len(periods) + 1, 0, 1, 1)
+        self._put(total_heading, len(periods) + 1, 0, header=True)
 
-        row_index = 1
+        row_index = 0
         measure = self._measure()
-        section = Gtk.Label(label="Spendable cash bridge", xalign=0)
-        section.add_css_class("heading")
-        self.grid.attach(section, 0, row_index, 1, 1)
-        row_index += 1
+        row_index = self._attach_section("Spendable cash bridge", row_index)
         for bridge in self._report.cash_bridge:
             name = Gtk.Label(label=bridge.name, xalign=0)
-            self.grid.attach(name, 0, row_index, 1, 1)
+            self._put(name, 0, row_index)
             for col, value in enumerate(bridge.values(measure), 1):
                 self._attach_total(value, col, row_index, signed=True)
             self._attach_total(bridge.total(measure), len(periods) + 1, row_index, signed=True)
@@ -749,14 +795,11 @@ class PlanView(BaseView):
 
         sections = (("Income", self._report.income), ("Expenses", self._report.expenses))
         for section_name, rows in sections:
-            section = Gtk.Label(label=section_name, xalign=0)
-            section.add_css_class("heading")
-            self.grid.attach(section, 0, row_index, 1, 1)
-            row_index += 1
+            row_index = self._attach_section(section_name, row_index)
             for category in rows:
                 name = Gtk.Label(label=("   " * category.depth) + category.name, xalign=0)
                 name.set_tooltip_text(category.full_name)
-                self.grid.attach(name, 0, row_index, 1, 1)
+                self._put(name, 0, row_index)
                 values = category.values(measure)
                 for col, value in enumerate(values, 1):
                     period = periods[col - 1]
@@ -776,7 +819,7 @@ class PlanView(BaseView):
                         + ("" if complete else f"\n{period.completeness.label}")
                     )
                     button.connect("clicked", self._on_plan_cell_clicked, category, period)
-                    self.grid.attach(button, col, row_index, 1, 1)
+                    self._put(button, col, row_index)
                 self._attach_total(category.total(measure), len(periods) + 1, row_index)
                 row_index += 1
             account_class = rows[0].account_class if rows else None
@@ -795,17 +838,14 @@ class PlanView(BaseView):
         )
 
         if self._report.mortgage_payments:
-            section = Gtk.Label(label="Cash requirements (informational)", xalign=0)
-            section.add_css_class("heading")
-            self.grid.attach(section, 0, row_index, 1, 1)
-            row_index += 1
+            row_index = self._attach_section("Cash requirements (informational)", row_index)
             for payment in self._report.mortgage_payments:
                 name = Gtk.Label(label=payment.name, xalign=0)
                 name.set_tooltip_text(
                     "Whole mortgage payment; classified components appear below and are "
                     "not added to this row."
                 )
-                self.grid.attach(name, 0, row_index, 1, 1)
+                self._put(name, 0, row_index)
                 for col, value in enumerate(payment.values(measure), 1):
                     period = periods[col - 1]
                     label = Gtk.Label(
@@ -817,7 +857,7 @@ class PlanView(BaseView):
                     button.set_child(label)
                     button.set_tooltip_text(f"Explain {payment.name} — {period.label}")
                     button.connect("clicked", self._on_mortgage_cell_clicked, payment, period)
-                    self.grid.attach(button, col, row_index, 1, 1)
+                    self._put(button, col, row_index)
                 self._attach_total(payment.total(measure), len(periods) + 1, row_index)
                 row_index += 1
             row_index = self._attach_summary_row(
@@ -827,14 +867,13 @@ class PlanView(BaseView):
             )
 
         if self._report.planning_flows:
-            section = Gtk.Label(label="Balance-sheet classifications (informational)", xalign=0)
-            section.add_css_class("heading")
-            self.grid.attach(section, 0, row_index, 1, 1)
-            row_index += 1
+            row_index = self._attach_section(
+                "Balance-sheet classifications (informational)", row_index
+            )
             for flow in self._report.planning_flows:
                 name = Gtk.Label(label=flow.name, xalign=0)
                 name.set_tooltip_text(flow.full_name)
-                self.grid.attach(name, 0, row_index, 1, 1)
+                self._put(name, 0, row_index)
                 values = flow.values(measure)
                 for col, value in enumerate(values, 1):
                     period = periods[col - 1]
@@ -847,7 +886,7 @@ class PlanView(BaseView):
                     button.set_child(label)
                     button.set_tooltip_text(f"Explain {flow.name} — {period.label}")
                     button.connect("clicked", self._on_flow_cell_clicked, flow, period)
-                    self.grid.attach(button, col, row_index, 1, 1)
+                    self._put(button, col, row_index)
                 self._attach_total(flow.total(measure), len(periods) + 1, row_index)
                 row_index += 1
 
@@ -873,7 +912,8 @@ class PlanView(BaseView):
         label.add_css_class("numeric")
         if heading:
             label.add_css_class("heading")
-        self.grid.attach(label, column, row, 1, 1)
+            label.add_css_class("plan-total")
+        self._put(label, column, row)
 
     def _attach_summary_row(
         self,
@@ -885,7 +925,8 @@ class PlanView(BaseView):
     ) -> int:
         label = Gtk.Label(label=name, xalign=0)
         label.add_css_class("heading")
-        self.grid.attach(label, 0, row, 1, 1)
+        label.add_css_class("plan-total")
+        self._put(label, 0, row)
         for column, value in enumerate(values, 1):
             self._attach_total(value, column, row, heading=True, signed=signed)
         present = [value for value in values if value is not None]

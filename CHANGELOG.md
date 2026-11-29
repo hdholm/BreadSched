@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **The desktop Plan's sections stand apart, and its headings stay put.** Each
+  section's title has a line of its own under a rule, with a rule over each total,
+  so a total no longer reads as part of the next title; the period headings stay in
+  place while the rows scroll.
+
 ## 2026.11.28.1
 
 The ninth beta, published as a GitHub pre-release; its Windows installer and Linux
