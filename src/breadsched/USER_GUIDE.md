@@ -831,6 +831,11 @@ There are three kinds:
   heating bill that is higher every January.
 - **On one date only**: that single occurrence.
 
+A dated version must start after the last occurrence already entered. Entering
+continues from the next occurrence, so a version dated on or before an occurrence
+already entered would never take effect, and it is refused: date it on the next
+occurrence or later. Versions saved before then stay as they are.
+
 Versions are layered. An occurrence starts as the schedule's own splits; the latest
 dated version in force replaces them; that month's version, if any, applies on top;
 and a one-date version on top of both. So a month's version keeps applying after a

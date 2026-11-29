@@ -310,8 +310,8 @@ breadsched scheduled-versions household.breadsched Rent --remove month:1
 month's as every leg `base * 1.0`); each `--leg ACCOUNT=AMOUNT` gives a leg instead,
 an amount or a formula over `base` and `base_total`, with a leading `-` for the
 Decrease column (money out of the account). `--remove KIND:WHEN` removes one
-(repeatable). A version that is refused, such as one that does not balance, changes
-nothing. `--json` gives each version as it is stored, with its `label` and
+(repeatable). A version that is refused, such as one that does not balance or one
+dated on or before the last occurrence already entered, changes nothing. `--json` gives each version as it is stored, with its `label` and
 `account_names`. See
 [Versions of a scheduled transaction](../USER_GUIDE.md#versions-of-a-scheduled-transaction).
 

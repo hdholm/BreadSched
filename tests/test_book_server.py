@@ -3746,5 +3746,16 @@ def test_schedule_versions_are_replaced_alike(target, book):
         assert refused.value.status == status
         assert refused.value.code == code
     assert repr(db.get_scheduled(rent.handle).serialize()) == before
+    # Entered through ``later``, a version on that occurrence would never apply.
+    entered = db.get_scheduled(rent.handle)
+    entered.last_posted = later
+    with db.transaction("entered") as txn:
+        db.commit_scheduled(entered, txn)
+    before = repr(db.get_scheduled(rent.handle).serialize())
+    once = ScheduledVersion.moving("once", rent.splits, Money("2100.00"), start=later)
+    with pytest.raises(ApiError) as refused:
+        api.set_schedule_versions(SetScheduleVersions(rent.handle, (raised, december, once)))
+    assert (refused.value.status, refused.value.code) == (400, "schedule.versions.already_entered")
+    assert repr(db.get_scheduled(rent.handle).serialize()) == before
     # An empty tuple removes every version.
     assert api.set_schedule_versions(SetScheduleVersions(rent.handle, ())).versions == []

@@ -340,7 +340,8 @@ an amount may be a formula such as `base * 1.2` (see
 **Add leg** and **Remove leg** change its legs and **Remove version** removes it. To
 add a version, choose **From a date on**, **On one date only**, or **Every year in a
 month**, its date or month, and **Add version**: it starts as the schedule then is, a
-month's as every leg `base * 1.0`. A formula schedule's **Edit formulas…** has the
+month's as every leg `base * 1.0`. Saving refuses a version dated on or before the
+last occurrence already entered, which would never take effect. A formula schedule's **Edit formulas…** has the
 same versions editor.
 **Enter**'s two-split form offers investment activity only when one of its accounts
 is an investment or retirement account. Review the

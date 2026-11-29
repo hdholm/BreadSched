@@ -188,7 +188,10 @@ The service (`_version_errors`) refuses a duplicate date or month, fewer than tw
 legs, an unknown account, a formula that does not read, a `from` version before the
 schedule, a `once` version off the recurrence or on a skipped date, and a version
 that does not balance (exactly for fixed legs; for formulas, on its first
-occurrence). `starting_version` gives the editors' (and `scheduled-versions`') new
+occurrence). It also refuses a dated version, added or changed, on or before the
+schedule's `last_posted`: entering resumes the day after it, so such a version would
+never take effect (a version kept unchanged stays, as the record of earlier
+occurrences, and a pay change dated then is refused alike). `starting_version` gives the editors' (and `scheduled-versions`') new
 version: a `from` version as the legs in force the day before, a `month` version as
 every leg `base * 1.0`, a `once` version as that occurrence's amounts.
 

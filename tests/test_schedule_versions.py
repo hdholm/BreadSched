@@ -239,6 +239,43 @@ class TestTheService:
             assert code in {error.code for error in refused.errors}
             assert db.get_scheduled(rent.handle).serialize() == before
 
+    def test_a_change_must_reach_an_occurrence_not_yet_entered(self, db, book):
+        """Entered through December 8th, a schedule on the 8th next runs January 8th:
+        a change dated December 8th or before would never take effect, so it is
+        refused, while one kept from before still saves and the next occurrence is
+        accepted."""
+        bill = ScheduledTransaction(
+            name="Bill",
+            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 8)),
+            splits=[
+                ScheduledSplit(book.rent, Money("100")),
+                ScheduledSplit(book.checking, Money("-100")),
+            ],
+        )
+        kept = _fixed("from", [(book.rent, "90"), (book.checking, "-90")], start=date(2026, 3, 8))
+        bill.versions = [kept]
+        bill.last_posted = date(2026, 12, 8)
+        with db.transaction("Bill") as txn:
+            db.add_scheduled(bill, txn)
+        before = db.get_scheduled(bill.handle).serialize()
+
+        for kind, start in (
+            ("once", date(2026, 12, 8)),
+            ("once", date(2026, 11, 8)),
+            ("from", date(2026, 12, 8)),
+            ("from", date(2026, 12, 1)),
+        ):
+            late = _fixed(kind, [(book.rent, "120"), (book.checking, "-120")], start=start)
+            refused = set_schedule_versions(db, SetScheduleVersions(bill.handle, (kept, late)))
+            assert not refused.ok, (kind, start)
+            assert [error.code for error in refused.errors] == ["schedule.versions.already_entered"]
+            assert refused.errors[0].fields == ("versions.1.start",)
+            assert db.get_scheduled(bill.handle).serialize() == before
+
+        for kind, start in (("once", date(2027, 1, 8)), ("from", date(2026, 12, 9))):
+            next_one = _fixed(kind, [(book.rent, "120"), (book.checking, "-120")], start=start)
+            assert set_schedule_versions(db, SetScheduleVersions(bill.handle, (kept, next_one))).ok
+
 
 class TestSchema16:
     def test_legacy_changes_keep_their_amounts(self, book):

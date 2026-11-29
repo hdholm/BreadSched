@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A future change must reach an occurrence not yet entered.** A schedule on the
+  8th, entered through December 8th, accepted a change on December 8th that would
+  never take effect, since its next occurrence is January 8th. A change dated on or
+  before the last occurrence entered is now refused, in the desktop (when it is
+  added, naming the next occurrence), the browser, and the command line; changes
+  saved before are kept.
 - **A security account's Balance is its shares.** In Accounts, a commodity
   account's Balance summed what its shares cost and labelled that as shares, far
   from the register's share balance. It now shows the shares held, as the register
