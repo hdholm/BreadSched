@@ -12,6 +12,13 @@ GitHub releases.
   section's title has a line of its own under a rule, with a rule over each total,
   so a total no longer reads as part of the next title; the period headings stay in
   place while the rows scroll.
+- **A Dashboard group of liabilities shows what it owes under Owed.** Its total
+  was under Equity / total, and each liability's balance under Value.
+- **A security account's Balance is its shares.** In Accounts, a commodity
+  account's Balance summed what its shares cost and labelled that as shares, far
+  from the register's share balance. It now shows the shares held, as the register
+  does (10 shares bought for 1,500 show 10, valued 1,500 until a quote says
+  otherwise), and a parent holding unlike commodities rolls up in value.
 
 ## 2026.11.28.1
 

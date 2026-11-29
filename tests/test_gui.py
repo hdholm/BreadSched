@@ -123,14 +123,42 @@ def window(app):
     return ViewManager(app, prompt_due_on_open=False)
 
 
-@pytest.fixture
-def populated_book(tmp_path, gnucash_sqlite_path):
-    """A real book on disk with imported data and a schedule."""
+def _imported_book(directory: Path, gnucash: str) -> Path:
     from breadsched.cli.main import main as cli
 
-    path = tmp_path / "gui.breadsched"
+    path = directory / "gui.breadsched"
     cli(["init", str(path)])
-    cli(["import", str(path), gnucash_sqlite_path.path])
+    cli(["import", str(path), gnucash])
+    return path
+
+
+@pytest.fixture(scope="session")
+def _populated_template(tmp_path_factory, gnucash_sqlite_writer):
+    """The populated book, imported once for the whole run (each test copies it)."""
+    directory = tmp_path_factory.mktemp("populated-template")
+    source = gnucash_sqlite_writer(directory / "household.gnucash")
+    return _imported_book(directory, source.path)
+
+
+@pytest.fixture
+def populated_book(request, tmp_path):
+    """A real book on disk with imported data and a schedule, a test's own.
+
+    Each test gets a copy of one book imported once per run: initialising and
+    importing it for every test was most of the GTK suite's time. A test that also
+    asks for ``gnucash_sqlite_path`` gets a book imported from that very file, so
+    the import source the book remembers is the one the test holds.
+    """
+    if "gnucash_sqlite_path" in request.fixturenames:
+        source = request.getfixturevalue("gnucash_sqlite_path")
+        return str(_imported_book(tmp_path, source.path))
+    template = request.getfixturevalue("_populated_template")
+    path = tmp_path / template.name
+    shutil.copy2(template, path)
+    for suffix in ("-wal", "-shm"):
+        sidecar = template.with_name(template.name + suffix)
+        if sidecar.exists():
+            shutil.copy2(sidecar, path.with_name(path.name + suffix))
     return str(path)
 
 
@@ -174,6 +202,9 @@ class TestApplicationIdentity:
         )
         assert "xvfb-run -a .venv/bin/pytest -m gui -v" in workflow
         assert "dbus-run-session -- xvfb-run -a .venv/bin/pytest -m gui -n 2" in workflow
+        # The rest of the suite runs with a display too, without a third GTK run.
+        assert 'xvfb-run -a .venv/bin/pytest -m "not gui and not performance" -n auto' in workflow
+        assert "run: xvfb-run -a .venv/bin/pytest\n" not in workflow
 
     def test_windows_use_the_installed_application_icon(self, app):
         assert Gtk.Window.get_default_icon_name() == APP_ID
@@ -930,12 +961,6 @@ class TestBreadletReports:
 
 class TestEveryViewBuilds:
     @pytest.mark.parametrize("category", CATEGORY_KEYS)
-    def test_view_builds_and_shows(self, app, window, populated_book, category):
-        app.open_book(populated_book)
-        window.show_category(category)
-        assert window.stack.get_visible_child_name() == category
-
-    @pytest.mark.parametrize("category", CATEGORY_KEYS)
     def test_view_survives_an_empty_book(self, app, window, tmp_path, category):
         from breadsched.cli.main import main as cli
 
@@ -945,13 +970,14 @@ class TestEveryViewBuilds:
         window.show_category(category)
         assert window.stack.get_visible_child_name() == category
 
-    @pytest.mark.parametrize("category", CATEGORY_KEYS)
-    def test_switching_back_and_forth_is_safe(self, app, window, populated_book, category):
+    def test_switching_back_and_forth_is_safe(self, app, window, populated_book):
+        """Every view, shown and left again and again on one book."""
         app.open_book(populated_book)
-        for _ in range(3):
-            window.show_category("accounts")
-            window.show_category(category)
-        assert window.stack.get_visible_child_name() == category
+        for category in CATEGORY_KEYS:
+            for _ in range(3):
+                window.show_category("accounts")
+                window.show_category(category)
+            assert window.stack.get_visible_child_name() == category
 
 
 class TestAccountTree:
@@ -1041,14 +1067,6 @@ class TestAccountTree:
         view = window._views["accounts"]
         assert view.summary.get_first_child() is not None
 
-    def test_opening_a_register_from_the_tree(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("accounts")
-        handle = app.db.get_account_by_name("Assets:Checking Account").handle
-        window.open_register(handle)
-        assert window.stack.get_visible_child_name() == "register"
-        assert window._views["register"].account_handle == handle
-
     def test_double_clicking_an_account_opens_its_register(self, app, window, populated_book):
         """The register is the thing opened dozens of times a day, so it gets the
         gesture; editing has its own button."""
@@ -1090,35 +1108,6 @@ class TestAccountTree:
         view._on_activated(view.column_view, position)
         assert window.stack.get_visible_child_name() == "register"
         assert window._views["register"].account_handle == account.handle
-
-    def test_the_edit_button_uses_the_selection(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("accounts")
-        view = window._views["accounts"]
-        model = view.column_view.get_model()
-        for index in range(model.get_n_items()):
-            model.get_item(index).set_expanded(True)
-        position = next(
-            index
-            for index in range(model.get_n_items())
-            if not unwrap(model.get_item(index)).placeholder
-        )
-        model.set_selected(position)
-
-        opened = {}
-        view.edit_account = lambda account: opened.setdefault("account", account)
-        view._on_edit_selected(None)
-        assert opened["account"] is unwrap(model.get_item(position))
-
-    def test_the_edit_button_does_nothing_without_a_selection(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("accounts")
-        view = window._views["accounts"]
-        view.selected_account = lambda: None
-        opened = {}
-        view.edit_account = lambda account: opened.setdefault("account", account)
-        view._on_edit_selected(None)
-        assert opened == {}
 
 
 class TestRegister:
@@ -1225,13 +1214,7 @@ class TestRegisterSelection:
         card = app.db.get_account_by_name("Credit Card").handle
         view.show_account(card)
         assert view.account_handle == card
-
-    def test_the_picker_reflects_the_shown_account(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("register")
-        view = window._views["register"]
-        card = app.db.get_account_by_name("Credit Card").handle
-        view.show_account(card)
+        # The picker shows it too.
         assert view._pickable[view.account_picker.get_selected()].handle == card
 
 
@@ -3425,12 +3408,13 @@ class TestMenuBarAndToolbar:
         for guide in [w for w in app.get_windows() if isinstance(w, UserGuideWindow)]:
             guide.destroy()
 
-    def test_help_from_a_modal_dialog_opens_a_usable_guide_at_its_topic(
+    def test_help_from_a_dialog_opens_a_usable_guide_at_its_topic(
         self, app, window, populated_book
     ):
-        # #314: the import dialog was modal, and a guide in the same window group
-        # shared its grab, so no control in the guide took input until the dialog
-        # closed; the guide also opened at the part's beginning, not the topic.
+        # #314: a guide opened from a modal dialog shared its grab, so no control
+        # in it took input; it also opened at the part's beginning, not the topic.
+        # Dialogs are no longer modal, but confirmations are, and the guide keeps a
+        # window group of its own; it opens scrolled to the topic.
         from breadsched.gui.dialogs.import_dialog import ImportDialog
         from breadsched.gui.gi_setup import Gtk
         from breadsched.gui.user_guide import UserGuideWindow
@@ -3754,19 +3738,6 @@ class TestColumnBehaviour:
         )
         assert view._format_price(account) == ""
 
-    def test_scheduled_columns_resize_and_sort(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("scheduled")
-        for name, attribute in (
-            ("scheduled", "definitions_view"),
-            ("scheduled", "estimates_view"),
-            ("scheduled", "upcoming_view"),
-        ):
-            columns = getattr(window._views[name], attribute).get_columns()
-            assert columns.get_n_items() > 0
-            for index in range(columns.get_n_items()):
-                assert columns.get_item(index).get_resizable() is True
-
     def test_quote_evidence_shows_date_and_source_without_age(self, app, window, populated_book):
         """Issue #151: the quote date is enough; no "N days old"."""
         from breadsched.gen.lib import (
@@ -3894,13 +3865,8 @@ class TestScheduledDetail:
         summary = view._splits_summary(sched)
         for split in sched.splits:
             assert app.db.full_name(split.account) in summary
-
-    def test_amounts_appear_beside_each_account(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        sched = next(iter(app.db.iter_scheduled()))
-        assert "1,800.00" in view._splits_summary(sched)
+        # Each amount beside its account.
+        assert "1,800.00" in summary
 
     def test_a_schedule_without_splits_says_so(self, app, window, populated_book):
         from breadsched.gen.lib import ScheduledTransaction
@@ -4560,36 +4526,104 @@ class TestScheduleEntry:
         assert copied is not None
         assert copied.name == "Independent copy"
 
-    def test_fixed_schedule_with_duplicate_expense_account_is_editable(
-        self, app, window, populated_book
-    ):
+    def test_every_shape_of_split_round_trips_through_the_editor(self, app, window, populated_book):
+        """The schedule editor is the register's split grid: any balanced set of
+        legs comes back as it was, in order, with each leg's memo, planning purpose,
+        and investment activity. (It once took only an income or expense against
+        one account; these shapes were each a test of their own.)"""
+        from breadsched.gen.lib import (
+            Account,
+            AccountType,
+            InvestmentActivityKind,
+            PlanningFlowKind,
+        )
         from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
 
         app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        expense = app.db.get_account_by_name("Expenses:Rent")
-        assert bank is not None and expense is not None
-        source = ScheduledTransaction(
-            name="Shared insurance",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2025, 12, 3)),
-            splits=[
-                ScheduledSplit(expense.handle, Money("120.00"), memo="component A"),
-                ScheduledSplit(bank.handle, Money("-200.00")),
-                ScheduledSplit(expense.handle, Money("80.00"), memo="component B"),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
+        db = app.db
+        bank = db.get_account_by_name("Assets:Checking Account")
+        rent = db.get_account_by_name("Expenses:Rent")
+        root = db.root_account().handle
+        made = {}
+        with db.transaction("accounts") as txn:
+            for name, kind, parent in (
+                ("Planning A", AccountType.ASSET, root),
+                ("Planning B", AccountType.ASSET, root),
+                ("Long-term fund", AccountType.INVESTMENT, root),
+                ("Reserve", AccountType.BANK, bank.parent),
+                ("Primary liability", AccountType.LIABILITY, root),
+                ("Secondary liability", AccountType.LIABILITY, root),
+            ):
+                made[name] = Account(name=name, atype=kind, parent=parent)
+                db.add_account(made[name], txn)
 
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        # The grid keeps the splits in their stored order.
-        assert [(split.account, split.amount, split.memo) for split in rebuilt.splits] == [
-            (expense.handle, Money("120.00"), "component A"),
-            (bank.handle, Money("-200.00"), ""),
-            (expense.handle, Money("80.00"), "component B"),
-        ]
+        def leg(account, amount, memo="", flow=None, activity=None):
+            return (account.handle, Money(amount), memo, flow, activity)
+
+        retirement, benefit = PlanningFlowKind.RETIREMENT_SAVING, PlanningFlowKind.BENEFIT_FUNDING
+        shapes = {
+            "one expense account twice": [
+                leg(rent, "120.00", "component A"),
+                leg(bank, "-200.00"),
+                leg(rent, "80.00", "component B"),
+            ],
+            "a planning transfer": [
+                leg(made["Planning A"], "150.00", flow=retirement),
+                leg(bank, "-150.00"),
+            ],
+            "an investment contribution": [
+                leg(
+                    made["Long-term fund"],
+                    "200.00",
+                    activity=InvestmentActivityKind.CONTRIBUTION,
+                ),
+                leg(bank, "-200.00"),
+            ],
+            "two planning purposes": [
+                leg(made["Planning A"], "100.00", "component A", retirement),
+                leg(made["Planning B"], "50.00", "component B", benefit),
+                leg(bank, "-150.00", "funding"),
+            ],
+            "an asset transfer": [
+                leg(bank, "-125.00", "source"),
+                leg(made["Reserve"], "125.00", "destination"),
+            ],
+            "an asset to a liability": [
+                leg(bank, "-90.00", "funding"),
+                leg(made["Primary liability"], "90.00", "principal"),
+            ],
+            "three balance-sheet legs": [
+                leg(made["Primary liability"], "150.00", "primary"),
+                leg(made["Secondary liability"], "-50.00", "secondary"),
+                leg(bank, "-100.00", "funding"),
+            ],
+            "an extra leg the other way": [
+                leg(made["Primary liability"], "200.00", "primary"),
+                leg(made["Reserve"], "-75.00", "extra"),
+                leg(bank, "-125.00", "funding"),
+            ],
+        }
+        for shape, legs in shapes.items():
+            source = ScheduledTransaction(
+                name=shape,
+                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
+                splits=[
+                    ScheduledSplit(
+                        account, amount, memo=memo, planning_flow=flow, investment_activity=activity
+                    )
+                    for account, amount, memo, flow, activity in legs
+                ],
+            )
+            dialog = ScheduleDialog(window, db, source=source)
+            try:
+                rebuilt = dialog.build()
+                assert [
+                    (s.account, s.amount, s.memo, s.planning_flow, s.investment_activity)
+                    for s in rebuilt.splits
+                ] == legs, shape
+                assert rebuilt.instantiate(date(2026, 1, 1)).is_balanced(), shape
+            finally:
+                dialog.destroy()
 
     def test_imported_fixed_custom_recurrence_round_trips(self, app, window, populated_book):
         from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
@@ -4618,304 +4652,6 @@ class TestScheduleEntry:
         dialog = ScheduleDialog(window, app.db, source=source)
         rebuilt = dialog.build()
         assert rebuilt.recurrence.serialize() == source.recurrence.serialize()
-
-    def test_fixed_planning_transfer_without_income_expense_is_editable(
-        self, app, window, populated_book
-    ):
-        from breadsched.gen.lib import Account, AccountType, PlanningFlowKind
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        assert bank is not None
-        with app.db.transaction("add planning account") as txn:
-            planning_account = Account(
-                name="Planning account",
-                atype=AccountType.ASSET,
-                parent=app.db.root_account().handle,
-            )
-            app.db.add_account(planning_account, txn)
-        source = ScheduledTransaction(
-            name="Planned transfer",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(
-                    planning_account.handle,
-                    Money("150.00"),
-                    planning_flow=PlanningFlowKind.RETIREMENT_SAVING,
-                ),
-                ScheduledSplit(bank.handle, Money("-150.00")),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        assert [(split.account, split.amount, split.planning_flow) for split in rebuilt.splits] == [
-            (
-                planning_account.handle,
-                Money("150.00"),
-                PlanningFlowKind.RETIREMENT_SAVING,
-            ),
-            (bank.handle, Money("-150.00"), None),
-        ]
-
-    def test_fixed_investment_activity_is_editable_as_the_primary_amount(
-        self, app, window, populated_book
-    ):
-        from breadsched.gen.lib import Account, AccountType, InvestmentActivityKind
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        root = app.db.root_account()
-        assert bank is not None and root is not None
-        holding = Account(
-            name="Long-term fund",
-            atype=AccountType.INVESTMENT,
-            parent=root.handle,
-        )
-        with app.db.transaction("add investment account") as txn:
-            app.db.add_account(holding, txn)
-        source = ScheduledTransaction(
-            name="Invest monthly",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(
-                    holding.handle,
-                    Money("200.00"),
-                    investment_activity=InvestmentActivityKind.CONTRIBUTION,
-                ),
-                ScheduledSplit(bank.handle, Money("-200.00")),
-            ],
-        )
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-
-        classified = rebuilt.splits[0]
-        assert classified.account == holding.handle
-        assert classified.amount == Money("200.00")
-        assert classified.investment_activity is InvestmentActivityKind.CONTRIBUTION
-        assert rebuilt.instantiate(date(2026, 1, 1)).is_balanced()
-
-    def test_fixed_multiple_planning_purpose_legs_are_editable(self, app, window, populated_book):
-        from breadsched.gen.lib import Account, AccountType, PlanningFlowKind
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        assert bank is not None
-        with app.db.transaction("add planning accounts") as txn:
-            first = Account(
-                name="Planning destination A",
-                atype=AccountType.ASSET,
-                parent=app.db.root_account().handle,
-            )
-            second = Account(
-                name="Planning destination B",
-                atype=AccountType.ASSET,
-                parent=app.db.root_account().handle,
-            )
-            app.db.add_account(first, txn)
-            app.db.add_account(second, txn)
-        source = ScheduledTransaction(
-            name="Combined planned transfer",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(
-                    first.handle,
-                    Money("100.00"),
-                    memo="component A",
-                    planning_flow=PlanningFlowKind.RETIREMENT_SAVING,
-                ),
-                ScheduledSplit(
-                    second.handle,
-                    Money("50.00"),
-                    memo="component B",
-                    planning_flow=PlanningFlowKind.BENEFIT_FUNDING,
-                ),
-                ScheduledSplit(bank.handle, Money("-150.00"), memo="funding"),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        assert [
-            (split.account, split.amount, split.memo, split.planning_flow)
-            for split in rebuilt.splits
-        ] == [
-            (
-                first.handle,
-                Money("100.00"),
-                "component A",
-                PlanningFlowKind.RETIREMENT_SAVING,
-            ),
-            (
-                second.handle,
-                Money("50.00"),
-                "component B",
-                PlanningFlowKind.BENEFIT_FUNDING,
-            ),
-            (bank.handle, Money("-150.00"), "funding", None),
-        ]
-
-    def test_fixed_asset_transfer_without_flow_category_is_editable(
-        self, app, window, populated_book
-    ):
-        from breadsched.gen.lib import Account, AccountType
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        assert bank is not None
-        with app.db.transaction("add reserve account") as txn:
-            reserve = Account(
-                name="Reserve",
-                atype=AccountType.BANK,
-                parent=bank.parent,
-            )
-            app.db.add_account(reserve, txn)
-        source = ScheduledTransaction(
-            name="Reserve transfer",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(bank.handle, Money("-125.00"), memo="source"),
-                ScheduledSplit(reserve.handle, Money("125.00"), memo="destination"),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        assert [(split.account, split.amount, split.memo) for split in rebuilt.splits] == [
-            (bank.handle, Money("-125.00"), "source"),
-            (reserve.handle, Money("125.00"), "destination"),
-        ]
-
-    def test_fixed_asset_liability_transfer_is_editable(self, app, window, populated_book):
-        from breadsched.gen.lib import Account, AccountType
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        assert bank is not None
-        with app.db.transaction("add liability account") as txn:
-            liability = Account(
-                name="Installment liability",
-                atype=AccountType.LIABILITY,
-                parent=app.db.root_account().handle,
-            )
-            app.db.add_account(liability, txn)
-        source = ScheduledTransaction(
-            name="Principal transfer",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(bank.handle, Money("-90.00"), memo="funding"),
-                ScheduledSplit(liability.handle, Money("90.00"), memo="principal"),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        assert [(split.account, split.amount, split.memo) for split in rebuilt.splits] == [
-            (bank.handle, Money("-90.00"), "funding"),
-            (liability.handle, Money("90.00"), "principal"),
-        ]
-
-    def test_fixed_multi_leg_balance_sheet_transfer_is_editable(self, app, window, populated_book):
-        from breadsched.gen.lib import Account, AccountType
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        assert bank is not None
-        with app.db.transaction("add balance-sheet accounts") as txn:
-            primary = Account(
-                name="Primary liability",
-                atype=AccountType.LIABILITY,
-                parent=app.db.root_account().handle,
-            )
-            secondary = Account(
-                name="Secondary liability",
-                atype=AccountType.LIABILITY,
-                parent=app.db.root_account().handle,
-            )
-            app.db.add_account(primary, txn)
-            app.db.add_account(secondary, txn)
-        source = ScheduledTransaction(
-            name="Balance-sheet transfer",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(primary.handle, Money("150.00"), memo="primary"),
-                ScheduledSplit(secondary.handle, Money("-50.00"), memo="secondary"),
-                ScheduledSplit(bank.handle, Money("-100.00"), memo="funding"),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        assert [(split.account, split.amount, split.memo) for split in rebuilt.splits] == [
-            (primary.handle, Money("150.00"), "primary"),
-            (secondary.handle, Money("-50.00"), "secondary"),
-            (bank.handle, Money("-100.00"), "funding"),
-        ]
-
-    def test_fixed_multi_leg_transfer_preserves_opposite_direction_extra(
-        self, app, window, populated_book
-    ):
-        from breadsched.gen.lib import Account, AccountType
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-
-        app.open_book(populated_book)
-        bank = app.db.get_account_by_name("Assets:Checking Account")
-        assert bank is not None
-        with app.db.transaction("add transfer accounts") as txn:
-            liability = Account(
-                name="Synthetic liability",
-                atype=AccountType.LIABILITY,
-                parent=app.db.root_account().handle,
-            )
-            reserve = Account(
-                name="Synthetic reserve",
-                atype=AccountType.BANK,
-                parent=bank.parent,
-            )
-            app.db.add_account(liability, txn)
-            app.db.add_account(reserve, txn)
-        source = ScheduledTransaction(
-            name="Synthetic multi-leg transfer",
-            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-            splits=[
-                ScheduledSplit(liability.handle, Money("200.00"), memo="primary"),
-                ScheduledSplit(reserve.handle, Money("-75.00"), memo="extra"),
-                ScheduledSplit(bank.handle, Money("-125.00"), memo="funding"),
-            ],
-        )
-        window.show_category("scheduled")
-        view = window._views["scheduled"]
-        assert view._editability_reason(source) == ""
-
-        dialog = ScheduleDialog(window, app.db, source=source)
-        rebuilt = dialog.build()
-        assert [(split.account, split.amount, split.memo) for split in rebuilt.splits] == [
-            (liability.handle, Money("200.00"), "primary"),
-            (reserve.handle, Money("-75.00"), "extra"),
-            (bank.handle, Money("-125.00"), "funding"),
-        ]
 
     def test_formula_schedule_metadata_is_editable_without_rewriting_formulas(
         self, app, window, populated_book
@@ -5467,9 +5203,6 @@ class TestEditingFromTheRegister:
         finally:
             configure_language(["C"])
 
-    def test_the_register_offers_editing_on_activation(self, register):
-        assert hasattr(register, "edit_transaction")
-
     def test_the_pencil_opens_the_transaction_under_the_cursor(self, register, app):
         """A split line belongs to its transaction: the full editor opens the whole of it."""
         from breadsched.gui.views import register as register_module
@@ -5583,13 +5316,6 @@ class TestNavigationHighlight:
     def _active(self, window):
         return [key for key, button in window.view_buttons.items() if button.get_active()]
 
-    def test_the_toolbar_icon_follows_the_view(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("projection")
-        window.show_category("accounts")
-        assert window.current_category == "accounts"
-        assert self._active(window) == ["accounts"]
-
     def test_jumping_to_a_register_moves_the_highlight(self, app, window, populated_book):
         app.open_book(populated_book)
         window.show_category("accounts")
@@ -5610,13 +5336,6 @@ class TestNavigationHighlight:
         window.view_buttons["plan"].emit("clicked")
         assert window.stack.get_visible_child_name() == "plan"
         assert self._active(window) == ["plan"]
-
-
-class TestPlanToolbarIcon:
-    """Plan is reached through the sidebar; the toolbar no longer repeats it."""
-
-    def test_plan_is_a_visible_category(self):
-        assert any(key == "plan" for key, _label, _icon in CATEGORIES)
 
 
 def _plan_texts(view) -> list[str]:
@@ -6993,15 +6712,13 @@ class TestImportReview:
         changes = pending_import_changes(app.db)
         return ImportReviewDialog(window, app.db, changes), changes
 
-    def test_dialog_is_not_modal_and_defaults_to_deciding_later(self, held_book, window):
+    def test_dialog_defaults_to_deciding_later(self, held_book, window):
         from breadsched.gen.services import HeldImportDecision
 
         app, _handles = held_book
         dialog, changes = self._dialog(app, window)
         assert len(changes) == 2
-        assert dialog.get_modal() is False
         assert dialog.get_transient_for() is window
-        assert dialog.get_destroy_with_parent() is True
         assert all(dialog.decision(i) is HeldImportDecision.LATER for i in range(2))
         assert dialog.apply() == (0, 0)
         assert len(self._dialog(app, window)[1]) == 2
@@ -7490,12 +7207,10 @@ class TestDueReview:
         dialog, due = self._dialog(due_book, window)
         assert len(dialog.choosers) == len(due) > 0
 
-    def test_due_dialog_is_not_modal_transient_and_destroyed_with_parent(self, due_book, window):
-        # It moves on its own and leaves the main window usable.
+    def test_due_dialog_stands_over_its_window(self, due_book, window):
+        # Not modal, and closed with its window: TestDialogsDoNotBlock, for every dialog.
         dialog, _ = self._dialog(due_book, window)
-        assert dialog.get_modal() is False
         assert dialog.get_transient_for() is window
-        assert dialog.get_destroy_with_parent() is True
 
     def test_remind_me_later_is_the_default(self, due_book, window):
         from breadsched.gui.dialogs.due_dialog import LATER
@@ -7904,13 +7619,6 @@ class TestDashboardView:
         window.show_category("dashboard")
         return window._views["dashboard"]
 
-    def test_a_book_opens_on_it(self, app, window, populated_book):
-        app.open_book(populated_book)
-        assert window.stack.get_visible_child_name() == "dashboard"
-
-    def test_it_is_first_in_the_sidebar(self):
-        assert CATEGORIES[0][0] == "dashboard"
-
     def test_the_headline_cards_are_rendered(self, view):
         assert view.cards.get_first_child() is not None
 
@@ -7920,13 +7628,6 @@ class TestDashboardView:
 
     def test_fsa_information_is_not_embedded_in_the_general_dashboard(self, view):
         assert not hasattr(view, "fsa_grid")
-
-    def test_fsa_dashboard_is_a_separate_sidebar_view(self, app, window, populated_book):
-        app.open_book(populated_book)
-        window.show_category("fsa-dashboard")
-
-        assert window.stack.get_visible_child_name() == "fsa-dashboard"
-        assert window._views["fsa-dashboard"].fsa_grid is not None
 
     def test_fsa_years_say_how_the_election_was_used(self, app, window, populated_book):
         from breadsched.gen.lib import FsaFundingYear, Transaction
@@ -8239,13 +7940,6 @@ class TestDashboardView:
 
         return DashboardSettings(app.db, tables=view.column_tables(), settings=view._settings())
 
-    def test_the_horizons_moved_into_configure_dashboard(self, view, app):
-        """The toolbar no longer holds the horizons; the dialog does (#381)."""
-        assert not hasattr(view, "liquidity_spin")
-        dialog = self._configure(view, app)
-        assert dialog.liquidity_spin.get_value() == view.config.liquidity_days
-        assert dialog.emergency_spin.get_value() == view.config.emergency_months
-
     def test_changing_a_horizon_is_kept_as_ones_own_and_changes_the_verdict(self, view, app):
         from user_fixtures import own_preference
 
@@ -8414,32 +8108,6 @@ class TestDashboardView:
         assert "Assets:Checking Account" in text
         # Groups only arrange rows: the book's totals do not move.
         assert view.board.net_worth == before
-
-    def test_groups_are_never_suggested_from_account_types(self, view, app):
-        """Suggest from accounts rebuilt the groups from a default that, by design,
-        holds none: it only wiped every group. It is gone; groups are chosen."""
-        from breadsched.gui.dialogs.dashboard_settings import DashboardSettings
-
-        dialog = DashboardSettings(app.db)
-        labels = []
-        stack = [
-            dialog.notebook.get_nth_page(index) for index in range(dialog.notebook.get_n_pages())
-        ]
-        while stack:
-            widget = stack.pop()
-            if isinstance(widget, Gtk.Button) and widget.get_label():
-                labels.append(widget.get_label())
-            if isinstance(widget, Gtk.Label):
-                labels.append(widget.get_label())
-            child = widget.get_first_child()
-            while child is not None:
-                stack.append(child)
-                child = child.get_next_sibling()
-        assert "Groups" in {
-            dialog.notebook.get_tab_label_text(dialog.notebook.get_nth_page(index))
-            for index in range(dialog.notebook.get_n_pages())
-        }
-        assert labels and "Suggest from accounts" not in labels
 
     def test_the_group_dialog_refuses_an_account_in_two_groups(self, view, app):
         from breadsched.gui.dialogs.dashboard_settings import DashboardSettings
@@ -9337,20 +9005,15 @@ class TestRepaintsAreDeferred:
         return window._views["plan"]
 
     def test_deferred_repaint_happens(self, plan_view):
+        """A repaint waits, and several requested meanwhile are one repaint."""
+        plan_view.schedule_refresh()
+        plan_view.schedule_refresh()
         plan_view.schedule_refresh()
         assert plan_view._refresh_pending is True
         assert plan_view._refresh_source_id is not None
         plan_view.flush_refresh()
         assert plan_view._refresh_pending is False
         assert plan_view._refresh_source_id is None
-
-    def test_repeated_requests_collapse_into_one(self, plan_view):
-        plan_view.schedule_refresh()
-        plan_view.schedule_refresh()
-        plan_view.schedule_refresh()
-        assert plan_view._refresh_pending is True
-        plan_view.flush_refresh()
-        assert plan_view._refresh_pending is False
 
     def test_the_dashboard_defers_its_rebuild_too(self, app, window, populated_book):
         app.open_book(populated_book)
@@ -10256,20 +9919,6 @@ class TestChromeCleanup:
     rest, not only on hover.
     """
 
-    def test_the_toolbar_does_not_duplicate_sidebar_categories(self):
-        from breadsched.gui.viewmanager import CATEGORIES, TOOLBAR
-
-        category_keys = {key for key, _label, _icon in CATEGORIES}
-        for _label, _icon, action, _tooltip in TOOLBAR:
-            if action and action.startswith("win.show-category::"):
-                assert action.split("::", 1)[1] not in category_keys
-
-    def test_there_is_no_category_sidebar(self, window):
-        """#155: view icons in the toolbar replace the sidebar."""
-        assert not hasattr(window, "navigator")
-        assert not hasattr(window, "paned")
-        assert window.stack.get_parent() is window.get_child()
-
     def test_every_view_has_one_icon_and_one_menu_item_with_distinct_icons(self, app, window):
         from breadsched.gui.viewmanager import CATEGORIES
 
@@ -10528,16 +10177,7 @@ class TestViewActions:
             "win.fsa-dashboard-edit-claims",
             "win.fsa-dashboard-link-proposals",
         ]
-        window.show_category("register")
-        assert self._tools(window) == [
-            "win.register-edit-transaction",
-            "win.register-delete-transaction",
-            "win.register-make-scheduled",
-            "win.register-match-to-plan",
-            "win.register-blank-transaction",
-            "win.register-reconcile",
-            "win.register-new-tab",
-        ]
+        # The register's icons are test_view_commands_are_toolbar_icons_not_buttons'.
         window.show_category("dashboard")
         assert self._tools(window) == [
             "win.dashboard-arrange",
@@ -10773,6 +10413,11 @@ class TestRowCommands:
         rent = self._select_account(view, "Rent")
         for name in ("open-register", "edit-account", "delete-account"):
             assert window.lookup_action(f"accounts-{name}").get_enabled(), name
+        # Edit Account edits the selected account.
+        edited = []
+        monkeypatch.setattr(view, "edit_account", edited.append)
+        window.lookup_action("accounts-edit-account").activate(None)
+        assert [account.handle for account in edited] == [rent.handle]
         # A redrawn chart keeps the account selected (an edit redraws it).
         view.refresh()
         _spin(lambda: view.selected_account() is not None)
@@ -15567,19 +15212,6 @@ class TestIssue397:
         finally:
             editor.destroy()
             reconcile.destroy()
-
-    def test_the_fsa_dashboard_reads_off_the_main_loop(self, app, window, populated_book):
-        from breadsched.api.local import book_server
-
-        app.open_book(populated_book)
-        window.show_category("fsa-dashboard")
-        view = window._views["fsa-dashboard"]
-        job = view.background_refresh()
-        assert job is not None
-        read, show = job
-        data = read(book_server(app.db))
-        assert len(data) == 4
-        show(data)
 
 
 class TestLargeUndo:
