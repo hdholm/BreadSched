@@ -221,15 +221,12 @@ def drawdown_payload(drawdown: Drawdown) -> dict:
 
 def scenarios_report(api: Api, base: Scenario) -> dict:
     """Project Base, saved scenarios, and eligible rate accounts."""
-    projection_accounts = []
+    projection_accounts: list[dict[str, object]] = []
     names = {}
     for record in api.book.accounts():
         account = record.account
         names[account.handle] = record.full_name
-        if not (
-            account.account_class is AccountClass.LIABILITY
-            or (account.account_class is AccountClass.ASSET and account.atype.is_investment)
-        ):
+        if not account.takes_projection_rate:
             continue
         projection_accounts.append(
             {
@@ -243,7 +240,7 @@ def scenarios_report(api: Api, base: Scenario) -> dict:
                 ),
             }
         )
-    projection_accounts.sort(key=lambda item: item["name"].casefold())
+    projection_accounts.sort(key=lambda item: str(item["name"]).casefold())
     sources, targets = api.book.drawdown_accounts()
 
     def choices(handles: list[str]) -> list[dict]:
@@ -301,10 +298,7 @@ def per_account_rates(
         if record is None:
             raise ValueError(f"unknown account assumption: {handle}")
         account = record.account
-        if not (
-            account.account_class is AccountClass.LIABILITY
-            or (account.account_class is AccountClass.ASSET and account.atype.is_investment)
-        ):
+        if not account.takes_projection_rate:
             raise ValueError(
                 f"account-specific projection rate is not valid for {record.full_name}"
             )

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from ..db.sqlite import DbSQLite
-from ..lib.account import AccountClass
 from ..lib.money import Rate
 from ..lib.scenario import ASSUMPTION_FIELDS, AssumptionPeriod, Assumptions, Scenario
 from .contracts import ServiceError, ServiceResult
@@ -138,10 +137,7 @@ def _rate_errors(
         if account is None:
             errors.append(ServiceError("assumptions.account.not_found", (path,)))
             continue
-        if not (
-            account.account_class is AccountClass.LIABILITY
-            or (account.account_class is AccountClass.ASSET and account.atype.is_investment)
-        ):
+        if not account.takes_projection_rate:
             errors.append(ServiceError("assumptions.account.unsupported", (path,)))
         if value < Decimal("-1") or value > Decimal("1"):
             errors.append(ServiceError("assumptions.rate.out_of_range", (path,)))

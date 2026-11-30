@@ -1008,6 +1008,7 @@ class TestPresentationPackage:
         package = SRC / "presentation"
         areas = sorted(p.stem for p in package.glob("*.py") if p.stem != "__init__")
         assert areas == [
+            "amounts",
             "benefits",
             "charts",
             "investments",

@@ -23,6 +23,7 @@ from ...api.local import book_server
 from ...gen.engine.transaction_query import DIRECTIONS, GROUPINGS, SORTS, TransactionQuery
 from ...gen.lib import Money
 from ...gen.services.transaction_search import FindResult, FoundGroup
+from ...presentation import currency_totals_text
 from .. import printing
 from ..gi_setup import Gio, Gtk
 from ..remote_book import OpenBook
@@ -77,16 +78,6 @@ class ResultLine:
     handle: str | None = None  # the split's account, for a split line
 
 
-def _totals(totals: dict[str, Money]) -> str:
-    return (
-        "\n".join(
-            f"{amount.format(parens_negative=True)} {code}".strip()
-            for code, amount in totals.items()
-        )
-        or Money(0).format()
-    )
-
-
 def result_lines(result: FindResult) -> list[ResultLine]:
     """The rows as shown: each group's heading, its splits or inner groups, and its
     subtotal, nested in the order chosen, then the total."""
@@ -119,7 +110,7 @@ def result_lines(result: FindResult) -> list[ResultLine]:
             ResultLine(
                 "subtotal",
                 description=f"{indent}Subtotal: {group.key}",
-                amount=_totals(group.totals),
+                amount=currency_totals_text(group.totals),
             )
         )
 
@@ -134,7 +125,7 @@ def result_lines(result: FindResult) -> list[ResultLine]:
             description=(
                 f"Total: {result.splits} split(s) in {result.transactions} transaction(s)"
             ),
-            amount=_totals(result.totals),
+            amount=currency_totals_text(result.totals),
         )
     )
     return lines

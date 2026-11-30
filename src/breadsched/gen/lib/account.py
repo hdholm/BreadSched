@@ -452,6 +452,14 @@ class Account(PrimaryObject):
         return self.atype is AccountType.CREDIT and not self.card.pays_in_full
 
     @property
+    def takes_projection_rate(self) -> bool:
+        """Whether a scenario may give this account a rate of its own: a liability
+        (its interest) or an investment or retirement account (its return)."""
+        return self.account_class is AccountClass.LIABILITY or (
+            self.account_class is AccountClass.ASSET and self.atype.is_investment
+        )
+
+    @property
     def is_spendable_cash(self) -> bool:
         return self.atype.is_cash_like
 

@@ -31,6 +31,7 @@ from ...gen.services.plan import PlanGoalMilestone
 from ...gen.services.transaction_search import FindResult, FoundGroup
 from ...presentation import (
     PLAN_REIMBURSABLE_HEADING,
+    currency_totals_text,
     goal_status_text,
     plan_goal_text,
     plan_reimbursable_text,
@@ -1724,16 +1725,6 @@ SUBTOTAL_LABELS = {
 }
 
 
-def _currency_totals(totals: Mapping[str, Money]) -> str:
-    return (
-        "\n".join(
-            f"{amount.format(parens_negative=True)} {code}".strip()
-            for code, amount in totals.items()
-        )
-        or Money(0).format()
-    )
-
-
 def transaction_detail_layout(
     result: FindResult, title: str = "Transaction detail", criteria: str = ""
 ) -> ReportDocument:
@@ -1745,7 +1736,7 @@ def transaction_detail_layout(
         return TableRow(
             (
                 Cell(label, indent=depth, span=4),
-                Cell(_currency_totals(totals), numeric=True),
+                Cell(currency_totals_text(totals), numeric=True),
             ),
             style,
         )
