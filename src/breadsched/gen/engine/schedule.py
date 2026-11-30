@@ -1098,9 +1098,7 @@ def first_pending(
     today = as_of or date.today()
     start = max(today, after or today, schedule.recurrence.start)
     horizon = start + timedelta(days=_NEXT_LOOKAHEAD_DAYS)
-    return next(
-        iter(pending_occurrences(db, schedule, horizon, after=after, ledger=ledger)), None
-    )
+    return next(iter(pending_occurrences(db, schedule, horizon, after=after, ledger=ledger)), None)
 
 
 def next_dates(

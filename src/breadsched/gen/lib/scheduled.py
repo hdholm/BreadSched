@@ -270,7 +270,84 @@ def formula_problem(
     return None
 
 
-class ScheduledTransaction(PrimaryObject):
+class ScheduleLegs:
+    """How an occurrence of a schedule resolves its legs: its formula context
+    (period number, share values, variables) and its versions layered on the
+    template. A book's schedule and a scenario's (``ScenarioSchedule``) share
+    this one implementation, so a scenario copy of a loan computes each payment
+    as the original does.
+
+    The class using it has ``splits``, ``versions``, ``variables``, ``recurrence``,
+    and ``share_values``.
+    """
+
+    splits: list[ScheduledSplit]
+    versions: list[ScheduledVersion]
+    variables: dict[str, Any]
+    recurrence: Recurrence
+    share_values: Callable[[date | None], dict[str, Any]] | None
+
+    def context(
+        self, when: date | None = None, variables: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Variables for one occurrence, including its period number.
+
+        ``period`` is what makes a loan work: ipmt and ppmt need to know which
+        payment this is, or every month looks like the first one and the interest
+        never falls.
+        """
+        merged: dict[str, Any] = dict(self.variables)
+        index: int | None = None
+        if when is not None and self.has_formulas():
+            # Import validation and editor previews begin with the recurrence's
+            # nominal anchor.  A weekend rule can move that first cash date, so
+            # the anchor itself is not necessarily returned by ``occurrences``.
+            # It still unambiguously identifies period one.
+            try:
+                index = 1 if when == self.recurrence.start else self.recurrence.index_of(when)
+            except ValueError:
+                # Only the template's formulas (a loan's) need the period, and only
+                # on occurrences; a version's formula on any other date does not.
+                if any(split.formula for split in self.splits):
+                    raise
+                index = None
+        if when is not None and self.has_formulas() and index is not None:
+            merged["period"] = index
+            # GnuCash's loan assistant writes the period as `i`. Both names are
+            # offered so an imported mortgage evaluates without being rewritten.
+            merged.setdefault("i", index)
+        if self.share_values is not None and uses_share_names(self.splits, self.versions):
+            merged.update(self.share_values(when))
+        merged.update(variables or {})
+        return merged
+
+    def has_formulas(self) -> bool:
+        """Whether any leg, of the template or of a version, is a formula."""
+        return any(split.formula for split in self.splits) or any(
+            split.formula for version in self.versions for split in version.splits
+        )
+
+    def legs_at(
+        self, when: date | None = None, variables: dict[str, Any] | None = None
+    ) -> list[ResolvedLeg]:
+        """The occurrence's legs: each leg's definition, amount, and its source
+        (the template, or the version it comes from), with formulas evaluated."""
+        return layered_legs(self.splits, self.versions, self.context(when, variables), when)
+
+    def resolved_splits(
+        self,
+        when: date | None = None,
+        variables: dict[str, Any] | None = None,
+    ) -> list[tuple[str, Money]]:
+        """Each leg as ``(account, amount)``, with versions and formulas applied."""
+        return [(leg.account, leg.value) for leg in self.legs_at(when, variables)]
+
+    def resolved_split_sources(self, when: date | None = None) -> list[str]:
+        """Where each resolved leg's amount comes from, in the same order."""
+        return [leg.source for leg in self.legs_at(when)]
+
+
+class ScheduledTransaction(ScheduleLegs, PrimaryObject):
     """A recurring transaction that has not happened yet."""
 
     TABLE = "scheduled"
@@ -369,65 +446,6 @@ class ScheduledTransaction(PrimaryObject):
                 total = total + value
         return total
 
-    def context(
-        self, when: date | None = None, variables: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """Variables for one occurrence, including its period number.
-
-        ``period`` is what makes a loan work: ipmt and ppmt need to know which
-        payment this is, or every month looks like the first one and the interest
-        never falls.
-        """
-        merged: dict[str, Any] = dict(self.variables)
-        index: int | None = None
-        if when is not None and self.has_formulas():
-            # Import validation and editor previews begin with the recurrence's
-            # nominal anchor.  A weekend rule can move that first cash date, so
-            # the anchor itself is not necessarily returned by ``occurrences``.
-            # It still unambiguously identifies period one.
-            try:
-                index = 1 if when == self.recurrence.start else self.recurrence.index_of(when)
-            except ValueError:
-                # Only the template's formulas (a loan's) need the period, and only
-                # on occurrences; a version's formula on any other date does not.
-                if any(split.formula for split in self.splits):
-                    raise
-                index = None
-        if when is not None and self.has_formulas() and index is not None:
-            merged["period"] = index
-            # GnuCash's loan assistant writes the period as `i`. Both names are
-            # offered so an imported mortgage evaluates without being rewritten.
-            merged.setdefault("i", index)
-        if self.share_values is not None and uses_share_names(self.splits, self.versions):
-            merged.update(self.share_values(when))
-        merged.update(variables or {})
-        return merged
-
-    def has_formulas(self) -> bool:
-        """Whether any leg, of the template or of a version, is a formula."""
-        return any(split.formula for split in self.splits) or any(
-            split.formula for version in self.versions for split in version.splits
-        )
-
-    def legs_at(
-        self, when: date | None = None, variables: dict[str, Any] | None = None
-    ) -> list[ResolvedLeg]:
-        """The occurrence's legs: each leg's definition, amount, and its source
-        (the template, or the version it comes from), with formulas evaluated."""
-        return layered_legs(self.splits, self.versions, self.context(when, variables), when)
-
-    def resolved_splits(
-        self,
-        variables: dict[str, Any] | None = None,
-        when: date | None = None,
-    ) -> list[tuple[str, Money]]:
-        """Each leg as ``(account, amount)``, with versions and formulas applied."""
-        return [(leg.account, leg.value) for leg in self.legs_at(when, variables)]
-
-    def resolved_split_sources(self, when: date | None = None) -> list[str]:
-        """Where each resolved leg's amount comes from, in the same order."""
-        return [leg.source for leg in self.legs_at(when)]
-
     def imbalance(
         self,
         variables: dict[str, Any] | None = None,
@@ -441,7 +459,7 @@ class ScheduledTransaction(PrimaryObject):
         cannot. Exposing the residual lets each caller decide which it is.
         """
         total = Money(0)
-        for _account, amount in self.resolved_splits(variables, when=when):
+        for _account, amount in self.resolved_splits(when=when, variables=variables):
             total = total + amount
         return total
 

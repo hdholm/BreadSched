@@ -8,6 +8,10 @@ GitHub releases.
 
 ## Unreleased
 
+- **A loan changed in a scenario computes its first payment.** A scenario's copy of a
+  formula schedule (a loan's) whose first date the weekend rule moves could not work
+  out that payment, and it numbered payments on its own; it now resolves each
+  payment as the book's schedule does.
 - **The Dashboard no longer counts pay or a bill entered early as still to come.** Its
   bills and expected income took each schedule's next date from the calendar, so pay
   entered four days ahead (already in the balance) was counted again as income to
