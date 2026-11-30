@@ -118,6 +118,24 @@ def test_the_same_activity_under_a_new_fitid_is_held_back(db, book, tmp_path):
     assert renumbered.possible_duplicates == 1 and _count(db) == before
 
 
+def _type_by_hand(book_path, when, description, amount, credit_suffix, debit):
+    """Record a transaction as the desktop or the browser register would."""
+    from breadsched.gen.db.sqlite import DbSQLite
+    from breadsched.gen.lib import Transaction
+
+    db = DbSQLite()
+    db.load(str(book_path))
+    try:
+        names = {db.full_name(item): item.handle for item in db.iter_accounts()}
+        credit = next(handle for name, handle in names.items() if name.endswith(credit_suffix))
+        with db.transaction(description) as txn:
+            db.add_transaction(
+                Transaction.simple(when, description, names[debit], credit, amount), txn
+            )
+    finally:
+        db.close()
+
+
 def test_the_import_service_and_cli_pass_the_choice(db, book, tmp_path, capsys):
     account = _account(db, tmp_path)
     _by_hand(db, account, book, date(2026, 1, 15), "45.67", "Typed")
@@ -136,8 +154,7 @@ def test_the_import_service_and_cli_pass_the_choice(db, book, tmp_path, capsys):
     opening = _statement(tmp_path, "open-cli.ofx", _row("o1", "20260101", "100.00", "Open"))
     assert main(["import", str(book_path), str(opening), "--no-infer"]) == 0
     checking = "Sample Bank Checking 1234"
-    typed = ["--date", "2026-01-15", "--description", "Typed", "--amount", "45.67"]
-    main(["add", str(book_path), *typed, "--from", checking, "--to", "Expenses"])
+    _type_by_hand(book_path, date(2026, 1, 15), "Typed", "45.67", checking, "Expenses")
     capsys.readouterr()
     assert main(["import", str(book_path), str(path), "--no-infer", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["possible_duplicates"] == 1

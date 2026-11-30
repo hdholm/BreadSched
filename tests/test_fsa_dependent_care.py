@@ -132,25 +132,3 @@ def test_the_flag_round_trips_and_older_accounts_are_health_fsas(dependent_care)
     data = dependent_care.serialize()
     del data["fsa_dependent_care"]
     assert not Account.from_dict(data).fsa.dependent_care
-
-
-def test_cli_marks_an_fsa_as_dependent_care(tmp_path, capsys):
-    from breadsched.cli.main import main
-
-    book = tmp_path / "dc.breadsched"
-    main(["init", str(book)])
-    assert main(["account", str(book), "add", "--name", "DCFSA", "--type", "FSA",
-                 "--parent", "Assets", "--dependent-care", "yes"]) == 0  # fmt: skip
-    assert main(["account", str(book), "list", "--json"]) == 0
-    capsys.readouterr()
-    assert main(["account", str(book), "add", "--name", "Cash2", "--type", "BANK",
-                 "--parent", "Assets", "--dependent-care", "yes"]) == 2  # fmt: skip
-    assert "applies only to an FSA account" in capsys.readouterr().err
-    from breadsched.gen.db.sqlite import DbSQLite
-
-    db = DbSQLite()
-    db.load(str(book), mode="r")
-    try:
-        assert db.get_account_by_name("Assets:DCFSA").fsa.dependent_care
-    finally:
-        db.close()

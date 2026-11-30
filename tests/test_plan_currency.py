@@ -215,69 +215,6 @@ def test_web_plan_and_print_disclose_currency(db, euro_book):
     assert "EUR amounts are converted to USD at 1.1 USD per EUR" in html
 
 
-def test_cli_activity_discloses_currency(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
-    from breadsched.gen.sample_book import create_sample_book
-
-    path = tmp_path / "fx.breadsched"
-    create_sample_book(path, as_of=date(2026, 9, 15))
-    db = DbSQLite()
-    db.load(str(path))
-    try:
-        euro = Commodity(namespace="CURRENCY", mnemonic="EUR", fullname="Euro")
-        checking = next(item for item in db.iter_accounts() if item.name == "Checking")
-        expense = next(
-            item
-            for item in db.iter_accounts()
-            if item.account_class.value == "expense" and not item.placeholder
-        )
-        flat = ScheduledTransaction(
-            name="Flat in Lyon",
-            recurrence=Recurrence(PeriodType.ONCE, start=date(2026, 10, 3)),
-            splits=[
-                ScheduledSplit(expense.handle, Money(500)),
-                ScheduledSplit(checking.handle, Money(-500)),
-            ],
-        )
-        with db.transaction("EUR schedule") as txn:
-            db.add_commodity(euro, txn)
-            flat.currency = euro.handle
-            db.add_scheduled(flat, txn)
-    finally:
-        db.close()
-    command = ["activity", str(path), "--start", "2026-10-01", "--end", "2026-10-31"]
-
-    assert main([*command, "--as-of", "2026-09-27"]) == 0
-    assert "Flat in Lyon 500.00 EUR (planned 2026-10-03)" in capsys.readouterr().out
-
-    assert (
-        main(
-            [
-                "rate",
-                str(path),
-                "--from",
-                "EUR",
-                "--to",
-                "USD",
-                "--date",
-                "2026-09-01",
-                "--value",
-                "1.25",
-            ]
-        )
-        == 0
-    )
-    capsys.readouterr()
-    assert main([*command, "--as-of", "2026-09-27", "--json"]) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["unconverted"] == []
-    assert data["conversions"][0]["rate"] == "1.25"
-    assert data["currency_as_of"] == "2026-09-27"
-
-
 def test_cash_position_uses_converted_events(db, euro_book):
     book, euro = euro_book
     categories = build_category_report(db, START, END, as_of=AS_OF)

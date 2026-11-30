@@ -289,24 +289,3 @@ class TestClaimFormDirectPayments:
         assert result.value is None
         assert result.errors[0].code == "claim.attachment.funding_year.required"
         assert list(db.iter_fsa_claims()) == before
-
-
-def test_the_command_line_lists_benefit_years_with_how_each_was_used(db, flows, tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-
-    path = tmp_path / "fsa.breadsched"
-    db.backup_to(str(path))
-    assert main(["claims", str(path), "--years", "--as-of", "2026-04-01"]) == 0
-    out = capsys.readouterr().out
-    assert "How used" in out and "Health FSA" in out
-    assert "80.00 paid from the card; 200.00 reimbursed; 30.00 refunded to the card" in out
-    assert main(["claims", str(path), "--years", "--as-of", "2026-04-01", "--json"]) == 0
-    [year] = json.loads(capsys.readouterr().out)["years"]
-    assert (year["funded"], year["used"], year["remaining"]) == ("100.00", "250.00", "950.00")
-    assert (year["direct_payments"], year["reimbursements"], year["provider_refunds"]) == (
-        "80.00",
-        "200.00",
-        "30.00",
-    )

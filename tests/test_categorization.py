@@ -10,8 +10,6 @@ accepts, and accepting is one undo step.
 
 from __future__ import annotations
 
-from datetime import date
-
 import pytest
 
 from breadsched.gen.services.categorization import (
@@ -183,49 +181,3 @@ def test_split_transactions_on_placeholders_are_not_guessed(db, book, imported):
 def test_rules_are_ignored_before_any_exist(db, book, imported):
     assert preview_category_proposals(db).value == ()
     assert apply_category_proposals(db).value.assigned == 0
-
-
-def test_cli_adds_previews_and_accepts(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.sample_book import create_sample_book
-
-    book = tmp_path / "cli.breadsched"
-    create_sample_book(book, as_of=date(2026, 8, 15))
-    statement = tmp_path / "statement.csv"
-    statement.write_text(STATEMENT, encoding="utf-8")
-    assert (
-        main(
-            [
-                "import-csv",
-                str(book),
-                str(statement),
-                "--account",
-                "Checking",
-                "--date",
-                "Date",
-                "--amount",
-                "Amount",
-                "--description",
-                "Description",
-            ]
-        )
-        == 0
-    )
-    capsys.readouterr()
-    category = "Expenses:Groceries"
-
-    command = ["rules", str(book)]
-    assert main([*command, "--add-description", "corner grocer", "--category", category]) == 0
-    capsys.readouterr()
-    assert main([*command, "--json"]) == 0
-    [rule] = json.loads(capsys.readouterr().out)
-    assert (rule["position"], rule["key"]) == (1, "corner grocer")
-    assert main([*command, "--preview", "--json"]) == 0
-    proposals = json.loads(capsys.readouterr().out)
-    assert len(proposals) == 2 and {item["category_name"] for item in proposals} == {category}
-    assert main([*command, "--accept-all", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["assigned"] == 2
-    assert main([*command, "--add-description", "#12", "--category", category]) == 2
-    assert "at least one word without digits" in capsys.readouterr().err

@@ -177,27 +177,3 @@ def test_ofx_placeholder_side_is_offered(db, book, tmp_path):
     [row] = preview(db, _request(path, book.card)).value.rows
 
     assert row.status == "possible_transfer"
-
-
-def test_cli_links_transfers_only_when_asked(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.sample_book import create_sample_book
-
-    book_path = tmp_path / "cli.breadsched"
-    create_sample_book(book_path, as_of=date(2026, 8, 15))
-    savings = _statement(tmp_path, "savings.csv", ("2026-09-10", "To checking", "-500.00", ""))
-    checking = _statement(tmp_path, "checking.csv", ("2026-09-11", "From savings", "500.00", ""))
-    base = ["--date", "Date", "--amount", "Amount", "--description", "Description", "--json"]
-    assert main(["import-csv", str(book_path), str(savings), "--account", "Savings", *base]) == 0
-    capsys.readouterr()
-
-    command = ["import-csv", str(book_path), str(checking), "--account", "Checking", *base]
-    assert main([*command, "--preview"]) == 0
-    [row] = json.loads(capsys.readouterr().out)["rows"]
-    assert row["status"] == "possible_transfer"
-
-    assert main([*command, "--link-transfers"]) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert (data["transactions_new"], data["transactions_linked"]) == (0, 1)

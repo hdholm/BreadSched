@@ -222,10 +222,11 @@ def test_the_cli_fetches_and_stores_live_quotes(tmp_path, capsys):
     db = DbSQLite()
     db.load(path)
     with db.transaction("Fund") as txn:
-        db.add_commodity(Commodity(namespace="TSP", mnemonic="G", fullname="G Fund"), txn)
+        # The source is chosen in the desktop or browser; the command fetches it.
+        db.add_commodity(
+            Commodity(namespace="TSP", mnemonic="G", fullname="G Fund", quote_source="tsp"), txn
+        )
     db.close()
-    assert cli(["quote-source", path, "G", "tsp"]) == 0
-    capsys.readouterr()
     assert cli(["quotes", path, "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["failures"] == []

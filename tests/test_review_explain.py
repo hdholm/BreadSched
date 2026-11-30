@@ -128,39 +128,3 @@ def test_an_fsa_movement_names_its_flow_and_what_to_do(db, book):
 def test_every_action_is_explained():
     assert set(REVIEW_ACTION_HELP) == {"match", "reject", "skip", "unexpected", "fsa"}
     assert all(text.split(":")[0] for text in REVIEW_ACTION_HELP.values())
-
-
-def test_the_command_line_lists_candidates_with_their_reasons(db, book, tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-
-    _bill(db, book)
-    actual = Transaction.simple(
-        date(2026, 5, 8), "ELECTRIC CO", book.utilities, book.checking, "180.00"
-    )
-    with db.transaction("actual") as txn:
-        db.add_transaction(actual, txn)
-    path = tmp_path / "review.breadsched"
-    db.backup_to(str(path))
-
-    assert main(["review", str(path), "--transaction", actual.handle[:10]]) == 0
-    out = capsys.readouterr().out
-    assert "Close match: 2026-05-07 Electric (expected 180.00)" in out
-    assert "    - Same amount" in out
-    # What it was for and where the money came from.
-    assert "  Expenses:Utilities · Assets:Checking" in out
-    # Grouped by category, each group with its count.
-    assert "== Expenses:Utilities (1) ==" in out
-    assert REVIEW_ACTION_HELP["match"] in out
-
-    assert main(["review", str(path), "--transaction", actual.handle, "--json"]) == 0
-    [item] = json.loads(capsys.readouterr().out)["transactions"]
-    [candidate] = item["candidates"]
-    assert candidate["confidence"] == "close"
-    assert "1 day after the planned date" in candidate["reasons"]
-    assert item["no_candidate_reason"] is None
-    assert (item["categories"], item["funding"]) == (["Expenses:Utilities"], ["Assets:Checking"])
-    assert item["group"] == "Expenses:Utilities"
-    assert candidate["remaining_amount"] == "180.00"
-    assert main(["review", str(path), "--transaction", "zzzz"]) != 0

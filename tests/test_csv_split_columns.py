@@ -8,9 +8,6 @@ row's own sign convention, or the row is refused. No balancing split is invented
 
 from __future__ import annotations
 
-import json
-from datetime import date
-
 import pytest
 
 from breadsched.gen.lib import Money
@@ -180,48 +177,3 @@ def test_a_split_row_is_not_offered_as_a_transfer(db, book, tmp_path):
     assert preview is not None
     assert preview.rows[0].status == "new"
     assert preview.rows[0].splits == ((book.salary, Money("75.00")),)
-
-
-def test_cli_maps_split_columns(tmp_path, capsys):
-    from breadsched.cli.main import main
-    from breadsched.gen.sample_book import create_sample_book
-
-    book_path = tmp_path / "cli.breadsched"
-    create_sample_book(book_path, as_of=date(2026, 8, 15))
-    path = tmp_path / "split.csv"
-    path.write_text(
-        "Date,Description,Amount,Cat 1,Amt 1,Cat 2,Amt 2\n"
-        "2026-09-01,Warehouse,-30.00,Expenses:Groceries,-20.00,Expenses:Utilities,-10.00\n",
-        encoding="utf-8",
-    )
-    command = [
-        "import-csv",
-        str(book_path),
-        str(path),
-        "--account",
-        "Checking",
-        "--date",
-        "Date",
-        "--amount",
-        "Amount",
-        "--description",
-        "Description",
-        "--split",
-        "Cat 1=Amt 1",
-        "--split",
-        "Cat 2=Amt 2",
-    ]
-
-    assert main([*command, "--preview", "--json"]) == 0
-    [row] = json.loads(capsys.readouterr().out)["rows"]
-    assert row["splits"] == [
-        {"category": "Expenses:Groceries", "amount": "-20.00"},
-        {"category": "Expenses:Utilities", "amount": "-10.00"},
-    ]
-    assert main([*command, "--preview"]) == 0
-    assert "Expenses:Groceries (20.00); Expenses:Utilities (10.00)" in capsys.readouterr().out
-    assert main([*command, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["transactions_new"] == 1
-
-    assert main([*command[:-2], "--split", "Cat 2", "--preview"]) == 2
-    assert "CATEGORY=AMOUNT" in capsys.readouterr().err

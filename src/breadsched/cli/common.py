@@ -21,7 +21,6 @@ from ..gen.lib import (
     Account,
     Money,
     Rate,
-    Transaction,
 )
 
 #: The ``add(name, help_text, needs_book=True)`` function ``build_parser`` passes to
@@ -31,10 +30,6 @@ AddCommand = Callable[..., argparse.ArgumentParser]
 
 class CommandError(Exception):
     """A problem the user can fix, reported without a traceback."""
-
-
-def boolean(text: str) -> bool:
-    return str(text).strip().lower() in ("1", "true", "yes", "y", "on")
 
 
 def parse_date(text: str | None) -> date | None:
@@ -106,39 +101,6 @@ def resolve_account(db: DbSQLite, reference: str) -> Account:
     if account is None:
         raise CommandError(f"no account matches {reference!r}")
     return account
-
-
-def resolve_currency(db: DbSQLite, reference: str) -> str:
-    """Accept an exact handle or an unambiguous currency mnemonic."""
-    direct = db.get_commodity(reference)
-    if direct is not None:
-        if direct.is_currency:
-            return direct.handle
-        raise CommandError(f"{reference!r} is not a currency")
-    matches = [
-        item
-        for item in db.iter_commodities()
-        if item.is_currency and item.mnemonic.upper() == reference.upper()
-    ]
-    if len(matches) != 1:
-        reason = "ambiguous currency" if matches else "no currency matches"
-        raise CommandError(f"{reason} {reference!r}; use an exact currency handle")
-    return matches[0].handle
-
-
-def find_transaction(db: DbSQLite, reference: str) -> Transaction:
-    """Locate a transaction by handle, or by a unique prefix of one."""
-    exact = db.get_transaction(reference)
-    if exact is not None:
-        return exact
-    matches = [t for t in db.iter_transactions() if t.handle.startswith(reference)]
-    if not matches:
-        raise CommandError(f"no transaction matches {reference!r}")
-    if len(matches) > 1:
-        raise CommandError(
-            f"{reference!r} matches {len(matches)} transactions; use more characters"
-        )
-    return matches[0]
 
 
 #: Environment variable holding the token for ``--server``.

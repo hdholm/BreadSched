@@ -13,7 +13,6 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
-from breadsched.cli.main import main
 from breadsched.gen.db.sqlite import SCHEMA_VERSION, DbSQLite
 from breadsched.gen.engine import schedule as schedule_engine
 from breadsched.gen.lib import (
@@ -143,68 +142,6 @@ def test_a_schema_14_book_is_brought_forward_with_a_backup(tmp_path):
     finally:
         db.close()
     assert Path(f"{path}.pre-migration-v14.bak").exists()
-
-
-def test_the_command_line_sets_them_and_links_a_schedules_documents(tmp_path, capsys):
-    path = tmp_path / "book.breadsched"
-    assert main(["init", str(path)]) == 0
-    db = DbSQLite()
-    db.load(str(path))
-    accounts = {db.full_name(a): a.handle for a in db.iter_accounts()}
-    with db.transaction("Rent") as txn:
-        db.add_scheduled(
-            ScheduledTransaction(
-                name="Rent",
-                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 10, 6)),
-                splits=[
-                    ScheduledSplit(accounts["Expenses"], Money("1800")),
-                    ScheduledSplit(accounts["Assets"], Money("-1800")),
-                ],
-            ),
-            txn,
-        )
-    db.close()
-    capsys.readouterr()
-    assert (
-        main(
-            [
-                "scheduled-details",
-                str(path),
-                "Rent",
-                "--num",
-                "ACH",
-                "--tags",
-                "Home, Lease",
-                "--notes",
-                "To June",
-                "--json",
-            ]
-        )
-        == 0
-    )
-    shown = json.loads(capsys.readouterr().out)
-    assert (shown["num"], shown["tags"], shown["notes"]) == ("ACH", ["Home", "Lease"], "To June")
-    assert (
-        main(
-            [
-                "attachments",
-                str(path),
-                "--schedule",
-                "Rent",
-                "--add",
-                "https://example.com/lease",
-            ]
-        )
-        == 0
-    )
-    capsys.readouterr()
-    assert main(["attachments", str(path), "--schedule", "Rent", "--json"]) == 0
-    listed = json.loads(capsys.readouterr().out)["attachments"]
-    assert [(item["location"], item["holder"]) for item in listed] == [
-        ("https://example.com/lease", "schedule")
-    ]
-    # A schedule's or a transaction's, never both at once.
-    assert main(["attachments", str(path), "--schedule", "Rent", "--transaction", "x"]) != 0
 
 
 class TestSplitsTypedAsLedgerAmounts:

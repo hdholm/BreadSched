@@ -12,7 +12,6 @@ from decimal import Decimal
 import pytest
 from gnucash_fixtures import create_book
 
-from breadsched.cli.main import main as cli
 from breadsched.gen.lib import Commodity, Money
 from breadsched.gen.services.quotes import (
     FetchedQuote,
@@ -397,58 +396,6 @@ def test_gnucash_import_carries_quote_sources(db, tmp_path):
     conn.close()
     gnucash_sqlite.import_book(db, book.path)
     assert {item.mnemonic: item.quote_source for item in db.iter_commodities()}["G"] == ""
-
-
-def test_cli_lists_sets_and_fetches(tmp_path, capsys, monkeypatch):
-    from breadsched.cli import quote_commands
-
-    path = str(tmp_path / "book.breadsched")
-    cli(["init", path])
-    db_path = path
-    from breadsched.gen.db.sqlite import DbSQLite
-
-    db = DbSQLite()
-    db.load(db_path)
-    with db.transaction("Fund") as txn:
-        db.add_commodity(Commodity(namespace="TSP", mnemonic="G", fraction=10000), txn)
-    db.close()
-    capsys.readouterr()
-
-    from breadsched.plugins.quotes import FinanceQuoteInfo
-
-    info = FinanceQuoteInfo(True, "Finance::Quote 1.71 is installed", ("nyse", "usa"))
-    monkeypatch.setattr(quote_commands, "finance_quote_info", lambda: info)
-    # #317: a source no one offers is kept, with the reason it will not fetch.
-    assert cli(["quote-source", path, "G", "vanguard"]) == 0
-    out = capsys.readouterr().out
-    assert "online quotes from vanguard" in out and "Warning: “vanguard” is not" in out
-    assert cli(["quote-source", path, "G", "tsp"]) == 0
-    out = capsys.readouterr().out
-    assert "online quotes from tsp" in out and "Warning" not in out
-    assert cli(["quotes", path, "--list", "--json"]) == 0
-    listed = json.loads(capsys.readouterr().out)
-    assert listed["requests"] == [{"symbol": "G", "source": "tsp"}]
-    assert listed["sources"] == ["tsp", "alphavantage", "currency", "nyse", "usa"]
-
-    fetcher = _Fixed([FetchedQuote("G", "tsp", Decimal("18.4521"), "USD", DAY, "tsp.gov")])
-    monkeypatch.setattr(quote_commands, "_fetcher", lambda: fetcher)
-    assert cli(["quotes", path, "--dry-run", "--json"]) == 0
-    preview = json.loads(capsys.readouterr().out)
-    assert preview["dry_run"] is True and preview["stored"][0]["price"] == "18.4521"
-    assert cli(["quotes", path]) == 0
-    assert "stored" in capsys.readouterr().out
-    db = DbSQLite()
-    db.load(db_path, mode="r")
-    try:
-        assert [price.source for price in db.iter_prices()] == ["Online: tsp.gov"]
-    finally:
-        db.close()
-
-    monkeypatch.setattr(
-        quote_commands, "_fetcher", lambda: _Fixed(failures=[QuoteFailure("G", "tsp", "down")])
-    )
-    assert cli(["quotes", path]) == 1
-    assert "G (tsp): down" in capsys.readouterr().out
 
 
 class TestFinanceQuoteMethods:

@@ -8,6 +8,19 @@ GitHub releases.
 
 ## Unreleased
 
+- **The command line keeps only what has no window.** The desktop and the browser
+  are where a book is used; `breadsched` now starts them (`gui`, `web`, `serve`) and
+  keeps the work that has no window or that a script runs: `init`, `sample`,
+  `verify`, `migrate`, `backup`, `restore`, `guide`, `export`, `gnucash`, `import`,
+  `gnucash-writeback`, `quotes`, `breadlets`, `report`, `attachment-folders` (the
+  attachment and GnuCash document folders, formerly `attachments --folder` and
+  `--gnucash-folder`), and the server's `users`, `password`, `two-step`, `token`, and
+  `share`. The ledger, Plan, schedule, projection, claim, goal, rule, tag, CSV
+  import, held-change review, and rate commands are gone; everything they did is in
+  the desktop and the browser, and scripts can still use the `/api/v1` book API. The
+  command-line guide is gone too: the overview's new **Command line** section
+  describes every command that is left, and `breadsched guide` offers `overview`,
+  `desktop`, and `web`.
 - **A loan changed in a scenario computes its first payment.** A scenario's copy of a
   formula schedule (a loan's) whose first date the weekend rule moves could not work
   out that payment, and it numbered payments on its own; it now resolves each

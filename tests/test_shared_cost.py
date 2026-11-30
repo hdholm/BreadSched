@@ -203,37 +203,3 @@ def test_the_link_round_trips_and_older_claims_have_none():
     data = claim.serialize()
     del data["receivable"]
     assert FsaClaim.from_dict(data).receivable is None
-
-
-def test_the_command_line_lists_the_allocation(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
-    from breadsched.gen.lib import Account, AccountType
-
-    path = tmp_path / "shared.breadsched"
-    assert main(["init", str(path)]) == 0
-    db = DbSQLite()
-    db.load(str(path))
-    with db.transaction("Setup") as txn:
-        checking = Account(name="Checking", atype=AccountType.BANK)
-        medical = Account(name="Medical", atype=AccountType.EXPENSE)
-        db.add_account(checking, txn)
-        db.add_account(medical, txn)
-    book = type("Book", (), {"groceries": medical.handle, "checking": checking.handle})
-    receivable, expense = _bill(db, book)
-    assert _claim(db, expense, receivable=receivable.handle, eob="60.00").ok
-    db.close()
-    capsys.readouterr()
-
-    assert main(["receivables", str(path)]) == 0
-    out = capsys.readouterr().out
-    assert "Acme Insurance Visit and its FSA claim: Of 150.00: Acme Insurance pays 100.00" in out
-    assert "the FSA 50.00, you 0.00. Needs review: 10.00 more than was paid" in out
-    assert "also claimed from the FSA" not in out
-
-    assert main(["receivables", str(path), "--json"]) == 0
-    [listed] = json.loads(capsys.readouterr().out)
-    [shared] = listed["shared_costs"]
-    assert (shared["fsa_share"], shared["needs_review"]) == ("50.00", True)

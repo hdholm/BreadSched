@@ -8,7 +8,6 @@ the scenario expects, and the resulting net household cost.
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 from decimal import Decimal
 
@@ -200,40 +199,6 @@ def test_an_older_scenario_without_changes_still_loads(db, book):
     older = Scenario()
     older.unserialize(data)
     assert older.reimbursement_overrides == {}
-
-
-def test_cli_changes_and_reports_the_expected_reimbursement(db, book, capsys, tmp_path):
-    from breadsched.cli.main import main
-
-    receivable = _receivable(db, book)
-    _scenario(db)
-    path = tmp_path / "book.breadsched"
-    db.close()
-
-    def run_json(*argv):
-        assert main([*argv, "--json"]) == 0
-        return json.loads(capsys.readouterr().out)
-
-    changed = run_json(
-        "receivables",
-        str(path),
-        "--scenario",
-        "Careful",
-        "--expect",
-        receivable.handle[:8],
-        "--amount",
-        "90",
-    )
-    assert changed["reimbursement_overrides"][receivable.handle]["amount"] == "90.00"
-    projected = run_json("project", str(path), "--scenario", "Careful")
-    [item] = projected["reimbursements"]
-    assert (item["expected"], item["net_cost"]) == ("90.00", "60.00")
-    assert main(["project", str(path), "--scenario", "Careful"]) == 0
-    assert "net household cost 60.00" in capsys.readouterr().out
-    cleared = run_json(
-        "receivables", str(path), "--scenario", "Careful", "--expect", receivable.handle[:8]
-    )
-    assert cleared["reimbursement_overrides"] == {}
 
 
 def test_web_projection_and_print_show_the_gross_and_net_cost(db, book):

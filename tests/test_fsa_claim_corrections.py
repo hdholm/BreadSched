@@ -383,32 +383,3 @@ def test_new_claim_fields_round_trip_and_old_claims_still_load(db, book, fsa_acc
     del old["allocations"][0]["repayments"]
     legacy = FsaClaim.from_dict(old)
     assert (legacy.closed_on, legacy.events, legacy.allocations[0].repayments) == (None, [], [])
-
-
-def test_the_command_line_closes_reopens_and_lists_history(
-    db, book, fsa_account, reimbursed_claim, tmp_path, capsys
-):
-    from breadsched.cli.main import main
-
-    handle, _payment, _credit = reimbursed_claim
-    path = tmp_path / "claims.breadsched"
-    db.backup_to(str(path))
-    prefix = handle[:10]
-    assert (
-        main(["claims", str(path), "--close", prefix, "--on", "2026-05-01", "--reason", "Done"])
-        == 0
-    )
-    assert "Closed the Dentist claim of 2026-03-01" in capsys.readouterr().out
-    assert main(["claims", str(path), "--close", prefix]) != 0
-    assert "already closed" in capsys.readouterr().err
-    assert main(["claims", str(path), "--reopen", prefix, "--on", "2026-05-02"]) == 0
-    capsys.readouterr()
-    assert main(["claims", str(path), "--history", prefix]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "2026-05-01 Closed: Done",
-        "2026-05-02 Reopened",
-    ]
-    assert main(["claims", str(path), "--as-of", "2026-06-01", "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["claims"][0]["repaid"] == "0.00"
-    assert payload["claims"][0]["closed_on"] is None

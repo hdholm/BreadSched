@@ -9,21 +9,15 @@ view can enter or skip it at any time.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 from gnucash_xml_fixtures import create_xml_book
 
-from breadsched.cli.main import main
-from breadsched.gen.db.sqlite import DbSQLite
 from breadsched.gen.engine import schedule as schedule_engine
 from breadsched.gen.engine.schedule import ReviewStage, review_stage
 from breadsched.gen.lib import (
-    Account,
-    AccountType,
     Money,
     PeriodType,
     Recurrence,
@@ -238,43 +232,3 @@ def test_gnucash_xml_remind_days_are_imported(db, tmp_path):
     gnucash_xml.import_book(db, str(path))
     [imported] = db.iter_scheduled()
     assert (imported.advance_days, imported.remind_days) == (5, 12)
-
-
-def test_cli_sets_advance_days_and_resolves_the_next_occurrence(tmp_path, capsys):
-
-    path = tmp_path / "cli.breadsched"
-    db = DbSQLite()
-    db.load(str(path))
-    try:
-        with db.transaction("Accounts") as txn:
-            root = Account(name="Root", atype=AccountType.ROOT)
-            db.add_account(root, txn)
-            checking = Account(name="Checking", atype=AccountType.BANK, parent=root.handle)
-            rent = Account(name="Rent", atype=AccountType.EXPENSE, parent=root.handle)
-            db.add_account(checking, txn)
-            db.add_account(rent, txn)
-            accounts = SimpleNamespace(rent=rent.handle, checking=checking.handle)
-            db.add_scheduled(_rent(accounts), txn)
-    finally:
-        db.close()
-    book_path, as_of = str(path), ["--as-of", TODAY.isoformat()]
-
-    assert main(["scheduled-advance", book_path, "Rent", "--remind-days", "7", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["remind_days"] == 7
-    assert main(["scheduled-advance", book_path, "Rent", "--enter-days", "1000"]) != 0
-    capsys.readouterr()
-
-    assert main(["due-review", book_path, *as_of, "--json"]) == 0
-    [listed] = json.loads(capsys.readouterr().out)["schedules"]
-    assert [item["stage"] for item in listed["items"]] == ["reminder"]
-    # Bulk decisions leave reminders for later.
-    assert main(["due-review", book_path, *as_of, "--post-all", "--json"]) == 0
-    [still] = json.loads(capsys.readouterr().out)["schedules"]
-    assert [item["date"] for item in still["items"]] == [FIRST.isoformat()]
-
-    assert main(["scheduled-next", book_path, "Rent", *as_of, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["date"] == FIRST.isoformat()
-    assert main(["scheduled-next", book_path, "Rent", *as_of, "--skip", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["skipped"] == 1
-    assert main(["scheduled-next", book_path, "Rent", *as_of, "--enter"]) == 0
-    assert "Entered Rent for 2026-11-06" in capsys.readouterr().out

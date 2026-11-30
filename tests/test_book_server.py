@@ -24,7 +24,6 @@ import pytest
 from breadsched.api import ApiError, Change, LocalBookServer, open_book_server, to_json
 from breadsched.api.http_client import HttpBookClient
 from breadsched.api.views import change_json
-from breadsched.cli.main import main
 from breadsched.gen.db.sqlite import DbSQLite
 from breadsched.gen.lib import (
     Money,
@@ -3624,67 +3623,10 @@ def test_the_web_error_is_the_book_api_error():
     assert isinstance(service_error(ServiceError("x.not_found")), ApiError)
 
 
-def test_the_command_line_and_the_browser_give_the_same_json(tmp_path, capsys):
-    """One serializer: ``due-review --json`` is the browser's due review, and a
-    decision answers the same way through either interface.
-
-    The command line runs while no server holds the book: today a running server
-    keeps the book's writer lock, which phase 4 (#358) lets the command line share.
-    """
-    today = date.today()
-    path = tmp_path / "parity.breadsched"
-    create_sample_book(path, as_of=(today - timedelta(days=70)))
-
-    assert main(["due-review", str(path), "--as-of", today.isoformat(), "--json"]) == 0
-    cli_review = json.loads(capsys.readouterr().out)
-    rent = next(item for item in cli_review["schedules"] if item["name"] == "Sample rent")
-    assert main(["scheduled-next", str(path), rent["schedule"], "--json"]) == 0
-    cli_next = json.loads(capsys.readouterr().out)
-
-    db = DbSQLite()
-    db.load(str(path))
-    httpd = serve(db, host="127.0.0.1", port=0)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{httpd.server_port}"
-
-    def call(route, payload=None):
-        request = urllib.request.Request(
-            base + route,
-            data=None if payload is None else json.dumps(payload).encode(),
-            headers={"X-BreadSched-Token": httpd.token, "Content-Type": "application/json"},
-            method="GET" if payload is None else "POST",
-        )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return json.loads(response.read())
-
-    try:
-        assert call("/api/due-review") == cli_review
-        listed = call("/api/scheduled")
-        definition = next(row for row in listed["definitions"] if row["handle"] == rent["schedule"])
-        assert definition["next"] == cli_next
-        first = {"schedule": rent["schedule"], "date": rent["items"][0]["date"], "decision": "skip"}
-        web_outcome = call("/api/due-review", {"decisions": [first]})
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        db.close()
-
-    assert main(["due-review", str(path), "--skip", "Sample rent", "--json"]) == 0
-    cli_outcome = json.loads(capsys.readouterr().out)
-    assert set(cli_outcome) == set(web_outcome) == {"posted", "skipped", "deferred", "transactions"}
-    assert (web_outcome["skipped"], cli_outcome["skipped"]) == (1, len(rent["items"]) - 1)
-
-
-def test_posting_without_a_review_answers_alike_everywhere(tmp_path, capsys):
-    """``scheduled --post --json`` and the browser's post-scheduled share one form."""
+def test_posting_without_a_review_answers_in_the_shared_form(tmp_path):
+    """The browser's post-scheduled answers in ``views.posted_due_json``'s form."""
     path = tmp_path / "post.breadsched"
     create_sample_book(path, as_of=date(2026, 3, 15))
-    command = ["scheduled", str(path), "--post", "--all", "--as-of", "2026-05-01", "--json"]
-    assert main(command) == 0
-    cli = json.loads(capsys.readouterr().out)
-    assert cli["posted"] == len(cli["transactions"]) > 0
-    assert set(cli["transactions"][0]) == {"transaction", "schedule", "date", "description"}
-
     db = DbSQLite()
     db.load(str(path))
     httpd, base = _serve(db)
@@ -3701,7 +3643,7 @@ def test_posting_without_a_review_answers_alike_everywhere(tmp_path, capsys):
         httpd.shutdown()
         httpd.server_close()
         db.close()
-    assert set(web) == set(cli) == {"posted", "transactions"}
+    assert set(web) == {"posted", "transactions"}
     assert web["posted"] == len(web["transactions"])
 
 

@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from breadsched.cli.main import main
 from breadsched.gen.db.sqlite import SCHEMA_VERSION, DbSQLite
 from breadsched.gen.lib import (
     Account,
@@ -375,71 +374,3 @@ class TestSchema16:
         with sqlite3.connect(path) as raw:
             [(blob,)] = raw.execute("SELECT blob FROM scheduled").fetchall()
         assert not {"amount_changes", "seasonal_amounts"} & set(json.loads(blob))
-
-
-def test_the_command_line_lists_adds_and_removes_versions(tmp_path, capsys):
-    path = tmp_path / "book.breadsched"
-    assert main(["init", str(path)]) == 0
-    db = DbSQLite()
-    db.load(str(path))
-    accounts = {db.full_name(a): a.handle for a in db.iter_accounts()}
-    with db.transaction("Rent") as txn:
-        db.add_scheduled(
-            ScheduledTransaction(
-                name="Rent",
-                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-                splits=[
-                    ScheduledSplit(accounts["Expenses"], Money("1800")),
-                    ScheduledSplit(accounts["Assets"], Money("-1800")),
-                ],
-            ),
-            txn,
-        )
-    db.close()
-    capsys.readouterr()
-
-    def run(*argv) -> dict:
-        assert main(["scheduled-versions", str(path), "Rent", *argv, "--json"]) == 0
-        return json.loads(capsys.readouterr().out)
-
-    assert run()["versions"] == []
-    # Without legs, a month's version starts as every leg base * 1.0.
-    december = run("--add", "month:dec")["versions"]
-    assert [(leg["formula"], leg.get("direction", 1)) for leg in december[0]["splits"]] == [
-        ("base * 1.0", 1),
-        ("base * 1.0", -1),
-    ]
-    added = run(
-        "--add",
-        "from:2027-01-01",
-        "--leg",
-        "Expenses=base * 1.1",
-        "--leg",
-        "Assets=-base * 1.1",
-    )["versions"]
-    assert [item["label"] for item in added] == ["from 2027-01-01", "every December"]
-    assert added[0]["account_names"] == ["Expenses", "Assets"]
-    assert run("--remove", "month:12")["versions"][0]["label"] == "from 2027-01-01"
-    assert main(["scheduled-versions", str(path), "Rent"]) == 0
-    text = capsys.readouterr().out
-    assert "from 2027-01-01" in text and "base * 1.1  (decrease)" in text
-    # Refusals: an unbalanced version, a missing version, and legs without --add.
-    assert (
-        main(
-            [
-                "scheduled-versions",
-                str(path),
-                "Rent",
-                "--add",
-                "once:2026-03-01",
-                "--leg",
-                "Expenses=10",
-                "--leg",
-                "Assets=-20",
-            ]
-        )
-        != 0
-    )
-    assert main(["scheduled-versions", str(path), "Rent", "--remove", "once:2026-03-01"]) != 0
-    assert main(["scheduled-versions", str(path), "Rent", "--leg", "Expenses=1"]) != 0
-    assert main(["scheduled-versions", str(path), "Rent", "--add", "weekly:3"]) != 0

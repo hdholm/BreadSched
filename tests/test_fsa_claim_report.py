@@ -200,30 +200,6 @@ def test_a_book_without_claims_has_no_alerts(db, book):
     assert claim_report(db, as_of=AS_OF).groups == ()
 
 
-def test_the_command_line_reports_claims_and_attention(db, claims, tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-
-    path = tmp_path / "claims.breadsched"
-    db.backup_to(str(path))
-    assert main(["claims", str(path), "--as-of", "2027-09-10", "--by", "provider"]) == 0
-    out = capsys.readouterr().out
-    assert "Provider" in out and "Clinic" in out and "Pharmacy" in out
-    assert "Needs attention:" in out
-    assert "Claim by 2027-09-30: 300.00 still to reimburse" in out
-    assert main(["claims", str(path), "--as-of", "2027-09-10", "--attention", "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert len(payload["claims"]) == 3
-    assert {code["code"] for claim in payload["claims"] for code in claim["attention"]} == {
-        "eob",
-        "deadline",
-        "rejected",
-        "over",
-    }
-    assert main(["claims", str(path), "--status", "bogus"]) != 0
-
-
 def test_the_dashboard_lists_every_claim_of_an_open_benefit_year(db, claims):
     """#366: settled claims stay listed while their year can still be claimed."""
     _health, _spouse, made = claims

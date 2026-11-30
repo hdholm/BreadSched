@@ -7894,12 +7894,18 @@ class TestGuideRoute:
         status, overview = client.get("/api/guide")
         assert status == 200 and overview["part"] == "overview"
         assert overview["markdown"] == read_guide("overview")
-        assert [item["part"] for item in overview["parts"]] == ["overview", "desktop", "web", "cli"]
+        assert [item["part"] for item in overview["parts"]] == ["overview", "desktop", "web"]
         assert overview["files"]["desktop.md"] == "desktop"
         status, web = client.get("/api/guide?part=web")
         assert status == 200 and web["markdown"].startswith("# Browser guide")
         assert overview["anchor"] is None
-        for query in ("part=missing", "other=1", "topic=missing", "topic=payroll&part=web"):
+        for query in (
+            "part=missing",
+            "part=cli",
+            "other=1",
+            "topic=missing",
+            "topic=payroll&part=web",
+        ):
             with pytest.raises(urllib.error.HTTPError) as caught:
                 client.get(f"/api/guide?{query}")
             assert caught.value.code == 400

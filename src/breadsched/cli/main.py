@@ -1,8 +1,11 @@
-"""Command line interface.
+"""Command line interface: starting BreadSched and the work it has no window for.
 
-Every subcommand is a thin shell over the engine layer, and every one of them
-supports ``--json``, so the CLI doubles as the scripting interface: the same code
-path that prints a table for a person emits structured output for a cron job.
+The desktop and the browser are where a book is used. The command line starts
+them (``gui``, ``web``, ``serve``), and keeps what has no window, or is run by a
+script: creating, checking, migrating, backing up, and restoring a book; the
+server's users, tokens, and sharing; GnuCash conversion, import, export, and
+write-back; fetching online quotes; and printing a report. Every subcommand
+supports ``--json``.
 
 This module only builds the parser and dispatches. Each area's subcommands, with
 their parsers and handlers, live in a ``cli/*_commands.py`` module listed in
@@ -20,18 +23,10 @@ from ..api import ApiError
 from ..gen.db.base import DbError
 from ..gen.utils import logs
 from . import (
-    benefit_commands,
     book_commands,
     breadlet_commands,
-    categorization_commands,
-    find_commands,
     import_commands,
-    investment_commands,
-    ledger_commands,
-    plan_commands,
-    projection_commands,
     quote_commands,
-    tax_commands,
     user_commands,
 )
 from .common import CommandError
@@ -44,14 +39,6 @@ __all__ = ["main", "build_parser"]
 COMMAND_MODULES = (
     book_commands,
     import_commands,
-    ledger_commands,
-    find_commands,
-    categorization_commands,
-    plan_commands,
-    benefit_commands,
-    projection_commands,
-    investment_commands,
-    tax_commands,
     breadlet_commands,
     quote_commands,
     user_commands,

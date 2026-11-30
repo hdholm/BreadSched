@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import argparse
 
-from ..gen.services.quotes import SetQuoteSource, StoreQuotes
+from ..gen.services.quotes import StoreQuotes
 from ..gen.utils.settings import Settings
 from ..plugins.quotes import (
     OnlineQuotes,
     alphavantage_key,
     finance_quote_info,
     quote_source_choices,
-    quote_source_warning,
 )
 from ..presentation import price_text
-from .common import AddCommand, CommandError, add_server_options, book_api, emit, table
+from .common import AddCommand, add_server_options, book_api, emit, table
 
 
 def _fetcher() -> OnlineQuotes:
@@ -93,28 +92,6 @@ def cmd_quotes(args: argparse.Namespace) -> int:
         return 1 if update.failures and not update.stored else 0
 
 
-def cmd_quote_source(args: argparse.Namespace) -> int:
-    with book_api(args, "w") as book:
-        wanted = args.commodity.strip().upper()
-        matches = [
-            item for item in book.quote_plan().commodities if item.mnemonic.upper() == wanted
-        ]
-        if not matches:
-            raise CommandError(f"no commodity {args.commodity!r}")
-        if len(matches) > 1:
-            raise CommandError(f"{args.commodity!r} names {len(matches)} commodities")
-        source = book.set_quote_source(SetQuoteSource(matches[0].handle, args.source or ""))
-        warning = quote_source_warning(source, finance_quote_info())
-        emit(
-            {"commodity": matches[0].mnemonic, "source": source, "warning": warning},
-            args,
-            f"{matches[0].mnemonic}: "
-            + (f"online quotes from {source}" if source else "no online quotes")
-            + (f"\nWarning: {warning}" if warning else ""),
-        )
-        return 0
-
-
 def register(add: AddCommand) -> None:
     """Add the online quote subcommands."""
     quotes = add("quotes", "Fetch online quotes for every commodity that has a quote source")
@@ -126,12 +103,3 @@ def register(add: AddCommand) -> None:
     )
     add_server_options(quotes)
     quotes.set_defaults(func=cmd_quotes)
-    source = add(
-        "quote-source",
-        "Choose where a commodity's online quotes come from (tsp, alphavantage, currency, "
-        "or a Finance::Quote method); leave it out to stop online quotes",
-    )
-    source.add_argument("commodity", help="the commodity's symbol, such as G or VTSAX")
-    source.add_argument("source", nargs="?", default="", help="the quote source")
-    add_server_options(source)
-    source.set_defaults(func=cmd_quote_source)

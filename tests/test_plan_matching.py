@@ -172,39 +172,6 @@ def test_the_window_from_a_transaction_offers_each_leg_its_own_occurrences(db, b
     assert [leg.memo for leg in view.legs] == ["bread", ""]
 
 
-def test_the_command_line_allocates_part_of_a_leg_and_closes_an_occurrence(
-    db, book, tmp_path, capsys
-):
-    import json
-
-    from breadsched.cli.main import main
-
-    groceries = _estimate(db, book, "Groceries", book.groceries, "600")
-    receipt = _receipt(db, book, date(2026, 6, 5), (book.groceries, "50", ""))
-    key = groceries.occurrence_key(JUNE)
-    path = tmp_path / "match.breadsched"
-    db.backup_to(str(path))
-
-    assert main(["plan-allocate", str(path), receipt.handle[:10], key, "--amount", "30"]) == 0
-    out = capsys.readouterr().out
-    assert "[0] Expenses:Groceries  50.00  unallocated 20.00" in out
-    assert f"→ {key}  30.00" in out
-    assert main(["plan-allocate", str(path), f"{receipt.handle}:0", key, "--json"]) == 0
-    [leg] = json.loads(capsys.readouterr().out)["legs"]
-    assert leg["unallocated"] == "0.00"
-    assert main(["plan-allocate", str(path), receipt.handle, key, "--amount", "99"]) != 0
-    capsys.readouterr()
-
-    assert main(["plan-close", str(path), key]) == 0
-    assert "closed; expected 600.00, applied 50.00, remaining 550.00" in capsys.readouterr().out
-    assert main(["plan-close", str(path), key, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["closed_early"] is True
-    # Reopened, it is no longer closed early, though June's period has ended.
-    assert main(["plan-close", str(path), key, "--reopen", "--json"]) == 0
-    reopened = json.loads(capsys.readouterr().out)
-    assert (reopened["closed_early"], reopened["closed"]) == (False, True)
-
-
 def test_a_split_counted_in_part_is_still_offered_its_occurrence_for_the_rest(db, book):
     groceries = _estimate(db, book, "Groceries", book.groceries, "600")
     key = groceries.occurrence_key(JUNE)

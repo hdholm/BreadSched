@@ -31,9 +31,8 @@ from payee rules can hold one). `services/categorization.py` validates rules (a
 non-empty key, a non-placeholder income or expense category, no duplicate key, a
 valid position) and applies accepted proposals by
 recomputing them and replacing only the placeholder split's account, keeping its
-value, memo, and handle, in one undo step. GTK's Rules dialog, the web **Rules**
-view (`web/rules_resource.py`), and `breadsched rules` are adapters over this
-service.
+value, memo, and handle, in one undo step. GTK's Rules dialog and the web **Rules**
+view (`web/rules_resource.py`) are adapters over this service.
 
 ## Tags and linked documents
 
@@ -121,7 +120,7 @@ earlier reimbursements and write-offs, what the scenario expects, the shortfall,
 and `net_cost = gross − reimbursed − expected`; `Projection.reimbursements` carries
 it and `presentation.reimbursement_outlook_text` words it for GTK (projection
 notes), the browser (`reimbursements` and `reimbursement_notes` on the projection
-payload), print, and `project`. `services.scenarios.set_reimbursement_override`
+payload), and print. `services.scenarios.set_reimbursement_override`
 refuses a receivable not currently expected, an amount outside zero to what is owed,
 and a past date, and clears the change when both are empty; deleting a receivable
 drops every scenario's change to it in the same undo step. The GTK receivables
@@ -339,8 +338,8 @@ cash-like.
   older ones still open or needing attention) is what the GTK and web FSA
   Dashboards list.
 
-The GTK claims dialog, the web claim editor (`web/fsa_claim_resource.py`), and
-`breadsched claims` only parse input and render these results.
+The GTK claims dialog and the web claim editor (`web/fsa_claim_resource.py`) only
+parse input and render these results.
 
 ## Statement reconciliation
 

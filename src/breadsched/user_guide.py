@@ -1,10 +1,10 @@
 """The packaged user guide: an overview plus one part per interface (#181).
 
-``USER_GUIDE.md`` is the interface-neutral overview; ``guide/desktop.md``,
-``guide/web.md``, and ``guide/cli.md`` give each interface's steps. Every interface
-shows all four parts through this module, so relative Markdown links between the
-files (which also work when browsing the repository) resolve to a part and heading
-the same way everywhere.
+``USER_GUIDE.md`` is the interface-neutral overview, with the command line in its
+own section; ``guide/desktop.md`` and ``guide/web.md`` give the steps for the two
+interfaces a book is used in. Every interface shows all three parts through this
+module, so relative Markdown links between the files (which also work when browsing
+the repository) resolve to a part and heading the same way everywhere.
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ GUIDE_PARTS: tuple[GuidePart, ...] = (
     GuidePart("overview", "Overview", "USER_GUIDE.md"),
     GuidePart("desktop", "Desktop", "guide/desktop.md"),
     GuidePart("web", "Browser", "guide/web.md"),
-    GuidePart("cli", "Command line", "guide/cli.md"),
 )
 
 _BY_ID = {part.id: part for part in GUIDE_PARTS}

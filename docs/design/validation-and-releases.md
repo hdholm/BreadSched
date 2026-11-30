@@ -132,7 +132,7 @@ pixels as 32-bit bitmaps, which NSIS and every Windows shell read; a test decode
 each and requires it to match the packaged PNG. CI builds the
 Flatpak from the checkout, installs it from a local repository, validates the
 desktop files with `desktop-file-validate` and `appstreamcli`, and, with the network
-unshared, runs the CLI (Dashboard, CSV export, backup, restore, imported-book
+unshared, runs the CLI (a Dashboard report, CSV export, backup, restore, imported-book
 integrity, competing-writer lock) and `scripts/flatpak_gtk_smoke.py` (every view,
 every guide part, the icon, settings under `~/.var/app/<id>/config`, and each
 printable report through `Gtk.PrintOperation` to PDF).

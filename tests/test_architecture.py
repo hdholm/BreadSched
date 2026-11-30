@@ -561,21 +561,6 @@ class TestServiceBoundaries:
         )
 
     @pytest.mark.parametrize(
-        ("function_name", "service_call"),
-        (
-            ("cmd_plan_resolve", "match_review"),
-            ("cmd_plan_reject", "reject_review"),
-            ("cmd_plan_unexpected", "mark_review_unexpected"),
-        ),
-    )
-    def test_cli_review_mutations_use_typed_services(self, function_name, service_call):
-        calls = calls_in_function(SRC / "cli/plan_commands.py", function_name)
-        assert service_call in calls
-        assert calls.isdisjoint(
-            {"actualize_transaction", "reject_candidate", "mark_unexpected", "db.transaction"}
-        )
-
-    @pytest.mark.parametrize(
         ("relative", "class_name", "method_name", "service_call"),
         (
             (
@@ -624,13 +609,6 @@ class TestServiceBoundaries:
     ):
         calls = calls_in_method(SRC / relative, class_name, method_name)
         assert service_call in calls
-        assert calls.isdisjoint(
-            {"add_scenario", "commit_scenario", "remove_scenario", "db.transaction"}
-        )
-
-    def test_cli_scenario_lifecycle_uses_typed_services(self):
-        calls = calls_in_function(SRC / "cli/projection_commands.py", "cmd_scenario")
-        assert {"save_scenario", "delete_scenario"} <= calls
         assert calls.isdisjoint(
             {"add_scenario", "commit_scenario", "remove_scenario", "db.transaction"}
         )
@@ -694,21 +672,6 @@ class TestServiceBoundaries:
             assert "set_metadata" not in calls
 
     @pytest.mark.parametrize(
-        ("function_name", "service_call"),
-        (
-            ("cmd_add", "save_transaction"),
-            ("cmd_edit", "save_transaction"),
-            ("cmd_delete", "delete_transaction"),
-        ),
-    )
-    def test_cli_transaction_mutations_use_typed_services(self, function_name, service_call):
-        calls = calls_in_function(SRC / "cli/ledger_commands.py", function_name)
-        assert service_call in calls
-        assert calls.isdisjoint(
-            {"add_transaction", "commit_transaction", "remove_transaction", "db.transaction"}
-        )
-
-    @pytest.mark.parametrize(
         ("relative", "class_name", "method_name", "service_call"),
         (
             ("gui/register_sheet.py", "RegisterSheet", "_save_transaction", "save_transaction"),
@@ -749,19 +712,6 @@ class TestServiceBoundaries:
             {"add_account", "commit_account", "remove_account", "db.transaction"}
         )
 
-    def test_cli_account_mutations_use_typed_services(self):
-        calls = calls_in_function(SRC / "cli/ledger_commands.py", "cmd_account")
-        assert {"save_account", "delete_account"} <= calls
-        assert calls.isdisjoint(
-            {
-                "add_account",
-                "commit_account",
-                "remove_account",
-                "add_transaction",
-                "db.transaction",
-            }
-        )
-
     @pytest.mark.parametrize(
         ("relative", "class_name", "method_name", "service_call"),
         (
@@ -788,14 +738,6 @@ class TestServiceBoundaries:
         assert service_call in calls
         assert calls.isdisjoint(
             {"duplicate_saved_definition", "delete_definition", "db.transaction"}
-        )
-
-    def test_cli_estimate_writes_use_schedule_services(self):
-        calls = calls_in_function(SRC / "cli/plan_commands.py", "cmd_estimate")
-        # Through the book server, so they work while a server holds the book (#358).
-        assert {"book_api", "save_fixed_schedule", "delete_schedule"} <= calls
-        assert calls.isdisjoint(
-            {"open_book", "save_schedule", "add_scheduled", "remove_scheduled", "db.transaction"}
         )
 
 
@@ -1478,10 +1420,6 @@ class TestBookServerBoundaries:
         ("relative", "functions"),
         [
             (
-                "cli/plan_commands.py",
-                ("cmd_due_review", "cmd_scheduled_next", "cmd_scheduled_advance", "cmd_scheduled"),
-            ),
-            (
                 "web/schedule_resource.py",
                 (
                     "due_review",
@@ -1503,9 +1441,7 @@ class TestBookServerBoundaries:
             ),
             ("gui/dialogs/schedule_dialog.py", ("_on_save",)),
             ("gui/dialogs/account_dialog.py", ("_on_save", "_on_delete")),
-            ("cli/categorization_commands.py", ("cmd_rules", "cmd_tags")),
             ("web/attachment_resource.py", ("transaction_tags",)),
-            ("cli/benefit_commands.py", ("cmd_goals",)),
             (
                 "web/reconciliation_resource.py",
                 (
@@ -1518,24 +1454,13 @@ class TestBookServerBoundaries:
                 ),
             ),
             ("web/register_entry_resource.py", ("register_cleared_toggle",)),
-            ("cli/projection_commands.py", ("cmd_scenario", "cmd_drawdown")),
-            ("cli/plan_commands.py", ("cmd_payroll",)),
-            ("cli/import_commands.py", ("cmd_import_review",)),
-            ("cli/investment_commands.py", ("cmd_sale_lots",)),
-            ("cli/tax_commands.py", ("cmd_tax_marks",)),
-            ("cli/investment_commands.py", ("cmd_holdings", "cmd_realized_gains")),
-            ("cli/tax_commands.py", ("cmd_tax_year",)),
             ("web/holdings_resource.py", ("holdings", "realized_gains_report")),
             ("web/tax_resource.py", ("tax_year_report",)),
             ("gui/dialogs/holdings_dialog.py", ("refresh",)),
             ("gui/dialogs/realized_gains_dialog.py", ("__init__", "refresh")),
             ("gui/dialogs/tax_year_dialog.py", ("refresh",)),
-            ("cli/plan_commands.py", ("cmd_jars",)),
             ("web/jars_resource.py", ("jars_report",)),
             ("gui/dialogs/budget_jars_dialog.py", ("refresh",)),
-            ("cli/projection_commands.py", ("cmd_dashboard",)),
-            ("cli/plan_commands.py", ("cmd_activity", "cmd_scheduled")),
-            ("cli/benefit_commands.py", ("_receivable_costs",)),
             (
                 "web/entry_input_resource.py",
                 ("entry_amount", "entry_trade", "entry_accounts", "entry_num"),
@@ -1558,7 +1483,6 @@ class TestBookServerBoundaries:
             ("gui/views/plan.py", ("set_db", "_on_apply")),
             ("web/schedule_resource.py", ("historical_estimates", "historical_estimate_accept")),
             ("gui/dialogs/historical_estimates_dialog.py", ("_reload",)),
-            ("cli/plan_commands.py", ("_estimate_suggestions",)),
             ("web/dashboard_resource.py", ("dashboard_report",)),
             ("web/find_resource.py", ("find",)),
             (
@@ -1572,24 +1496,19 @@ class TestBookServerBoundaries:
             ("web/csv_import_resource.py", ("csv_inspect", "csv_preview", "csv_import")),
             ("web/import_resource.py", ("import_local", "import_defaults")),
             ("web/plan_detail_resource.py", ("plan_detail_report",)),
-            ("cli/find_commands.py", ("cmd_find",)),
             ("gui/dialogs/find_dialog.py", ("find",)),
             ("gui/views/dashboard.py", ("refresh",)),
-            ("cli/quote_commands.py", ("cmd_quotes", "cmd_quote_source")),
+            ("cli/quote_commands.py", ("cmd_quotes",)),
             ("web/loan_resource.py", ("loan_options", "loan_preview", "loan_save")),
             ("gui/dialogs/loan_dialog.py", ("_on_save",)),
-            ("cli/ledger_commands.py", ("cmd_rate",)),
             ("web/currency_quote_resource.py", ("save_currency_quote",)),
             ("gui/dialogs/exchange_rate_dialog.py", ("save",)),
             ("web/dashboard_resource.py", ("dashboard_config_save",)),
             ("gui/dialogs/dashboard_settings.py", ("save",)),
-            ("cli/categorization_commands.py", ("cmd_attachments",)),
-            ("cli/projection_commands.py", ("cmd_net_worth", "cmd_net_worth_change")),
             ("web/net_worth_resource.py", ("net_worth_change", "net_worth_history")),
             ("web/plan_resource.py", ("plan_report",)),
             ("web/expense_resource.py", ("expense_report",)),
             ("gui/views/plan.py", ("refresh",)),
-            ("cli/projection_commands.py", ("cmd_project", "cmd_compare")),
             (
                 "web/projection_resource.py",
                 (
@@ -1625,17 +1544,6 @@ class TestBookServerBoundaries:
             ("gui/viewmanager.py", ("prompt_for_held_imports",)),
             ("gui/dialogs/import_dialog.py", ("present_held_review",)),
             (
-                "cli/plan_commands.py",
-                (
-                    "cmd_review",
-                    "cmd_plan_unresolved",
-                    "cmd_plan_matches",
-                    "cmd_plan_resolve",
-                    "cmd_plan_reject",
-                    "cmd_plan_unexpected",
-                ),
-            ),
-            (
                 "web/review_resource.py",
                 (
                     "review",
@@ -1657,10 +1565,6 @@ class TestBookServerBoundaries:
                     "_on_unexpected",
                     "do_attach",
                 ),
-            ),
-            (
-                "cli/benefit_commands.py",
-                ("cmd_claims", "_claim_link_proposals", "_fsa_years"),
             ),
             (
                 "web/fsa_claim_resource.py",
@@ -1796,18 +1700,6 @@ class TestBookServerBoundaries:
                 ("refresh", "add_rule", "move", "delete", "accept_selected"),
             ),
             (
-                "cli/ledger_commands.py",
-                (
-                    "cmd_add",
-                    "cmd_edit",
-                    "cmd_delete",
-                    "cmd_register",
-                    "cmd_balance",
-                    "cmd_accounts",
-                    "cmd_account",
-                ),
-            ),
-            (
                 "web/account_resource.py",
                 (
                     "accounts",
@@ -1827,7 +1719,7 @@ class TestBookServerBoundaries:
             ),
             ("gui/dialogs/projection_detail_dialog.py", ("_render",)),
             ("gui/views/plan.py", ("_plan_bounds", "_populate_scenarios")),
-            ("cli/import_commands.py", ("cmd_import", "cmd_infer")),
+            ("cli/import_commands.py", ("cmd_import",)),
             (
                 "gui/viewmanager.py",
                 ("_refresh_status", "_account_record", "_scenario_exists", "open_register_tab"),
@@ -2021,14 +1913,6 @@ class TestCliBoundaries:
         }
         assert handlers and handlers <= defined
 
-    def test_rules_tags_and_attachments_have_their_own_module(self):
-        tree = ast.parse((SRC / "cli" / "categorization_commands.py").read_text(encoding="utf-8"))
-        defined = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-        assert {"cmd_rules", "cmd_tags", "cmd_attachments"} <= defined
-        ledger = ast.parse((SRC / "cli" / "ledger_commands.py").read_text(encoding="utf-8"))
-        ledger_defined = {node.name for node in ledger.body if isinstance(node, ast.FunctionDef)}
-        assert ledger_defined.isdisjoint({"cmd_rules", "cmd_tags", "cmd_attachments"})
-
     def test_shared_helpers_depend_on_no_command_module(self):
         tree = ast.parse((SRC / "cli" / "common.py").read_text(encoding="utf-8"))
         local = [
@@ -2042,7 +1926,34 @@ class TestCliBoundaries:
         parser = build_parser()
         actions = [a for a in parser._actions if a.dest == "command"]
         choices = actions[0].choices
-        assert {"init", "import", "add", "scheduled", "claims", "project"} <= set(choices)
+        # The command line starts BreadSched and keeps what has no window; the
+        # desktop and the browser do the rest. A command the browser can do is not
+        # added back here.
+        assert set(choices) == {
+            "init",
+            "sample",
+            "backup",
+            "restore",
+            "migrate",
+            "verify",
+            "guide",
+            "export",
+            "attachment-folders",
+            "gnucash",
+            "web",
+            "serve",
+            "gui",
+            "import",
+            "gnucash-writeback",
+            "breadlets",
+            "report",
+            "quotes",
+            "users",
+            "password",
+            "two-step",
+            "token",
+            "share",
+        }
         assert all(callable(sub.get_default("func")) for sub in choices.values())
 
 

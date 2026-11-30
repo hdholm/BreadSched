@@ -57,7 +57,7 @@ separate `source_notes`) is joined on loading, GnuCash's first and BreadSched's
 after a blank line (once if equal), with the digest of the GnuCash text.
 
 That ownership boundary is enforced at edit time as well as import time. GTK and
-CLI refuse changes to an imported account's source-controlled name, parent, code,
+web refuse changes to an imported account's source-controlled name, parent, code,
 description, commodity/SCU, placeholder, and hidden state. Local planning fields
 remain editable. This prevents a successful local edit from appearing durable only
 to be silently replaced by the next source refresh.
@@ -126,7 +126,8 @@ updated inside the import transaction, so a failed/rolled-back import cannot cla
 that an issue was introduced or resolved. A later run can consequently distinguish
 new, repeated, and now-resolved source problems without parsing warning prose.
 
-Import initiation is an application-service workflow shared by CLI, GTK, and web.
+Import initiation is an application-service workflow shared by CLI, GTK, and web
+(CSV statements by GTK and web only).
 The typed request owns source preflight, importer selection, explicit format
 overrides, execution options, and recording the last successful source. Adapters
 retain only transport parsing, background-job presentation, and result rendering;
@@ -139,8 +140,8 @@ skipped records by reason, most frequent first, as `ImportProblem` values with t
 count and the first three subjects; `detail()` writes one line per reason with
 those examples (each cut to 60 characters) and then only the notices, so a file
 with hundreds of rejected rows no longer buries the warnings that matter under one
-line per row. The CLI's JSON and the browser's import and CSV import responses
-carry `problems` too, and the CLI adds `notices`.
+line per row. The CLI's import JSON and the browser's import and CSV import
+responses carry `problems` too, and the CLI adds `notices`.
 
 Transaction deletion synchronization uses a separate complete-scan inventory keyed
 by the stable GnuCash chart-root identity, with the canonical source path only as a
@@ -204,7 +205,7 @@ owns the rule and the importer's shared sink applies it to SQLite and XML books:
   account, value, or quantity would change or disappear. Reopening that statement
   first keeps `verify` and statement reopening consistent.
 - GTK presents the batch when a book opens (before the due-schedule review) and
-  after an import that held changes; web and CLI expose the same service.
+  after an import that held changes; web exposes the same service.
 - A source deletion of a transaction with any Reconciled split (reconciled in
   GnuCash or BreadSched) is held too, as a `HeldChange` with `deleted` set, the
   fixed fingerprint `deleted`, and no incoming version. Its GUID stays in the
@@ -514,9 +515,7 @@ The shared manual FX quote write accepts exact source and target currency handle
 a date, and a positive target-units-per-source-unit rate. One BreadSched-owned
 quote per pair and date is updated in a database transaction, never by overwriting
 an imported quote. The existing as-of read prefers a same-day manual quote, then
-the imported quote if the manual entry is undone. CLI rate entry resolves an exact
-currency handle or a unique currency mnemonic and reports an exact rational rate;
-ambiguous codes require a handle. The web write adapter accepts currency handles,
+the imported quote if the manual entry is undone. The web write adapter accepts currency handles,
 textual exact rates, and an ISO date, then delegates validation and the complete
 transaction to the shared valuation operation. The Accounts control refreshes
 existing quote evidence and missing-quote displays after saving. The GTK Accounts

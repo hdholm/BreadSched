@@ -166,33 +166,6 @@ def test_web_lists_holdings_and_refuses_a_bad_date(db, book):
         holdings(Api(db), QueryParams("as_of=soon"))
 
 
-def test_cli_prints_lots_and_json(db, book, tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
-
-    path = tmp_path / "holdings.breadsched"
-    db.backup_to(str(path))
-    file_db = DbSQLite()
-    file_db.load(str(path))
-    try:
-        account, _fund_commodity, usd = _fund(file_db, book)
-        _trade(file_db, account, usd, book.checking, date(2025, 1, 1), "2", "200")
-        _trade(file_db, account, usd, book.checking, date(2025, 5, 1), "-1", "-150")
-    finally:
-        file_db.close()
-
-    assert main(["holdings", str(path), "--lots"]) == 0
-    text = capsys.readouterr().out
-    assert "Assets:Index holding: 1 shares cost 100.00; realized 2025: 50.00." in text
-    assert "sold 2025-05-01: 1 shares for 150.00, cost 100.00, gain 50.00" in text
-    assert "note: no market quote, so there is no unrealized gain" in text
-    assert main(["holdings", str(path), "--json"]) == 0
-    [row] = json.loads(capsys.readouterr().out)
-    assert row["realized_by_year"] == {"2025": "50.00"}
-
-
 def _use_average(db, account):
     from breadsched.gen.services import SaveAccount, save_account
 
@@ -237,11 +210,9 @@ def test_an_unknown_method_is_refused_and_the_account_kept(db, book):
     assert db.get_account(account.handle).investment.cost_basis_method == "fifo"
 
 
-def test_web_and_cli_choose_the_method(db, book, tmp_path, capsys):
+def test_the_browser_chooses_the_method(db, book):
     import pytest
 
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
     from breadsched.web.account_resource import account_cost_basis_save
     from breadsched.web.context import Api
 
@@ -256,26 +227,6 @@ def test_web_and_cli_choose_the_method(db, book, tmp_path, capsys):
     assert db.get_account(account.handle).investment.cost_basis_method == "average"
     with pytest.raises(ValueError, match="Investment or Retirement"):
         account_cost_basis_save(api, {"handle": book.checking, "method": "average"})
-
-    path = tmp_path / "method.breadsched"
-    db.backup_to(str(path))
-    assert (
-        main(
-            ["account", str(path), "edit", "--name", "Assets:Index holding", "--cost-basis", "fifo"]
-        )
-        == 0
-    )
-    assert (
-        main(["account", str(path), "edit", "--name", "Assets:Checking", "--cost-basis", "fifo"])
-        == 2
-    )
-    capsys.readouterr()
-    reopened = DbSQLite()
-    reopened.load(str(path), mode="r")
-    try:
-        assert reopened.get_account(account.handle).investment.cost_basis_method == "fifo"
-    finally:
-        reopened.close()
 
 
 def _second_holding(db, book, fund, name="IRA holding"):
@@ -433,9 +384,7 @@ def test_a_same_day_exchange_both_ways_is_not_matched(db, book):
     assert any("moved both ways with Assets:IRA holding" in note for note in source.problems)
 
 
-def test_moves_are_worded_for_every_interface(db, book, tmp_path, capsys):
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
+def test_moves_are_worded_for_every_interface(db, book):
     from breadsched.presentation import lot_move_text
     from breadsched.web.context import Api
     from breadsched.web.holdings_resource import holdings
@@ -460,16 +409,6 @@ def test_moves_are_worded_for_every_interface(db, book, tmp_path, capsys):
     payload = holdings(Api(db), QueryParams(""))
     texts = [move["text"] for item in payload["holdings"] for move in item["moves"]]
     assert "moved in 2025-06-01 from Assets:Index holding: 4 shares, cost 200.00" in texts
-
-    path = tmp_path / "moves.breadsched"
-    db.backup_to(str(path))
-    assert main(["holdings", str(path), "--lots"]) == 0
-    text = capsys.readouterr().out
-    assert "  share split 2025-03-01: 10 shares became 20" in text
-    assert "  moved out 2025-06-01 to Assets:IRA holding: 4 shares, cost 200.00" in text
-    reopened = DbSQLite()
-    reopened.load(str(path), mode="r")
-    reopened.close()
 
 
 def test_holdings_chart_draws_each_holdings_own_cost_market_and_gain(db, book):

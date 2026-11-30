@@ -761,9 +761,10 @@ formatted group totals.
 
 ## Packaged guide
 
-The guide is split by interface so that desktop menus, browser pages, and
-command options are not mixed in one text, while every interface still shows all
-four parts. `breadsched.user_guide` (no GTK import) owns the part list, reads each
+The guide is split by interface so that desktop menus and browser pages are not
+mixed in one text, while every interface still shows all three parts; the command
+line, which only starts the interfaces and does the work that has no window, is a
+section of the overview. `breadsched.user_guide` (no GTK import) owns the part list, reads each
 part from the installed package, forms GitHub-style heading anchors
 (`heading_slug`), and resolves relative Markdown links by file name
 (`resolve_link`), so the links between files work the same in the repository, the
@@ -790,7 +791,8 @@ fails on any link to a missing part or heading.
   reads `GET /api/guide?topic=` for the browser part and its `anchor`, so an open
   dialog or form keeps its contents. Tests require every heading to exist in both
   parts and every topic used by either interface to be in the table.
-- `breadsched guide [overview|desktop|web|cli]` prints a part; `--list` names them.
+- `breadsched guide [overview|desktop|web]` prints a part; `--list` names them. The
+  command line has no part of its own: it is a section of the overview.
 
 The Markdown files remain the only content source: each surface performs a
 deliberately conservative presentation transform instead of maintaining a second

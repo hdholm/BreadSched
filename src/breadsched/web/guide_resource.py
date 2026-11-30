@@ -1,6 +1,6 @@
 """HTTP output for the packaged user guide (#181).
 
-The browser's **Guide** page reads any of the four parts through the shared
+The browser's **Guide** page reads any of the three parts through the shared
 ``breadsched.user_guide`` module, the same Markdown the desktop and command line
 show.
 """

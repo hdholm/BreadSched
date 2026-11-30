@@ -97,8 +97,7 @@ without turning widget helpers into a second workflow implementation.
 
 Schedule duplication and deletion also use this service boundary. Exact copies retain
 editor-protected custom structure, while deletion rejects stale identities and live
-scenario references before removing the baseline definition. Historical-estimate CLI
-writes use the same generic schedule save/delete contracts as interactive editors.
+scenario references before removing the baseline definition.
 
 Transaction creation and editing likewise submit ``TransactionInput`` and
 ``TransactionSplitInput`` values. The transaction service reconstructs editable
@@ -109,8 +108,8 @@ and required whenever an account commodity differs from the transaction currency
 The service also enforces the hidden-account retention rule, validates investment
 classifications, and owns the complete write transaction. An optional FSA claim
 attachment is committed inside that same boundary, so an invalid attachment cannot
-leave an otherwise successful ledger posting behind. CLI posting/edit/delete and
-GTK quick posting/deletion use the same boundary as the full GTK editor and web.
+leave an otherwise successful ledger posting behind. GTK quick posting/deletion
+uses the same boundary as the full GTK editor and web.
 GTK and web translate stable service errors through shared presentation-owned
 wording; service error codes and field paths contain no English API prose.
 
@@ -194,17 +193,16 @@ their sanitized correlation-ID response even if a logging handler fails.
 
 `cli/main.py` only builds the argument parser and dispatches: it maps user-fixable
 errors (`CommandError`, `DbError`, a missing or unreadable file) to exit status 2
-without a traceback and configures logging. Each area's subcommands live in one
-module that defines both their parsers, in a `register(add)` function, and their
-handlers: `book_commands` (create, back up, restore, migrate, verify, guide, export,
-read GnuCash, start web or GTK), `import_commands` (book, CSV, held changes,
-write-back, inference), `ledger_commands` (accounts, registers, balances, rates,
-transactions), `categorization_commands` (rules, tags, attachments),
-`investment_commands` (holdings, cost basis, sale lots, and realized gains),
-`tax_commands` (the tax year and its marks), `plan_commands` (schedules,
-Review, due review, Plan matches, activity, budget jars, estimates, paychecks),
-`benefit_commands` (FSA claims, receivables, goals), and `projection_commands`
-(projections, scenarios, comparison, net worth, Dashboard). `cli.common` holds the
+without a traceback and configures logging. A book is used in the desktop and the
+browser; the command line starts them and keeps only the work that has no window or
+that a script runs, so no financial workflow has a third presentation to keep in
+step. Each area's subcommands live in one module that defines both their parsers,
+in a `register(add)` function, and their handlers: `book_commands` (create, sample,
+back up, restore, migrate, verify, guide, export, document folders, read GnuCash,
+start web, serve, or GTK), `import_commands` (file import with its inference
+listing, and GnuCash write-back), `breadlet_commands` (list breadlets, run a
+report), `quote_commands` (fetch online quotes), and `user_commands` (users,
+passwords, two-step sign-in, device tokens, and sharing). `cli.common` holds the
 helpers they share (date parsing, JSON and table output, book and account lookup)
 and imports no command module. Like the web adapters, a command parses arguments
 into a typed service request or engine call and formats the result; architecture
@@ -231,25 +229,22 @@ that.
 Every area goes through it (schedules, accounts, the register, budgets, reports, and
 more):
 
-- the command line's `due-review`, `scheduled-next`, `scheduled-advance`,
-  `scheduled-details`, `scheduled-versions`, and `scheduled --post`, through
-  `open_book_api`;
+- the command line's `import`, `gnucash-writeback`, `quotes`, `report`, and
+  `attachment-folders`, through `book_api`;
 - the browser's due review, next-occurrence, schedule delete and duplicate, and
   post-scheduled routes, through `Api.book`, the server over the request's book;
 - GTK's due review, Enter Next and Skip Next, schedule delete and duplicate, and
   the schedule editor's save, through `api.local.book_server`.
 
 Transaction saves and deletes go through it too, from GTK's register and its one
-transaction editor (in the transaction dialog and in Posted transactions), the browser's register and entry form, and the
-command line's `add`, `edit`, and `delete`. Over `/api/v1`, a save travels in
+transaction editor (in the transaction dialog and in Posted transactions), and the browser's register
+and entry form. Over `/api/v1`, a save travels in
 `api.transaction_codec`'s form; money in the book API's JSON is always exact
 (`api.contract.exact_money`).
 
 The browser's schedule save routes go through the server as well. Over `/api/v1`,
 an editor's typed request travels in `api.schedule_codec`'s lossless, strictly
 decoded JSON form.
-
-Their command-line JSON is therefore the browser's JSON.
 
 Every browser resource now reaches the book through `Api.book`; only the HTTP
 transport's binary document route reads the book it serves, and
@@ -277,13 +272,7 @@ A writable `breadsched serve` or `breadsched web` publishes a server record
 hold several (`api.host`), and a request names its book by id in
 `X-BreadSched-Book`. `api.connect.open_book_api` gives a
 command an explicit `--server`, else the recorded server, else an in-process server.
-So `due-review`, `scheduled-next`, `scheduled-advance`, `scheduled-details`, `scheduled-versions`, `scheduled`, `accounts`,
-`account`, `register`, `balance`, `add`, `edit`, `delete`, `rules`, `tags`, `goals`,
-`receivables`, `scenario`, `drawdown`, `payroll`, `claims`, `review`, the `plan-*`
-review commands, `import-review`, `sale-lots`, `tax-marks`, `quotes`, `quote-source`,
-`rate`, `attachments`, `net-worth`, `net-worth-change`, `project`, `compare`,
-`holdings`, `realized-gains`, `tax-year`, `jars`, `dashboard`, `activity`,
-`gnucash-writeback`, `estimate suggest`, `find`, and `import-csv` work while another
+So `import`, `gnucash-writeback`, `quotes`, `report`, and `attachment-folders` work while another
 process holds the book. `cli.common.book_api` and `add_server_options` give each such command the
 connection and its `--server` and `--token-file` options. `tests/test_book_sharing.py`
 covers the record's life, stale records, the commands through a holding server, an

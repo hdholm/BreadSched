@@ -2,7 +2,8 @@
 
 This part covers the loopback web interface. What each feature does, and the rules
 behind it, is in the [overview](../USER_GUIDE.md). The same work can be done in the
-[Desktop guide](desktop.md), and most of it from the [Command-line guide](cli.md).
+[Desktop guide](desktop.md). The `breadsched` command, which starts this interface,
+is described in the overview's [Command line](../USER_GUIDE.md#command-line) section.
 
 ## Start the web interface
 
@@ -13,7 +14,7 @@ breadsched web household.breadsched
 Then open the address it prints in your browser. The server listens only on this
 computer and serves only its packaged page, script, and stylesheet. Do not expose
 the development web server on an untrusted network. The web interface does not need
-GTK. To create a book first, use the [command line](cli.md#create-and-inspect-books).
+GTK. To create a book first, use the [command line](../USER_GUIDE.md#create-check-and-recover-a-book).
 
 ## Find your way around
 
@@ -27,8 +28,8 @@ other pages; choose one to open it, and choose a page in it:
 - **Book**: **Account** (your sign-in and password), **Verify**, and **Guide**.
 
 A menu's name shows the page you are on while it is one of its pages (for example
-**Ledger: Register**); **Escape** or a click elsewhere closes it. **Guide** shows this guide: choose the overview or the desktop, browser,
-or command-line part, and a link to another part opens it there. **Help** on
+**Ledger: Register**); **Escape** or a click elsewhere closes it. **Guide** shows this guide: choose the overview or the desktop or browser
+part, and a link to another part opens it there. **Help** on
 **Scheduled**, **Payroll**, **Plan**, **Projection**, **Import**, **Rules**, **Reimbursable Expenses**, and **Savings Goals**, and in the CSV statement, write-back,
 reconciliation, due review, held GnuCash changes, Expense Explorer, and net worth
 history sections, opens this guide at that section in a new browser tab, so the
@@ -203,12 +204,12 @@ used before fills in its category, and its amount if you have not typed one.
 that device, and **Saved here** lists what you entered. **Full view** opens the
 complete interface. To use it from a phone or tablet away from this computer, reach
 the book through the TLS reverse proxy described in
-[Share a book with a running server](cli.md#share-a-book-with-a-running-server); add the page to the home screen to
-open it like an app, with BreadSched's icon.
+[Share a book with a running server](../USER_GUIDE.md#share-a-book-with-a-running-server);
+add the page to the home screen to open it like an app, with BreadSched's icon.
 
 A phone or tablet opening the page without the address BreadSched printed asks you to
 **Sign in** with a user name and password (see
-[Users and devices](cli.md#users-and-devices)). The first time, or after
+[Users and devices](../USER_GUIDE.md#users-and-devices)). The first time, or after
 your password was reset, you choose your own password. The device then stays signed
 in: its session lasts 30 days from when you last used it. What you may do depends on
 the role the book's owner gave you; someone given only the entry role uses quick
@@ -271,7 +272,7 @@ missing. Choose **Tags & documents…** on a row to change them. Type tags separ
 by commas and choose **Save tags**. **Attach file** copies the chosen file into the
 book's attachment folder and links it; **Link** links a web address or a file that
 is already in the attachment folder. For safety, the browser cannot link a file
-anywhere else; use **Attach file**, or the desktop or command line, for those.
+anywhere else; use **Attach file**, or the desktop, for those.
 **Open** shows a PDF, image, or text file in a new tab and saves any other kind
 (a web page or script attached here is never run, even at its own address),
 **Relink…** asks where in the attachment folder a moved or missing file is now, and
@@ -387,8 +388,8 @@ next**; Skip next asks first. The editor's **Enter in advance (days)** and **Rem
 in advance (days)** set how long before its date an occurrence joins the review,
 where it is marked *in advance* or *reminder*. Its **Tags & notes** fold sets the
 number, tags, and notes every transaction it posts carries, and lists the documents
-linked to it; link a schedule's documents with `breadsched attachments
---schedule`. See
+linked to it; link a schedule's documents in the desktop's
+[schedule editor](desktop.md#scheduled-activity). See
 [Review due and missed transactions](../USER_GUIDE.md#review-due-and-missed-transactions).
 
 ## Review
