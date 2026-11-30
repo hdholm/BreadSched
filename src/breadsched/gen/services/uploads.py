@@ -14,6 +14,7 @@ import hashlib
 import os
 import tempfile
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -122,20 +123,23 @@ def attach_content(
     db: DbSQLite, handle: str, filename: str, content: bytes
 ) -> ServiceResult[Transaction]:
     """Copy a document sent as bytes into the attachment folder and link it."""
-    if not _ordinary(filename):
-        return ServiceResult.failure(ServiceError("attachment.filename.invalid", ("filename",)))
-    if not content:
-        return ServiceResult.failure(ServiceError("attachment.file.empty", ("file",)))
-    with tempfile.TemporaryDirectory(prefix="breadsched-attachment-") as staging:
-        staged = Path(staging) / filename
-        staged.write_bytes(content)
-        return attach_file(db, handle, staged)
+    return _attach_content(filename, content, lambda staged: attach_file(db, handle, staged))
 
 
 def attach_schedule_content(
     db: DbSQLite, handle: str, filename: str, content: bytes
 ) -> ServiceResult[ScheduledTransaction]:
     """Copy a document sent as bytes into the attachment folder and link it to a schedule."""
+    return _attach_content(
+        filename, content, lambda staged: attach_schedule_file(db, handle, staged)
+    )
+
+
+def _attach_content[T](
+    filename: str, content: bytes, attach: Callable[[Path], ServiceResult[T]]
+) -> ServiceResult[T]:
+    """Check an uploaded document's name and content, stage it as a file, and link
+    it with ``attach`` (a transaction's or a schedule's)."""
     if not _ordinary(filename):
         return ServiceResult.failure(ServiceError("attachment.filename.invalid", ("filename",)))
     if not content:
@@ -143,4 +147,4 @@ def attach_schedule_content(
     with tempfile.TemporaryDirectory(prefix="breadsched-attachment-") as staging:
         staged = Path(staging) / filename
         staged.write_bytes(content)
-        return attach_schedule_file(db, handle, staged)
+        return attach(staged)
