@@ -260,6 +260,10 @@ security has moved through shows **Shares** and **Price** for its security legs,
 a split line in a security takes them there; choosing a security for a split line
 adds the columns.
 
+**Jump** on a row opens the register of its other account, scrolled to and marking
+the same transaction; a transaction with several other accounts offers **Jump to…**
+to choose one.
+
 **Filter this register**, above the table, keeps the rows whose date, number,
 description, notes, tags, memos, accounts, or amounts contain what you type, as the
 desktop register's filter does.

@@ -2800,3 +2800,28 @@ def test_a_plan_cash_bridge_cell_opens_what_it_sums(page):
     assert dialog.locator("h3:has-text('Planned occurrences')").count() == 1
     dialog.get_by_role("button", name="Close").click()
     assert page.locator(".detail-dialog").count() == 0
+
+
+def test_jump_opens_the_other_accounts_register_on_the_same_transaction(page, served):
+    """Jump, as the desktop's: from a transaction in checking to its expense's
+    register, on the same transaction."""
+    from breadsched.gen.lib import Transaction
+
+    db, _httpd = served
+    checking = next(a for a in db.iter_accounts() if db.full_name(a) == "Assets:Checking")
+    expense = next(
+        a for a in db.iter_accounts() if a.account_class.value == "expense" and not a.placeholder
+    )
+    with db.transaction("Jump fixture") as txn:
+        db.add_transaction(
+            Transaction.simple(date.today(), "Jump test", expense.handle, checking.handle, "42"),
+            txn,
+        )
+    _open_register(page)
+    picker = page.locator(".toolbar select").first
+    picker.select_option(value=checking.handle)
+    row = page.locator("tr[data-transaction]:has-text('Jump test')")
+    row.wait_for()
+    row.get_by_role("button", name="Jump", exact=True).click()
+    page.wait_for_selector("tr.jumped:has-text('Jump test')")
+    assert page.locator(".toolbar select").first.input_value() == expense.handle

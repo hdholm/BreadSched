@@ -1542,6 +1542,40 @@ async function showRegister() {
       await openFsaClaimsEditor(null, draft);
     } catch (error) { say(error.message, "error"); }
   };
+  // Jump, as the desktop's: the other account's register, on the same transaction.
+  const jumpTo = (account, transaction) => {
+    if (entryDirty() && !window.confirm(
+      "Discard the transaction you were entering or editing?")) return;
+    state.entryDrafts = {};
+    state.editing = null;
+    state.account = account;
+    state.registerFilter = "";
+    render().then(() => {
+      const row = document.querySelector(
+        `tr[data-transaction="${CSS.escape(transaction)}"]`);
+      if (!row) return;
+      row.classList.add("jumped");
+      row.scrollIntoView({ block: "center" });
+      row.querySelector("button")?.focus();
+    });
+  };
+  const jumpControl = (row) => {
+    const others = [...new Map(row.splits
+      .filter((split) => split.account !== state.account)
+      .map((split) => [split.account, split.account_name])).entries()];
+    if (!others.length) return null;
+    if (others.length === 1) {
+      return el("button", { class: "action", type: "button",
+        title: `Open ${others[0][1]}'s register on this transaction`,
+        onclick: () => jumpTo(others[0][0], row.handle) }, "Jump");
+    }
+    // Several other accounts: choose the one to jump to.
+    return el("select", { "aria-label": "Jump to account",
+      title: "Open another account's register on this transaction",
+      onchange: (event) => { if (event.target.value) jumpTo(event.target.value, row.handle); } },
+      el("option", { value: "" }, "Jump to…"),
+      others.map(([handle, name]) => el("option", { value: handle }, name)));
+  };
   const makeScheduled = async (transaction) => {
     try {
       const schedules = await get("/api/scheduled?days=90");
@@ -1561,7 +1595,7 @@ async function showRegister() {
     }
     const amount = Number(row.amount);
     // As in the desktop register, clicking a row edits it where it is.
-    rows.push(el("tr", { class:"editable", onclick:(event)=>{
+    rows.push(el("tr", { class:"editable", "data-transaction": row.handle, onclick:(event)=>{
       if (event.target.closest("button, a, input, select, textarea")) return;
       editRow(row.split);
     } },
@@ -1592,6 +1626,7 @@ async function showRegister() {
         el("button", { class:"action", type:"button", title:"Edit this transaction in its row",
           onclick:()=>editRow(row.split) },
           "Edit"),
+        jumpControl(row),
         el("button", { class:"action", type:"button",
           title:"Tag this transaction and link receipts, statements, or web pages",
           onclick:()=>openTransactionDocuments(row) }, "Tags & documents…"),

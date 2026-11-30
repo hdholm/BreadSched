@@ -234,6 +234,17 @@ VIEW_ACTIONS: dict[str, tuple[ViewAction, ...]] = {
             "toggle_split",
             row=True,
         ),
+        # GnuCash's Jump: the register of the split line's account (or of the
+        # transaction's one other account), on the same transaction.
+        ViewAction(
+            "jump",
+            "_Jump to Other Account",
+            "jump_to_other_account",
+            "go-jump-symbolic",
+            True,
+            caption="Jump",
+            row=True,
+        ),
         ViewAction(
             "track-reimbursable",
             "Track as Rei_mbursable…",

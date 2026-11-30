@@ -1105,6 +1105,36 @@ class RegisterSheet(SplitEntry):
         self.column = "date"
         return True
 
+    def jump_target(self) -> tuple[str | None, str]:
+        """The other account Jump opens for the cursor, or None with the reason.
+
+        On a split line, that line's account; on the transaction's own line, its one
+        other account (a transaction with several asks for a split line), as
+        GnuCash's Jump does. Only a stored transaction can be found in another
+        register, so the blank one, and a line not yet saved, have none.
+        """
+        source = self.draft.source
+        if source is None or not 0 <= self.cursor < len(self.rows):
+            return None, "Put the cursor on a saved transaction to jump to its other account."
+        row = self.rows[self.cursor]
+        if row.kind == SPLIT and row.line is not None and row.line < len(self.draft.lines):
+            line = self.draft.lines[row.line]
+            split = next((item for item in source.splits if item.handle == line.handle), None)
+            if split is None:
+                return None, "Save this split first, then jump to its account."
+            if split.account == self.account:
+                return None, "This split is in this register's own account."
+            return split.account, ""
+        others = sorted({split.account for split in source.splits} - {self.account})
+        if len(others) == 1:
+            return others[0], ""
+        if not others:
+            return None, "Every split of this transaction is in this register's own account."
+        return None, (
+            "This transaction has several other accounts: show its splits and put the "
+            "cursor on the one to jump to."
+        )
+
     def select_transaction(self, handle: str) -> bool:
         """Put the cursor on ``handle``'s line in this register."""
         for index, row in enumerate(self.rows):
