@@ -6751,6 +6751,46 @@ class TestDerivedPlanView:
             (checking, Money("-300.00")),
         ]
 
+    def test_a_formula_scenario_estimate_saves_its_edits(self, app, window, populated_book):
+        """A scenario's own estimate with formulas (a share sale priced by ``price``,
+        say) saved nothing: its Save assumed a baseline schedule it replaced."""
+        from breadsched.gen.lib import PeriodType, Scenario
+        from breadsched.gui.dialogs.scenario_schedule_dialog import ScenarioScheduleDialog
+
+        app.open_book(populated_book)
+        scenario = Scenario(name="Higher food")
+        with app.db.transaction("Add scenario") as txn:
+            app.db.add_scenario(scenario, txn)
+        dialog = ScenarioScheduleDialog(window, app.db, app.db.get_scenario(scenario.handle))
+        dialog.name_entry.set_text("Weekly groceries")
+        dialog.frequency.set_value(PeriodType.WEEK, 1)
+        dialog.start_entry.set_text("2026-01-02")
+        _schedule_lines(dialog, "300.00", category="Expenses:Groceries")
+        dialog._on_save(None)
+        dialog.destroy()
+        stored = app.db.get_scenario(scenario.handle)
+        estimate = stored.schedule_overrides[0]
+        for split in estimate.splits:
+            split.formula = "2 * 150"
+        with app.db.transaction("Formula estimate") as txn:
+            app.db.commit_scenario(stored, txn)
+        stored = app.db.get_scenario(scenario.handle)
+
+        again = ScenarioScheduleDialog(window, app.db, stored, current=stored.schedule_overrides[0])
+        try:
+            assert again._formula_mode
+            again.name_entry.set_text("Weekly groceries, more")
+            for _index, entry in again._formula_entries:
+                entry.set_text("2 * 160")
+            assert again.save_button.get_sensitive() is True
+            again._on_save(None)
+        finally:
+            again.destroy()
+        (saved,) = app.db.get_scenario(scenario.handle).schedule_overrides
+        assert saved.handle == estimate.handle and saved.source_schedule is None
+        assert saved.name == "Weekly groceries, more"
+        assert [split.formula for split in saved.splits] == ["2 * 160", "2 * 160"]
+
     def test_scenario_dialog_can_schedule_a_direct_investment_contribution(
         self, app, window, populated_book
     ):
