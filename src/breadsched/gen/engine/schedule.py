@@ -9,7 +9,7 @@ a laptop that sleeps through a month boundary can easily happen twice in a minut
 from __future__ import annotations
 
 import calendar
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
@@ -30,6 +30,7 @@ from .plan_allocations import account_classes, allocate_posted
 
 __all__ = [
     "Occurrence",
+    "next_dates",
     "AccountPaymentDefinition",
     "AccountPaymentOccurrence",
     "ScheduleEditability",
@@ -1029,19 +1030,24 @@ _NEXT_LOOKAHEAD_DAYS = 800
 
 
 def next_pending(
-    db: DbSQLite, schedule: ScheduledTransaction, as_of: date | None = None
+    db: DbSQLite,
+    schedule: ScheduledTransaction,
+    as_of: date | None = None,
+    *,
+    ledger: _OpenOccurrences | None = None,
 ) -> Occurrence | None:
     """The schedule's first occurrence still to enter or skip, however far ahead (#351).
 
     None when the schedule cannot post (disabled, an estimate, or unusable) or has
-    no occurrence left.
+    no occurrence left. ``ledger`` shares one reading of the book's payments across
+    several schedules (:func:`next_dates`).
     """
     if not schedule.postable:
         return None
     today = as_of or date.today()
     since = schedule.last_posted + timedelta(days=1) if schedule.last_posted else None
     horizon = max(today, schedule.recurrence.start) + timedelta(days=_NEXT_LOOKAHEAD_DAYS)
-    ledger = _OpenOccurrences(db)
+    ledger = ledger or _OpenOccurrences(db)
     for when in schedule.upcoming(horizon, since=since):
         if when in schedule.skipped or already_posted(db, schedule.handle, when):
             continue
@@ -1050,6 +1056,29 @@ def next_pending(
             continue
         return Occurrence(schedule, when, still[0], still[1])
     return None
+
+
+def next_dates(
+    db: DbSQLite, schedules: Iterable[ScheduledTransaction], as_of: date | None = None
+) -> dict[str, date | None]:
+    """Each schedule's next date, by handle, as the Scheduled list shows it.
+
+    A schedule that posts shows its next occurrence still to enter or skip
+    (:func:`next_pending`): one already entered, matched, skipped, closed, or paid
+    another way is behind it, as the due review leaves it out. An estimate, which
+    never posts, or a paused schedule shows its next date on the calendar. None is
+    a schedule with no date left.
+    """
+    today = as_of or date.today()
+    ledger = _OpenOccurrences(db)
+    found: dict[str, date | None] = {}
+    for schedule in schedules:
+        if schedule.postable:
+            pending = next_pending(db, schedule, as_of=today, ledger=ledger)
+            found[schedule.handle] = pending.when if pending is not None else None
+        else:
+            found[schedule.handle] = schedule.recurrence.next_after(today - timedelta(days=1))
+    return found
 
 
 def post_due(

@@ -27,6 +27,13 @@ Never put user financial data or credentials in a commit message or pull request
   layers. GTK, web, and CLI code should present shared services rather than
   reimplement financial logic. Apply presentation changes consistently to GTK,
   web, CLI, API, and printable output wherever that behavior is exposed.
+- Give each rule one implementation, and call it wherever the rule applies: GTK,
+  web, CLI, the Plan, the Projection, and reports reach the same function rather
+  than each computing the answer again (a schedule's next date, what counts as an
+  occurrence's actual, how a value is classified). Before writing logic, look for
+  the function that already decides it; when two places decide the same thing
+  differently, move them both onto one shared function in the same change, and
+  test that function rather than each copy.
 - Keep web route parsing in `web.resources` and every request handler in a
   `web/*_resource.py` adapter; the `web.context.Api` request context carries only
   the open book. Parse controls several adapters share once, in `web.controls` or

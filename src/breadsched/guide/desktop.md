@@ -718,7 +718,9 @@ look-ahead chosen beside its heading (**Due now**, 7 days, 30 days, 90 days, or 
 year), oldest first, each date marked *(overdue)* or *(today)*; the line under its
 heading counts what is overdue and what is to be entered or reminded in advance.
 **Commitments and account payments** and **Estimates** list the definitions: what
-recurs, how often, and its next date and amount. Selecting a definition opens its
+recurs, how often, and its next date and amount (for one that posts, the next
+occurrence still to enter or skip, so one already entered ahead, or matched to a
+transaction, is behind it). Selecting a definition opens its
 splits beneath it. Upcoming used to be a view of its own; a book that had it in a
 tab reopens Scheduled there.
 

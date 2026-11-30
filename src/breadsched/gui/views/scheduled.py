@@ -19,7 +19,7 @@ current one.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 from ...api import ApiError
 from ...api.local import book_server
@@ -57,26 +57,18 @@ from ._base import (
 __all__ = ["ScheduledView", "ScheduleSplitRow"]
 
 
-def _representative_date(schedule_object: ScheduledTransaction) -> date:
-    """Date whose occurrence context should be shown for a definition."""
-    today = date.today()
-    return (
-        schedule_object.recurrence.next_after(today - timedelta(days=1))
-        or schedule_object.recurrence.last_occurrence()
-        or schedule_object.recurrence.start
-    )
-
-
 class ScheduleSplitRow:
     """One leg of a scheduled transaction, shown beneath its definition."""
 
-    __slots__ = ("split", "schedule", "names")
+    __slots__ = ("split", "schedule", "names", "when")
 
-    def __init__(self, split, schedule_object, names: dict[str, str]) -> None:
+    def __init__(self, split, schedule_object, names: dict[str, str], when: date) -> None:
         self.split = split
         self.schedule = schedule_object
         #: Every account's full name, as the book server listed them.
         self.names = names
+        #: The date the list shows for its schedule, whose formulas it resolves at.
+        self.when = when
 
     @property
     def account_name(self) -> str:
@@ -86,8 +78,7 @@ class ScheduleSplitRow:
         if self.split.formula:
             # A loan leg is a formula. Showing the resolved figure alongside the
             # expression explains why next month's number will not match this one.
-            when = _representative_date(self.schedule)
-            resolved = self.split.resolve(self.schedule.context(when))
+            resolved = self.split.resolve(self.schedule.context(self.when))
             return f"{resolved.format(parens_negative=True)}  ={self.split.formula}"
         return (self.split.amount or Money(0)).format(parens_negative=True)
 
@@ -117,12 +108,6 @@ def _kind_of(item) -> str:
     if isinstance(item, AccountPaymentDefinition):
         return "Account payment"
     return "Estimate" if item.placeholder else "Commitment"
-
-
-def _amount_of(item) -> str:
-    if _is_split(item):
-        return item.amount_text()
-    return item.amount(when=_representative_date(item)).format()
 
 
 class ScheduledView(BaseView):
@@ -247,7 +232,7 @@ class ScheduledView(BaseView):
                 sort_key=lambda s: "" if _is_split(s) else self._next_key(s),
             )
         )
-        view.append_column(column("Amount", _amount_of, numeric=True))
+        view.append_column(column("Amount", self._amount_of, numeric=True))
         view.append_column(
             column(
                 "Planning purpose",
@@ -468,7 +453,9 @@ class ScheduledView(BaseView):
             return None
         store = Gio.ListStore.new(Row)
         for split in payload.splits:
-            store.append(Row(ScheduleSplitRow(split, payload, self._names())))
+            store.append(
+                Row(ScheduleSplitRow(split, payload, self._names(), self._listed_date(payload)))
+            )
         return store
 
     def _names(self) -> dict[str, str]:
@@ -477,9 +464,31 @@ class ScheduledView(BaseView):
         return dict(self._page.names) if self._page is not None else {}
 
     def _next_date(self, sched) -> date | None:
+        """The next date the list shows: for a schedule that posts, its next
+        occurrence still to enter or skip, so one already entered (early, or
+        matched to a transaction) is behind it, as Review Due Transactions agrees."""
         if isinstance(sched, AccountPaymentDefinition):
             return sched.next_due
-        return sched.recurrence.next_after(date.today() - timedelta(days=1))
+        if self._page is None and self.db is not None:
+            self._page = book_server(self.db).scheduled_page()
+        # One answer, the book server's (schedule.next_dates), for every column.
+        return self._page.next_dates.get(sched.handle) if self._page is not None else None
+
+    def _listed_date(self, sched) -> date:
+        """The date the list prices a schedule (and resolves its formulas) at: its
+        next date, or, for one with none left, its last occurrence."""
+        if isinstance(sched, AccountPaymentDefinition):
+            return sched.next_due
+        return (
+            self._next_date(sched) or sched.recurrence.last_occurrence() or sched.recurrence.start
+        )
+
+    def _amount_of(self, item) -> str:
+        if _is_split(item):
+            return item.amount_text()
+        if isinstance(item, AccountPaymentDefinition):
+            return item.amount(when=item.next_due).format()
+        return item.amount(when=self._listed_date(item)).format()
 
     def _next_text(self, sched) -> str:
         following = self._next_date(sched)
@@ -495,7 +504,7 @@ class ScheduledView(BaseView):
             return "(no splits)"
         parts = []
         for split in sched.splits:
-            row = ScheduleSplitRow(split, sched, self._names())
+            row = ScheduleSplitRow(split, sched, self._names(), self._listed_date(sched))
             parts.append(f"{row.account_name} {row.amount_text()}")
         return "  |  ".join(parts)
 

@@ -8,6 +8,13 @@ GitHub releases.
 
 ## Unreleased
 
+- **A schedule's next date moves past an occurrence already entered.** The desktop
+  Scheduled list's next date was the schedule's next date on the calendar, so an
+  occurrence posted in advance (or entered with Enter Next, matched, or skipped) still
+  showed as next while Review Due Transactions, rightly, left it out. It now shows the
+  next occurrence still to enter or skip, as the browser already did, and its amount is
+  that occurrence's.
+
 ## 2026.11.30.1
 
 The fourteenth beta, published as a GitHub pre-release; its Windows installer and Linux
