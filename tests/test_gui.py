@@ -2583,6 +2583,11 @@ class TestDialogs:
         controllers = list(entry.observe_controllers())
         keys = next(c for c in controllers if isinstance(c, Gtk.EventControllerKey))
         focus = next(c for c in controllers if isinstance(c, Gtk.EventControllerFocus))
+        # The entry's inner text widget inserts a typed "+" before it could bubble up
+        # to the entry, so the shortcuts must be read on the way down (the capture
+        # phase). Checked with a real key press under Xvfb: in the bubble phase "+"
+        # replaced the date; in capture it moved it a day.
+        assert keys.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE
         assert keys.emit("key-pressed", Gdk.KEY_plus, 0, 0) is True
         assert entry.get_text() == "2030-02-01"
         assert keys.emit("key-pressed", Gdk.KEY_bracketright, 0, 0) is True

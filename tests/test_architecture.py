@@ -2273,6 +2273,17 @@ class TestDesktopDates:
                     if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                         assert "YYYY" not in node.value.value, (relative, node.value.value)
 
+    def test_one_module_applies_the_registers_date_rules_on_the_desktop(self):
+        """The register and every other date field read dates and apply a shortcut
+        key through ``gui.date_text`` alone, so the rules cannot drift apart again."""
+        for relative, tree in self._gui_modules():
+            if relative == "gui/date_text.py":
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("entry_input"):
+                    names = {alias.name for alias in node.names}
+                    assert not names & {"parse_entry_date", "DATE_KEYS"}, relative
+
     def test_every_date_field_read_has_the_registers_keys(self):
         """A field whose text is read as a date is made with ``attach_date_keys``,
         whether it is read directly or through a helper given the field."""

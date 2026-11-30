@@ -26,6 +26,11 @@ GitHub releases.
   but the legs listed beneath it when expanded were still the original ones. They are
   now that next occurrence's legs, versions and formulas applied. The browser's
   Schedules list showed the original amount; it now shows the next occurrence's too.
+- **Date shortcut keys work in every desktop date field.** `+`, `-`, `[`, `]`, `t`,
+  and the other register shortcuts did nothing in date fields outside the register,
+  such as a schedule's first date, and typed the character instead: the key reached
+  the field's text before the shortcut could read it. They now change the date as
+  in the register, which applies them through the same code.
 - **A loan changed in a scenario computes its first payment.** A scenario's copy of a
   formula schedule (a loan's) whose first date the weekend rule moves could not work
   out that payment, and it numbered payments on its own; it now resolves each
