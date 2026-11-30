@@ -31,6 +31,7 @@ from ...gen.utils.amount_input import parse_user_amount
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow, keeps_enter
+from ..widgets.cells import clear_children, show_status
 from ..widgets.choice import bounded_dropdown
 from ..widgets.confirm import delete_button
 from ..widgets.date_entry import (
@@ -58,14 +59,6 @@ def _recurrence(period: PeriodType, interval: int, start: date) -> Recurrence:
     if period is PeriodType.SEMI_MONTH:
         return Recurrence(period, start=start, day_of_month=15, second_day_of_month=-1)
     return Recurrence(period, interval=interval, start=start)
-
-
-def _clear(grid: Gtk.Grid) -> None:
-    child = grid.get_first_child()
-    while child is not None:
-        following = child.get_next_sibling()
-        grid.remove(child)
-        child = following
 
 
 def _heading(grid: Gtk.Grid, headings: tuple[str, ...]) -> None:
@@ -130,11 +123,7 @@ class PayrollDialog(BoundedWindow):
         return self.view.name(handle)
 
     def _message(self, text: str, error: bool = False) -> None:
-        self.status.set_text(text)
-        if error:
-            self.status.add_css_class("error")
-        else:
-            self.status.remove_css_class("error")
+        show_status(self.status, text, error)
 
     def _refused(self, error: ApiError) -> None:
         self._message(f"{error}.", True)
@@ -333,7 +322,7 @@ class PayrollDialog(BoundedWindow):
     # --------------------------------------------------------------- breakdown
 
     def show_breakdown(self) -> PaycheckBreakdown | None:
-        _clear(self.breakdown_rows)
+        clear_children(self.breakdown_rows)
         if self.selected_paycheck() is None:
             self.summary.set_text(
                 "No schedule reads as a paycheck. Create one from a template, or add "
@@ -364,7 +353,7 @@ class PayrollDialog(BoundedWindow):
     # -------------------------------------------------------------- pay change
 
     def _build_change_rows(self) -> None:
-        _clear(self.change_rows_grid)
+        clear_children(self.change_rows_grid)
         self.change_rows = {}
         self._after_labels = {}
         self.last_plan = None
@@ -512,7 +501,7 @@ class PayrollDialog(BoundedWindow):
         self._fill_template_form(template)
 
     def _fill_template_form(self, template: PayrollTemplate | None) -> None:
-        _clear(self.template_lines_grid)
+        clear_children(self.template_lines_grid)
         self.template_rows = []
         if template is None:
             self.template_name_entry.set_text("")
@@ -560,7 +549,7 @@ class PayrollDialog(BoundedWindow):
             for picker, entry in self.template_rows
             if (picker, entry) != pair and self.line_accounts
         ]
-        _clear(self.template_lines_grid)
+        clear_children(self.template_lines_grid)
         self.template_rows = []
         for account, text in kept:
             self.add_template_line(account, text)

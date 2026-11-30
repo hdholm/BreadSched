@@ -31,6 +31,7 @@ from ...presentation import (
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow, action_row, scroll_body
+from ..widgets.cells import clear_children, show_status
 from ..widgets.choice import bounded_dropdown
 from ..widgets.confirm import delete_button
 from ..widgets.date_entry import (
@@ -43,14 +44,6 @@ from ..widgets.date_entry import (
 )
 
 __all__ = ["ReceivablesDialog"]
-
-
-def _clear(grid: Gtk.Grid) -> None:
-    child = grid.get_first_child()
-    while child is not None:
-        following = child.get_next_sibling()
-        grid.remove(child)
-        child = following
 
 
 def _heading(grid: Gtk.Grid, titles: tuple[str, ...], numeric: set[int]) -> None:
@@ -294,12 +287,8 @@ class ReceivablesDialog(BoundedWindow):
 
     # ------------------------------------------------------------------ views
 
-    def _message(self, text: str, error: bool) -> None:
-        self.status.set_text(text)
-        if error:
-            self.status.add_css_class("negative")
-        else:
-            self.status.remove_css_class("negative")
+    def _message(self, text: str, error: bool = False) -> None:
+        show_status(self.status, text, error)
 
     def _prefill_from(self, expense: tuple[str, str]) -> None:
         try:
@@ -340,7 +329,7 @@ class ReceivablesDialog(BoundedWindow):
         """Reload every receivable's recomputed standing and the loaded one's links."""
         view = self.book.receivables_view(date.today())
         summaries = [line.summary for line in view.receivables]
-        _clear(self.rows)
+        clear_children(self.rows)
         titles = (
             "Payer",
             "Description",
@@ -379,7 +368,7 @@ class ReceivablesDialog(BoundedWindow):
 
     def _refresh_proposals(self, view: ReceivablesView) -> None:
         proposals = [line.proposal for line in view.proposals]
-        _clear(self.proposal_rows)
+        clear_children(self.proposal_rows)
         self.proposal_checks = {}
         _heading(
             self.proposal_rows,
@@ -439,7 +428,7 @@ class ReceivablesDialog(BoundedWindow):
         receivable = line.summary.receivable if line is not None else None
         self.detail.set_visible(receivable is not None)
         self.delete_button.set_sensitive(receivable is not None)
-        _clear(self.links)
+        clear_children(self.links)
         self.warning.set_visible(False)
         self.shared.set_visible(False)
         if receivable is None or line is None:

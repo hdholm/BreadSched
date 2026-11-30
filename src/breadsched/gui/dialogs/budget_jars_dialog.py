@@ -12,6 +12,7 @@ from .. import printing
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import text_cell
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_date
 from ..widgets.model_chart import ModelChartView
@@ -22,17 +23,10 @@ _PERIODS = (ReportingPeriod.MONTH, ReportingPeriod.QUARTER, ReportingPeriod.YEAR
 _HEADINGS = ("Period", "Filled", "Planned", "Actual", "Variance", "Lapsed", "Level")
 
 
-def _cell(text: str, *, numeric: bool = False) -> Gtk.Label:
-    label = Gtk.Label(label=text, xalign=1 if numeric else 0)
-    if numeric:
-        label.add_css_class("numeric")
-    return label
-
-
 def _grid(periods: tuple[JarPeriod, ...]) -> Gtk.Grid:
     grid = Gtk.Grid(column_spacing=16, row_spacing=4)
     for column, text in enumerate(_HEADINGS):
-        label = _cell(text, numeric=column > 0)
+        label = text_cell(text, numeric=column > 0)
         label.add_css_class("dim")
         grid.attach(label, column, 0, 1, 1)
     for row, item in enumerate(periods, start=1):
@@ -47,7 +41,7 @@ def _grid(periods: tuple[JarPeriod, ...]) -> Gtk.Grid:
                 item.level.format(parens_negative=True),
             )
         ):
-            grid.attach(_cell(text, numeric=column > 0), column, row, 1, 1)
+            grid.attach(text_cell(text, numeric=column > 0), column, row, 1, 1)
     return grid
 
 
@@ -86,7 +80,7 @@ class BudgetJarsDialog(BoundedWindow):
         outer.append(note)
 
         toolbar = Gtk.Box(spacing=8)
-        toolbar.append(_cell(f"{shown_date(self.start)} to {shown_date(self.end)}"))
+        toolbar.append(text_cell(f"{shown_date(self.start)} to {shown_date(self.end)}"))
         toolbar.append(Gtk.Label(label="Group by"))
         self.period_choice = bounded_dropdown([item.value.title() for item in _PERIODS])
         self.period_choice.update_property([Gtk.AccessibleProperty.LABEL], ["Group by"])
@@ -127,7 +121,7 @@ class BudgetJarsDialog(BoundedWindow):
         self.match_buttons: list[Gtk.Button] = []
         for total in report.totals:
             label = labels.get(total.currency, "")
-            heading = _cell("All jars" + (f" ({label})" if label else ""))
+            heading = text_cell("All jars" + (f" ({label})" if label else ""))
             heading.add_css_class("heading")
             self.body.append(heading)
             self.body.append(_grid(total.periods))
@@ -137,14 +131,14 @@ class BudgetJarsDialog(BoundedWindow):
             box.set_margin_start(18)
             box.append(_grid(bundle.periods))
             for model in charts[index * 2 : index * 2 + 2]:
-                title = _cell(model.title)
+                title = text_cell(model.title)
                 title.add_css_class("dim")
                 box.append(title)
                 chart = ModelChartView(model)
                 box.append(chart)
                 self.charts.append(chart)
             for jar in bundle.jars:
-                title = _cell(f"{jar.name} — {jar_kind_label(jar.kind)}")
+                title = text_cell(f"{jar.name} — {jar_kind_label(jar.kind)}")
                 title.add_css_class("dim")
                 key = self._current_occurrence(jar)
                 if key is None:
@@ -172,9 +166,9 @@ class BudgetJarsDialog(BoundedWindow):
             self.body.append(expander)
             self.account_rows.append(expander)
         if not report.accounts:
-            self.body.append(_cell("No scheduled payments, estimates, or goals in this range."))
+            self.body.append(text_cell("No scheduled payments, estimates, or goals in this range."))
         for problem in report.problems:
-            warning = _cell(problem)
+            warning = text_cell(problem)
             warning.set_wrap(True)
             warning.add_css_class("negative")
             self.body.append(warning)
