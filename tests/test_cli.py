@@ -5,7 +5,7 @@ what a shell script or a cron job sees.
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -600,6 +600,9 @@ class TestPlanningAndProjection:
         return book_path
 
     def test_projection_summarises_by_year(self, capsys, planned):
+        # Three years still to come: thirty-six months of the salary estimate. (Months
+        # already past count what the book records instead.)
+        next_month = (date.today().replace(day=28) + timedelta(days=4)).replace(day=1)
         result = run_json(
             capsys,
             "project",
@@ -607,7 +610,7 @@ class TestPlanningAndProjection:
             "--years",
             "3",
             "--start",
-            "2026-01-01",
+            next_month.isoformat(),
             "--income-growth",
             "0",
             "--inflation",

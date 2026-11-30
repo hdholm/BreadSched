@@ -61,8 +61,8 @@ class DrawdownsDialog(BoundedWindow):
             Gtk.Label(
                 label=(
                     "A drawdown withdraws from a retirement or investment account into a "
-                    "cash account every month from its start date. It exists only in this "
-                    "scenario's projection: nothing is posted and the Plan is unchanged. "
+                    "cash account every month from its start date, in this scenario's "
+                    "Projection and Plan; nothing is posted. "
                     "A scenario has its parent's drawdowns too: editing one makes this "
                     "scenario's own copy, and removing one leaves it out of this scenario "
                     "only."

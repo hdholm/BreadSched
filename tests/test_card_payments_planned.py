@@ -63,13 +63,17 @@ def card_book(db, book):
     return card
 
 
+#: The day the projections in this file are made: their year is still to come.
+TODAY = date(2026, 1, 1)
+
+
 def _scenario() -> Scenario:
     return Scenario(name="Cards", start=date(2026, 1, 1), years=1, assumptions=_flat())
 
 
 def test_the_projection_pays_a_card_in_full_instead_of_growing_its_debt(db, book, card_book):
     # The card's 18.99% rate stays: paid within the grace period, it accrues none.
-    result = projection.project(db, _scenario())
+    result = projection.project(db, _scenario(), today=TODAY)
     last = result.rows[-1]
     # Each month's 100 is paid on the 20th: the card owes nothing at the year's end.
     assert last.ledger.closing_liabilities.get(book.card, Money(0)) == Money(0)
@@ -86,7 +90,7 @@ def test_a_card_carrying_a_balance_pays_its_usual_payment(db, book, card_book):
     card_book.liability.annual_interest = Decimal("0")
     with db.transaction("carry") as txn:
         db.commit_account(card_book, txn)
-    result = projection.project(db, _scenario())
+    result = projection.project(db, _scenario(), today=TODAY)
     owed = result.rows[-1].ledger.closing_liabilities[book.card]
     assert owed == Money("480")  # 100 charged and 60 paid, twelve times
     assert result.rows[-1].cash_close == Money("4280")
@@ -103,7 +107,7 @@ def test_a_card_paid_by_its_own_schedule_is_not_paid_twice(db, book, card_book):
     )
     with db.transaction("payment schedule") as txn:
         db.add_scheduled(payment, txn)
-    result = projection.project(db, _scenario())
+    result = projection.project(db, _scenario(), today=TODAY)
     assert result.rows[-1].cash_close == Money("3800")
     assert sum((row.debt_payments for row in result.rows), Money(0)) == Money("1200")
 

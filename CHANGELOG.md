@@ -8,6 +8,29 @@ GitHub releases.
 
 ## Unreleased
 
+- **A higher investment return no longer lowers the Projection.** An investment or
+  retirement account below zero (usually a withdrawal entered the wrong way, or
+  shares sold that were never recorded as bought) was compounded at the investment
+  return, falling faster the higher the return, so raising the return could lower
+  investments and net worth. It now earns nothing, and the notes under the chart name
+  the account.
+- **The Plan and the Projection count the same things.** The Plan is now the
+  Projection's own calculation, run with no growth, inflation, interest, or return,
+  so the two no longer count different card payments or occurrences. A scenario's
+  retirement drawdowns now show in its Plan, as withdrawals into cash in the months
+  they happen.
+- **The desktop Projection fits a small screen again.** In 2026.11.29.2 its summary
+  cards could wrap, which made the view's smallest height that of the cards one per
+  line, taller than a 700-pixel screen; they keep one row again, which the narrow
+  assumptions column leaves room for.
+- **The Projection counts what the book records after its start.** A projection that
+  starts in the past, as the desktop's Base does on 1 January, opened with each
+  account's balance the day before and then counted only the plan, so a loan paid
+  off by hand kept its old balance through every projected year, and other recorded
+  spending and payments were missing too. It now counts each recorded transaction on
+  its date (one already counted as a schedule's occurrence is counted once); an
+  estimate whose period has ended counts what was recorded instead, and a card's
+  payments before today are those recorded.
 ## 2026.11.29.2
 
 The twelfth beta, published as a GitHub pre-release; its Windows installer and Linux

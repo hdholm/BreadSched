@@ -475,11 +475,10 @@ occurrence then uses the entire current balance normally. Merchant refunds and
 payment reversals do not resolve it. Any enabled usable explicit/imported schedule with a
 positive leg against the card suppresses the derived definition. Plan and
 Projection pay the same cards (`schedule.planned_card_accounts`: a payment day and
-payment account, not hidden, not covered by a schedule). The Plan works each card's
-balance forward from the planned charges on it (`planning.card_payment_events`, via
-`plan_events`), and the Projection sizes each payment from the card's projected
-balance on its payment day, after that day's events, as it sizes drawdowns; both
-pay what the card's settings say (`card_payment_amount`: the whole balance, or the
+payment account, not hidden, not covered by a schedule). The projection sizes each
+payment from the card's projected balance on its payment day, after that day's
+events, as it sizes drawdowns, and the Plan takes the same payments from that run
+(`plan_timeline`, below); they pay what the card's settings say (`card_payment_amount`: the whole balance, or the
 usual payment capped at it) from its payment account, as `EventSource.CARD_PAYMENT`
 events that inflation and growth never scale. A card paid in full accrues no
 Projection interest, its purchases paid within the grace period. Earlier the
@@ -565,6 +564,32 @@ parent's out, so each reads as "not in this scenario". Skipping an inherited
 estimate's occurrence from a child's Plan copies the estimate into that child. An
 older record has no removals, so its children simply begin to see their parents'
 items.
+
+A projection counts every recorded transaction in its window that no planned event
+counts as its actual (`planning.recorded_event`, `EventSource.RECORDED`), so one
+that starts in the past reaches each account's ledger balance by `today` (a
+`project` argument, defaulting to the real date). Before `today` the ledger stands
+in for the plan where both would count the same money: an estimate's occurrence
+whose period ended with nothing linked to it is left out (`_lapsed_estimate`), and
+generated card payments start at `today`. A past commitment still unmet stays, as
+it is still due; one paid by hand without being linked counts twice until Review
+links it.
+
+`_advance_event_state` grows a holding only while it is above zero: a negative
+balance compounded at the investment return fell faster as the return rose, so a
+higher return lowered investments and net worth. Each such holding is named once in
+the projection's warnings.
+
+The Plan and the Projection are one engine. `planning.plan_events` is
+`projection.plan_timeline`: a projection run over the Plan's window with `flat`
+set, so no growth, inflation, interest, or return applies anywhere (a zero
+assumption timeline and every account's own rate zero), and the run's
+`Projection.planned_events` are the Plan's events. Those are every planned
+occurrence (each estimate's, past or not, for plan-versus-actual), the card payments
+the run sizes from each card's balance on its payment day (applied from `today`,
+listed for the Plan before it too), and the drawdowns it sizes; not the recorded
+transactions, which the Plan reads as actuals. The runs are cached per book revision,
+scenario, window, and `today`, since one Plan asks for the same run several times.
 
 A schedule's formulas may name `price` and `shares` (`lib.scheduled.SHARE_NAMES`)
 when exactly one of its legs is in a security account
@@ -797,8 +822,9 @@ planned events, then applies an ordinary scenario-only `ONE_OFF` placeholder eve
 is a retirement distribution), the conservation bridge, and month detail need no
 special case. A withdrawal is capped at the balance, with one "runs out of money"
 warning; a rule whose account is not a projected holding, or whose target is not
-projected spendable cash, is left out with a warning. Drawdowns never post and are
-not Plan rows; a child scenario inherits them like its other items. Rules are stored inside the
+projected spendable cash, is left out with a warning. Drawdowns never post; the
+Plan counts them as the projection sizes them (below), and a child scenario inherits
+them like its other items. Rules are stored inside the
 scenario's serialized document, so there is no schema change; a version without
 drawdowns ignores them and drops them if it saves that scenario.
 `services.scenarios.save_drawdown` and `remove_drawdown` own validation and writes:

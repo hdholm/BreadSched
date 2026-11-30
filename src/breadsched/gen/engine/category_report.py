@@ -450,7 +450,7 @@ def _planned_cash_position(
         opening = _spendable_cash_balance(db, accounts, as_of)
         if as_of < start - timedelta(days=1):
             prior_events = plan_events(
-                db, scenario, as_of + timedelta(days=1), start - timedelta(days=1)
+                db, scenario, as_of + timedelta(days=1), start - timedelta(days=1), today=as_of
             )
             for original in prior_events:
                 event = converter.event(original)
@@ -477,7 +477,7 @@ def _planned_cash_position(
     current = opening
     minimum = opening
     minimum_date = start
-    events = plan_events(db, scenario, start, end)
+    events = plan_events(db, scenario, start, end, today=as_of)
     for original in sorted(events, key=lambda item: (item.planned_date, item.key)):
         event = converter.event(original)
         if event is None:

@@ -1474,9 +1474,27 @@ the **Left out of this scenario** lists in the browser, and `breadsched scenario
 inherited` bring a left-out item back. Review each effective assumption's source
 after changing a parent to see which values a child still inherits.
 
+The Plan and the Projection count
+the same things: the Plan is the Projection's own calculation run with no income
+growth, inflation, interest, or investment return. Both count each schedule's and
+estimate's occurrences, each card's payments as its settings make them (sized from
+the card's balance on the day), and a scenario's retirement drawdowns; the Plan then
+totals them by category and period, beside what was recorded.
+
 Projection advances account state between dated actual, scheduled, estimated, and
 one-off events. Months and years are reports of those transitions, not the engine's
-clock. A calculation from edited draft controls remains temporary until you
+clock. A projection that starts in the past (the desktop's Base starts on 1 January)
+opens with each account's balance the day before its start, then counts what the book
+records from then on as it happened: a payment or a loan paid off by hand, or one
+entered ahead for a later date, on its own date. An estimate whose period ended
+before today counts what was recorded instead, and a card's payments before today are
+those recorded; from today on the plan applies. A transaction already counted as a
+scheduled occurrence's actual is counted once.
+
+A holding earns its projected return only on what it holds. One below zero, usually a
+withdrawal entered the wrong way or shares sold that were never recorded as bought,
+earns nothing, and the notes under the chart name it, so a higher return never lowers
+the projection. A calculation from edited draft controls remains temporary until you
 explicitly save those controls. The Projection summary and scenario comparison use
 the same dated calculation.
 
@@ -1509,8 +1527,9 @@ shares it sells at the modeled price (see
 [Schedules that buy or sell shares](#schedules-that-buy-or-sell-shares)). A withdrawal never takes more than the
 account holds; when the money runs out, the projection warns and takes what is left.
 A withdrawal from a retirement account shows as a retirement distribution in the
-month's detail. Drawdowns belong to the scenario: they are not posted and do not
-appear in the Plan. A child scenario has its parent's drawdowns too (see
+month's detail. Drawdowns belong to the scenario: they are not posted. The Plan of
+that scenario counts them too, sized as the Projection sizes them but without
+growth or inflation (see [Projection and scenarios](#projection-and-scenarios)). A child scenario has its parent's drawdowns too (see
 [Projection and scenarios](#projection-and-scenarios)); editing one there makes the
 child's own copy, and removing one leaves it out of the child only. Older BreadSched
 versions ignore a scenario's drawdowns and drop them if they save that scenario.

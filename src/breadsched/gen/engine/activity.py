@@ -807,7 +807,7 @@ def build_activity_report(
     effective_as_of = as_of or date.today()
     converter = ReportingConverter(db, effective_as_of)
 
-    planned = plan_events(db, scenario, start, end)
+    planned = plan_events(db, scenario, start, end, today=effective_as_of)
     for event in planned:
         bucket = _index_for(periods, event.planned_date)
         if bucket is None:

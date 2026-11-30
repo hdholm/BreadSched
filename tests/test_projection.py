@@ -383,9 +383,18 @@ class TestScenarioScheduledEvents:
             schedule_overrides=[groceries],
         )
 
-        january = projection.project(db, scenario).rows[0]
-        assert january.expense == Money("1500.00")
-        assert january.ledger.liability_movements[funded_book.card] == Money("1500.00")
+        # Projected from the start of the year it covers, the estimate adds its five
+        # weekly occurrences in January to what the book records then.
+        without = Scenario(
+            name="Without", start=date(2026, 1, 1), years=1, assumptions=flat_assumptions()
+        )
+        base = projection.project(db, without, today=date(2026, 1, 1)).rows[0]
+        january = projection.project(db, scenario, today=date(2026, 1, 1)).rows[0]
+        assert january.expense - base.expense == Money("1500.00")
+        movement = january.ledger.liability_movements[funded_book.card]
+        assert movement - base.ledger.liability_movements.get(funded_book.card, Money(0)) == Money(
+            "1500.00"
+        )
 
 
 class TestScenarioPersistence:

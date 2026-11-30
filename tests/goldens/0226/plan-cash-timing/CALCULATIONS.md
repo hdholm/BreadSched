@@ -12,3 +12,9 @@ amount variance +$50 and date variance +2 days. Unexpected groceries use $75 cas
 January actual cash is therefore $1,250 - $75 = $1,175. February is future at the as-of
 date, so category variance is not a realized result. Month-to-quarter roll-up preserves
 the $1,300 planned cash change and January 5 minimum.
+
+The projection, made on the book's as-of date (2026-01-31), counts what the book
+records as well as what is planned: January's unexpected $75 of groceries was spent,
+so January's projected expense is $600 + $75 = $675 and its cash closes at $1,675
+($1,750 less $75). February projects on from there: $2,275 at its close, with net
+worth $2,175, and the lowest projected cash is January's close, $1,675.

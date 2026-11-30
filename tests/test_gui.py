@@ -2388,8 +2388,8 @@ class TestProjectionView:
         self, app, window, populated_book
     ):
         """The chart and summary take the width; the assumptions keep a column about
-        300 pixels wide, however wide the window, and the summary cards wrap rather
-        than run off the side of the chart."""
+        300 pixels wide, however wide the window, and the summary cards fit beside
+        them."""
         app.open_book(populated_book)
         window.set_default_size(1400, 900)
         window.present()
@@ -2512,7 +2512,7 @@ class TestProjectionView:
             liability_interest="0",
         )
         scenario = Scenario(name="Sell", start=date(2026, 1, 1), years=1, assumptions=flat)
-        result = projection.project(db, scenario)
+        result = projection.project(db, scenario, today=date(2026, 1, 1))
         dialog = ProjectionDetailDialog(window, book_server(db), result)
         try:
 

@@ -97,8 +97,8 @@ class Drawdown:
     grows with the scenario's expense inflation on each anniversary of ``start``
     (when ``escalate``), or ``annual_rate`` / 12 of the account's projected
     balance on that day. A withdrawal never takes the account below zero. The
-    amounts depend on projected balances, so drawdowns exist only in the
-    projection: they never post and are not part of the Plan.
+    amounts depend on projected balances, so they are sized as the projection runs
+    (the Plan is that run without growth): they never post.
     """
 
     __slots__ = (
@@ -682,7 +682,7 @@ class Scenario(PrimaryObject):
         self.goal_overrides: dict[str, GoalOverride] = {}
         #: Expected-reimbursement changes by receivable handle (projection only).
         self.reimbursement_overrides: dict[str, ReimbursementOverride] = {}
-        #: Balance-dependent withdrawals this scenario models (projection only).
+        #: Balance-dependent withdrawals this scenario models (Projection and Plan).
         self.drawdowns: list[Drawdown] = []
         #: Inherited items this scenario leaves out, by kind and item key.
         self.inherited_removals: dict[str, set[str]] = {}
