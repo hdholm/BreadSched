@@ -324,12 +324,21 @@ async function showPlan() {
     const deltas = compared ? compared[`${currentPlan.measure}_delta`] : null;
     summaryRows.push(el("tr", {},
       el("td", {}, bridge.name),
+      // Each cell opens what it sums, as a category's does.
       ...bridge[currentPlan.measure].map((value, index) => el("td", {
-        class: value == null ? "num muted" : cls(value),
+        class: `${value == null ? "num muted" : cls(value)} plan-cell`,
+      }, el("button", {
+        class: "plan-cell-button",
+        type: "button",
+        title: `Explain ${bridge.name} — ${data.periods[index].label}`,
+        "aria-label": `Explain ${bridge.name} — ${data.periods[index].label}: ${value == null ? "not applicable" : signedMoney(value)}`,
+        onclick: () => openPlanDetail(
+          bridge, data.periods[index], currentPlan.scenario, data.periods[index].label,
+          null, null, bridge.kind),
       }, value == null ? "—" : signedMoney(value),
       deltas && deltas[index] != null ? el("span", {
         class: `plan-delta ${Number(deltas[index]) < 0 ? "neg" : ""}`,
-      }, `Δ ${signedMoney(deltas[index])}`) : null)),
+      }, `Δ ${signedMoney(deltas[index])}`) : null))),
       el("td", {
         class: bridge.totals[currentPlan.measure] == null
           ? "num muted" : cls(bridge.totals[currentPlan.measure]),
@@ -526,10 +535,12 @@ async function showPlan() {
 }
 
 async function openPlanDetail(
-  category, period, scenarioHandle, periodLabel, flowKind=null, requirementKind=null) {
-  const params = new URLSearchParams({
-    account: category.account, start: period.start, end: period.end,
-  });
+  category, period, scenarioHandle, periodLabel, flowKind=null, requirementKind=null,
+  bridgeKind=null) {
+  // A spendable cash bridge row's cell names no account.
+  const params = new URLSearchParams(bridgeKind
+    ? { bridge_kind: bridgeKind, start: period.start, end: period.end }
+    : { account: category.account, start: period.start, end: period.end });
   if (scenarioHandle) params.set("scenario", scenarioHandle);
   if (flowKind) params.set("flow_kind", flowKind);
   if (requirementKind) params.set("requirement_kind", requirementKind);

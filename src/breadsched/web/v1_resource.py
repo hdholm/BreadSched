@@ -144,7 +144,8 @@ Resources so far, all under ``/api/v1``:
   imported from; ``GET /imports/start-date`` (``source``) – the day it was last
   imported, where its next import starts by default.
 * ``POST /plan/cell`` (``PlanCellQuery``) – one Plan cell's planned occurrences beside
-  the actual transactions; it reads only.
+  the actual transactions (a cash bridge row's by ``bridge_kind``, with no account); it
+  reads only.
 * ``POST /find`` (``TransactionQuery``) – splits across the book that match, grouped,
   with per-currency totals; it reads only (#382).
 * ``GET /attachments`` (``missing``, ``transaction``) – linked documents checked

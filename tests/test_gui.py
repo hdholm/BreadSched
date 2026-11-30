@@ -6056,6 +6056,40 @@ class TestDerivedPlanView:
         assert buttons
         assert all((button.get_tooltip_text() or "").startswith("Explain ") for button in buttons)
 
+    def test_a_cash_bridge_cell_opens_what_it_sums(self, app, window, populated_book):
+        """The spendable cash bridge's cells explain themselves as a category's do:
+        Transfers lists the occurrences and transactions that moved its cash."""
+        from breadsched.gui.dialogs.plan_detail_dialog import PlanDetailDialog
+        from breadsched.gui.gi_setup import Gtk
+
+        app.open_book(populated_book)
+        window.show_category("plan")
+        view = window._views["plan"]
+        bridge_names = {row.name for row in view._report.cash_bridge}
+        buttons = []
+        child = view.grid.get_first_child()
+        while child is not None:
+            tip = (child.get_tooltip_text() or "") if isinstance(child, Gtk.Button) else ""
+            if any(tip.startswith(f"Explain {name} — ") for name in bridge_names):
+                buttons.append(child)
+            child = child.get_next_sibling()
+        periods = len(view._report.activity.periods)
+        assert len(buttons) == len(bridge_names) * periods
+        before = list(Gtk.Window.list_toplevels())
+        buttons[0].emit("clicked")
+        opened = [
+            w
+            for w in Gtk.Window.list_toplevels()
+            if isinstance(w, PlanDetailDialog) and all(w is not old for old in before)
+        ]
+        try:
+            assert len(opened) == 1
+            first = view._report.cash_bridge[0]
+            assert opened[0].get_title().startswith(f"{first.name} — ")
+        finally:
+            for dialog in opened:
+                dialog.destroy()
+
     def test_scenario_event_actions_require_a_saved_scenario(self, app, window, populated_book):
         app.open_book(populated_book)
         window.show_category("plan")
@@ -6716,6 +6750,46 @@ class TestDerivedPlanView:
             (groceries, Money("300.00")),
             (checking, Money("-300.00")),
         ]
+
+    def test_a_formula_scenario_estimate_saves_its_edits(self, app, window, populated_book):
+        """A scenario's own estimate with formulas (a share sale priced by ``price``,
+        say) saved nothing: its Save assumed a baseline schedule it replaced."""
+        from breadsched.gen.lib import PeriodType, Scenario
+        from breadsched.gui.dialogs.scenario_schedule_dialog import ScenarioScheduleDialog
+
+        app.open_book(populated_book)
+        scenario = Scenario(name="Higher food")
+        with app.db.transaction("Add scenario") as txn:
+            app.db.add_scenario(scenario, txn)
+        dialog = ScenarioScheduleDialog(window, app.db, app.db.get_scenario(scenario.handle))
+        dialog.name_entry.set_text("Weekly groceries")
+        dialog.frequency.set_value(PeriodType.WEEK, 1)
+        dialog.start_entry.set_text("2026-01-02")
+        _schedule_lines(dialog, "300.00", category="Expenses:Groceries")
+        dialog._on_save(None)
+        dialog.destroy()
+        stored = app.db.get_scenario(scenario.handle)
+        estimate = stored.schedule_overrides[0]
+        for split in estimate.splits:
+            split.formula = "2 * 150"
+        with app.db.transaction("Formula estimate") as txn:
+            app.db.commit_scenario(stored, txn)
+        stored = app.db.get_scenario(scenario.handle)
+
+        again = ScenarioScheduleDialog(window, app.db, stored, current=stored.schedule_overrides[0])
+        try:
+            assert again._formula_mode
+            again.name_entry.set_text("Weekly groceries, more")
+            for _index, entry in again._formula_entries:
+                entry.set_text("2 * 160")
+            assert again.save_button.get_sensitive() is True
+            again._on_save(None)
+        finally:
+            again.destroy()
+        (saved,) = app.db.get_scenario(scenario.handle).schedule_overrides
+        assert saved.handle == estimate.handle and saved.source_schedule is None
+        assert saved.name == "Weekly groceries, more"
+        assert [split.formula for split in saved.splits] == ["2 * 160", "2 * 160"]
 
     def test_scenario_dialog_can_schedule_a_direct_investment_contribution(
         self, app, window, populated_book

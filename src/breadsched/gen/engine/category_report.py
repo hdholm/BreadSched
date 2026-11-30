@@ -54,6 +54,8 @@ __all__ = [
     "MortgagePaymentActivity",
     "PlanningFlowActivity",
     "build_category_report",
+    "cash_bridge_contributions",
+    "cash_timing_legs",
     "currency_notes",
 ]
 
@@ -75,7 +77,7 @@ def _sum_columns(rows: Iterable[Sequence[Money | None]], width: int) -> list[Mon
     return [_sum_optional(row[index] for row in materialized) for index in range(width)]
 
 
-def _cash_bridge_contributions(
+def cash_bridge_contributions(
     splits: tuple[PlannedSplit, ...],
     accounts: dict[str, Account],
     *,
@@ -111,17 +113,27 @@ def _cash_bridge_contributions(
 def _cash_timing(
     splits: tuple[PlannedSplit, ...], accounts: dict[str, Account]
 ) -> dict[CashBridgeKind, Money]:
-    """What the residual of the bridge is made of: each leg on a balance-sheet
-    account that no classified row (a planning purpose, escrow) explains, as the
-    cash it stands in for. A charge to a card is spending not yet paid in cash; a
-    payment to a card or loan is cash out with no expense; anything else moves cash
-    to or from another account."""
-    explained = set(escrow_planning_flows(splits, accounts))
+    """What the residual of the bridge is made of, by row (:func:`cash_timing_legs`)."""
     found = {
         CashBridgeKind.CARD_CHARGES: Money(0),
         CashBridgeKind.CARD_PAYMENTS: Money(0),
         CashBridgeKind.TRANSFERS: Money(0),
     }
+    for kind, _account, cash_equivalent in cash_timing_legs(splits, accounts):
+        found[kind] = found[kind] + cash_equivalent
+    return found
+
+
+def cash_timing_legs(
+    splits: tuple[PlannedSplit, ...], accounts: dict[str, Account]
+) -> list[tuple[CashBridgeKind, str, Money]]:
+    """Each leg on a balance-sheet account that no classified row (a planning
+    purpose, escrow) explains: its bridge row, its account, and the cash it stands
+    in for (positive is cash in). A charge to a card is spending not yet paid in
+    cash; a payment to a card or loan is cash out with no expense; anything else
+    moves cash to or from another account."""
+    explained = set(escrow_planning_flows(splits, accounts))
+    legs: list[tuple[CashBridgeKind, str, Money]] = []
     for split in splits:
         account = accounts.get(split.account)
         if (
@@ -139,8 +151,8 @@ def _cash_timing(
             kind = CashBridgeKind.CARD_CHARGES
         else:
             kind = CashBridgeKind.TRANSFERS
-        found[kind] = found[kind] + cash_equivalent
-    return found
+        legs.append((kind, account.handle, cash_equivalent))
+    return legs
 
 
 @dataclass(slots=True)
@@ -738,7 +750,7 @@ def build_category_report(
                     account = parent
         unconverted_accounts.append(frozenset(missing))
         for event in bucket.planned_events:
-            for kind, value in _cash_bridge_contributions(
+            for kind, value in cash_bridge_contributions(
                 event.expected_splits,
                 accounts,
                 funded_from_cash=event.funded_from_cash,
@@ -789,7 +801,7 @@ def build_category_report(
         for actual in bucket.actual_transactions:
             # Reporting-currency split values, converted once by the activity report.
             actual_planned_splits = actual.splits
-            for kind, value in _cash_bridge_contributions(
+            for kind, value in cash_bridge_contributions(
                 actual_planned_splits,
                 accounts,
             ).items():

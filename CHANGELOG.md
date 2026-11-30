@@ -8,6 +8,14 @@ GitHub releases.
 
 ## Unreleased
 
+- **A scenario estimate with formulas saves its edits.** In the desktop, Save on a
+  scenario's own estimate whose amounts are formulas (a share sale priced by
+  `price`, say) did nothing: it expected a baseline schedule the estimate replaced.
+  It now saves the estimate in place.
+- **See what a Plan cash bridge value is made of.** Each value in the Plan's
+  spendable cash bridge now opens, as a category's does, the planned occurrences and
+  recorded transactions it sums; a transfer, card charge, or card or loan payment
+  names the account its cash moved to or came from. In the desktop and the browser.
 - **The planning purpose list opens with the cell.** In the desktop's split lines (a
   transaction, a schedule, a scenario estimate, or a schedule's versions), the
   **Planning purpose** and **Investment activity** lists appeared only once a letter

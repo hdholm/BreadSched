@@ -1001,6 +1001,48 @@ def test_formula_scenario_construction_can_preview_unsaved_snapshots(db, book):
     assert db.get_scenario(scenario.handle) is None
 
 
+def test_a_scenarios_own_formula_estimate_saves_as_itself(db, book):
+    """A formula estimate of the scenario's own (no baseline it replaces) is edited in
+    place; a request naming neither a baseline nor the estimate is refused, and the
+    stored scenario is unchanged."""
+    estimate = ScenarioSchedule(
+        name="Share sale",
+        recurrence=Recurrence(period=PeriodType.MONTH, start=date(2026, 1, 1)),
+        splits=[
+            ScheduledSplit(book.checking, formula="10 * 150"),
+            ScheduledSplit(book.brokerage, formula="-(10 * 150)"),
+        ],
+    )
+    scenario = Scenario(name="Retire", start=date(2026, 1, 1), years=1)
+    scenario.schedule_overrides.append(estimate)
+    with db.transaction("Scenario") as txn:
+        db.add_scenario(scenario, txn)
+    current = db.get_scenario(scenario.handle).schedule_overrides[0]
+    common = dict(
+        scenario_handle=scenario.handle,
+        source_schedule=None,
+        name="Larger share sale",
+        recurrence=current.recurrence,
+        formulas={0: "12 * 150", 1: "-(12 * 150)"},
+        variables={},
+        growth_policy=current.growth_policy,
+    )
+    refused = save_formula_scenario_schedule(db, FormulaScenarioScheduleInput(**common))
+    assert not refused.ok
+    assert [error.code for error in refused.errors] == ["schedule.source.not_found"]
+    (unchanged,) = db.get_scenario(scenario.handle).schedule_overrides
+    assert unchanged.name == "Share sale"
+
+    saved = save_formula_scenario_schedule(
+        db, FormulaScenarioScheduleInput(**common, current=current)
+    )
+    assert saved.ok, saved.errors
+    (stored,) = db.get_scenario(scenario.handle).schedule_overrides
+    assert (stored.handle, stored.source_schedule) == (estimate.handle, None)
+    assert stored.name == "Larger share sale"
+    assert [split.formula for split in stored.splits] == ["12 * 150", "-(12 * 150)"]
+
+
 def test_plan_query_returns_one_typed_result_for_base_and_comparison(db, book):
     schedule = _monthly_schedule(book)
     alternate = Scenario(name="Higher costs", start=date(2026, 1, 1), years=1)

@@ -1,10 +1,12 @@
-"""Explain one derived Plan category/period value."""
+"""Explain one derived Plan cell: a category, planning flow, cash requirement, or
+spendable cash bridge row for one period."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
 from ...gen.engine.plan_detail import (
+    CashBridgePeriodDetail,
     CategoryPeriodDetail,
     MortgagePaymentPeriodDetail,
     PlanningFlowPeriodDetail,
@@ -16,6 +18,14 @@ from ..widgets.bounded import BoundedWindow
 from ..widgets.date_entry import shown_date
 
 __all__ = ["PlanDetailDialog"]
+
+#: Every kind of Plan cell the dialog explains.
+CellDetail = (
+    CategoryPeriodDetail
+    | PlanningFlowPeriodDetail
+    | MortgagePaymentPeriodDetail
+    | CashBridgePeriodDetail
+)
 
 
 _SOURCE_NAMES = {
@@ -32,7 +42,7 @@ class PlanDetailDialog(BoundedWindow):
         self,
         parent: Gtk.Window | None,
         db: OpenBook,
-        detail: CategoryPeriodDetail | PlanningFlowPeriodDetail | MortgagePaymentPeriodDetail,
+        detail: CellDetail,
         *,
         period_label: str,
         scenario_name: str,
@@ -115,7 +125,7 @@ class PlanDetailDialog(BoundedWindow):
 
     def _planned_page(
         self,
-        detail: CategoryPeriodDetail | PlanningFlowPeriodDetail | MortgagePaymentPeriodDetail,
+        detail: CellDetail,
     ) -> Gtk.Widget:
         rows = [
             (
@@ -176,7 +186,7 @@ class PlanDetailDialog(BoundedWindow):
 
     def _actual_page(
         self,
-        detail: CategoryPeriodDetail | PlanningFlowPeriodDetail | MortgagePaymentPeriodDetail,
+        detail: CellDetail,
     ) -> Gtk.Widget:
         rows = [
             (

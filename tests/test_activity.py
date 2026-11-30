@@ -1045,6 +1045,52 @@ class TestPlanningFlowClassification:
         assert report.cash_bridge_grand_total(activity.PlanMeasure.PLANNED) == Money(0)
         assert report.operating_net_grand_total(activity.PlanMeasure.PLANNED) == Money("-100")
 
+    def test_each_cash_bridge_cell_is_explained_by_what_it_sums(self, db, book):
+        """Every bridge row's cell opens its occurrences and transactions; their
+        shares total the cell exactly, and a transfer names its other account."""
+        plans = [
+            ScheduledTransaction(
+                name=name,
+                recurrence=Recurrence(PeriodType.ONCE, start=date(2026, 1, day)),
+                splits=[
+                    ScheduledSplit(debit, Money(amount)),
+                    ScheduledSplit(credit, -Money(amount)),
+                ],
+            )
+            for name, day, debit, credit, amount in (
+                ("Pay", 5, book.checking, book.salary, "3000.00"),
+                ("Card purchase", 10, book.utilities, book.card, "100.00"),
+                ("Invest", 12, book.brokerage, book.checking, "500.00"),
+            )
+        ]
+        with db.transaction("planned month") as txn:
+            for plan in plans:
+                db.add_scheduled(plan, txn)
+            db.add_transaction(
+                Transaction.simple(
+                    date(2026, 1, 20), "Moved back", book.checking, book.brokerage, "40"
+                ),
+                txn,
+            )
+        start, end, as_of = date(2026, 1, 1), date(2026, 1, 31), date(2026, 1, 31)
+        report = category_report.build_category_report(db, start, end, as_of=as_of)
+        for row in report.cash_bridge:
+            detail = plan_detail.explain_cash_bridge_period(db, row.kind, start, end, as_of=as_of)
+            assert (detail.planned, detail.actual) == (row.planned[0], row.actual[0]), row.kind
+            planned = sum((item.expected for item in detail.planned_events), Money(0))
+            assert planned == detail.planned
+            assert sum((item.amount for item in detail.actual_transactions), Money(0)) == (
+                detail.actual
+            )
+        transfers = plan_detail.explain_cash_bridge_period(
+            db, activity.CashBridgeKind.TRANSFERS, start, end, as_of=as_of
+        )
+        (invest,) = transfers.planned_events
+        assert invest.expected == Money("-500.00")
+        assert "To Assets:Brokerage: 500.00" in invest.explanation
+        (back,) = transfers.actual_transactions
+        assert "From Assets:Brokerage: 40.00" in back.explanation
+
     def test_projected_cash_position_names_exact_low_point(self, db, book):
         with db.transaction("opening and timed plan") as txn:
             db.add_transaction(

@@ -1218,7 +1218,11 @@ it) is paid in the Plan and in the Projection as its settings say, all of its
 balance or its usual payment, from its payment account, so its spending leaves
 cash and its debt does not grow without end. A card paid in full accrues no
 interest in the Projection. The bridge reconciles to the projected change in
-spendable cash and shows the lowest balance and its date.
+spendable cash and shows the lowest balance and its date. Each of its cells opens,
+as a category's does, the planned occurrences and recorded transactions it sums,
+each by its share of that row; for transfers, card charges, and card and loan
+payments, each one names the account its cash moved to or came from (**To
+Assets:Brokerage: 500.00**).
 
 Income and expense detail uses familiar positive magnitudes followed by Income less
 expenses. Balance-sheet classifications are informational and deliberately have no

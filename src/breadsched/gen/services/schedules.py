@@ -165,7 +165,9 @@ class FormulaScheduleInput:
 @dataclass(frozen=True, slots=True)
 class FormulaScenarioScheduleInput:
     scenario_handle: str
-    source_schedule: str
+    #: The baseline schedule a change replaces; None for the scenario's own estimate,
+    #: which is then ``current``.
+    source_schedule: str | None
     name: str
     recurrence: Recurrence
     formulas: Mapping[int, str]
@@ -434,12 +436,19 @@ def build_formula_scenario_schedule(
     request: FormulaScenarioScheduleInput,
 ) -> ServiceResult[ScenarioSchedule]:
     scenario = db.get_scenario(request.scenario_handle)
-    source = request.source or db.get_scheduled(request.source_schedule)
-    if source is None:
-        return ServiceResult.failure(
-            ServiceError("schedule.source.not_found", ("source_schedule",))
-        )
     current = request.current
+    source: ScheduledTransaction | None = None
+    if request.source_schedule is None:
+        # The scenario's own estimate: it is the formulas' owner, and keeps its
+        # identity, so it replaces itself (or, in a child, the parent's it inherits).
+        if current is None:
+            return ServiceResult.failure(ServiceError("schedule.source.not_found", ("current",)))
+    else:
+        source = request.source or db.get_scheduled(request.source_schedule)
+        if source is None:
+            return ServiceResult.failure(
+                ServiceError("schedule.source.not_found", ("source_schedule",))
+            )
     if current is None and scenario is not None:
         current = next(
             (
@@ -449,11 +458,11 @@ def build_formula_scenario_schedule(
             ),
             None,
         )
-    candidate = (
-        ScenarioSchedule.from_dict(current.serialize())
-        if current is not None
-        else ScenarioSchedule.from_scheduled(source)
-    )
+    if current is not None:
+        candidate = ScenarioSchedule.from_dict(current.serialize())
+    else:
+        assert source is not None
+        candidate = ScenarioSchedule.from_scheduled(source)
     expected = {index for index, split in enumerate(candidate.splits) if split.formula}
     if set(request.formulas) != expected:
         return ServiceResult.failure(ServiceError("schedule.formula.ownership", ("formulas",)))

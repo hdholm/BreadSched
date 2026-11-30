@@ -9,6 +9,7 @@ from decimal import InvalidOperation
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote
 
+from ..gen.engine.activity import CashBridgeKind
 from ..gen.lib.money import Money
 from .account_resource import (
     account_card_save,
@@ -526,15 +527,27 @@ def _plan(api: Api, query: QueryParams) -> object:
 
 
 def _plan_detail(api: Api, query: QueryParams) -> object:
-    account = query.text("account", required=True)
+    # A spendable cash bridge row's cell names no account; every other cell does.
+    bridge = query.choice("bridge_kind", tuple(kind.value for kind in CashBridgeKind), "")
+    bridge_kind = CashBridgeKind(bridge) if bridge else None
+    account = query.text("account", required=bridge_kind is None)
     start = query.text("start", required=True)
     end = query.text("end", required=True)
     scenario = query.text("scenario")
     flow_kind = query.text("flow_kind")
     requirement_kind = query.text("requirement_kind")
     query.finish()
-    assert account is not None and start is not None and end is not None
-    return plan_detail_report(api.book, account, start, end, scenario, flow_kind, requirement_kind)
+    assert start is not None and end is not None
+    return plan_detail_report(
+        api.book,
+        account or "",
+        start,
+        end,
+        scenario,
+        flow_kind,
+        requirement_kind,
+        bridge_kind=bridge_kind,
+    )
 
 
 def _expense_explorer(api: Api, query: QueryParams) -> object:

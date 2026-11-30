@@ -783,7 +783,16 @@ class PlanView(BaseView):
             name = Gtk.Label(label=bridge.name, xalign=0)
             self._put(name, 0, row_index)
             for col, value in enumerate(bridge.values(measure), 1):
-                self._attach_total(value, col, row_index, signed=True)
+                # Each cell opens the occurrences and transactions it sums, as a
+                # category's does; a transfer names the account its cash moved to.
+                period = periods[col - 1]
+                label = Gtk.Label(label=_signed_money(value), xalign=1)
+                label.add_css_class("numeric")
+                button = Gtk.Button()
+                button.set_child(label)
+                button.set_tooltip_text(f"Explain {bridge.name} — {period.label}")
+                button.connect("clicked", self._on_bridge_cell_clicked, bridge, period)
+                self._put(button, col, row_index)
             self._attach_total(bridge.total(measure), len(periods) + 1, row_index, signed=True)
             row_index += 1
         row_index = self._attach_summary_row(
@@ -938,6 +947,9 @@ class PlanView(BaseView):
         self._attach_total(total, len(values) + 1, row, heading=True, signed=signed)
         return row + 1
 
+    def _on_bridge_cell_clicked(self, _button, bridge, period) -> None:
+        self._explain(period, bridge_kind=bridge.kind)
+
     def _on_flow_cell_clicked(self, _button, flow, period) -> None:
         self._explain(period, account=flow.account, flow_kind=flow.kind)
 
@@ -947,7 +959,9 @@ class PlanView(BaseView):
     def _on_plan_cell_clicked(self, _button, category, period) -> None:
         self._explain(period, account=category.account)
 
-    def _explain(self, period, *, account: str, flow_kind=None, requirement_kind=None) -> None:
+    def _explain(
+        self, period, *, account: str = "", flow_kind=None, requirement_kind=None, bridge_kind=None
+    ) -> None:
         """Explain one cell of the Plan through the book server, which reads the saved
         scenario (or the Base assumptions as saved) itself."""
         if self.db is None:
@@ -961,13 +975,14 @@ class PlanView(BaseView):
                     scenario=self._scenario_handle,
                     flow_kind=flow_kind,
                     requirement_kind=requirement_kind,
+                    bridge_kind=bridge_kind,
                 )
             )
         except ApiError as error:
             self.control_status.set_text(str(error))
             self.control_status.add_css_class("negative")
             return
-        detail = explained.category or explained.flow or explained.mortgage
+        detail = explained.category or explained.flow or explained.mortgage or explained.bridge
         if detail is None:
             return
         from ..dialogs.plan_detail_dialog import PlanDetailDialog

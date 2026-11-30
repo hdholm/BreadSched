@@ -414,7 +414,9 @@ The Plan response carries a `currency` object with the conversion evidence shown
 the foreign-currency note. The summary cards give planned change, actual, and
 variance through the as-of date; **Show** chooses Plan, Period actual, or Period
 variance for the table (see [Reporting terms](../USER_GUIDE.md#reporting-terms)).
-Value details follow the chosen scenario. A card, period, or cell that leaves out an
+Value details follow the chosen scenario; a cash bridge value opens one too
+(`GET /api/plan/detail?bridge_kind=transfers&start=…&end=…`, with no `account`),
+and each transfer in it names the account its cash moved to. A card, period, or cell that leaves out an
 amount without a quote carries a **Partial** label; expand the label under the
 cards to see each excluded amount and the rate or price to add. Projection, the
 Dashboard, net worth history, and Expense Explorer use the same labels, and the

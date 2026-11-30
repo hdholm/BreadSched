@@ -2759,6 +2759,48 @@ class TestPlanApi:
                 client.get(f"/api/plan/detail?{query}")
             assert caught.value.code == expected_status
 
+    def test_plan_detail_explains_a_cash_bridge_cell(self, client):
+        checking = client.database.get_account_by_name("Assets:Checking")
+        assets = client.database.get_account_by_name("Assets")
+        assert checking is not None and assets is not None
+        brokerage = Account(name="Brokerage", atype=AccountType.INVESTMENT, parent=assets.handle)
+        invest = ScheduledTransaction(
+            name="Invest",
+            recurrence=Recurrence(PeriodType.ONCE, start=date(2026, 1, 12)),
+            splits=[
+                ScheduledSplit(brokerage.handle, Money("500")),
+                ScheduledSplit(checking.handle, Money("-500")),
+            ],
+        )
+        with client.database.transaction("Transfer fixture") as txn:
+            client.database.add_account(brokerage, txn)
+            client.database.add_scheduled(invest, txn)
+        base = {"start": "2026-01-01", "end": "2026-01-31"}
+        query = urllib.parse.urlencode(base | {"bridge_kind": "transfers"})
+        status, detail = client.get(f"/api/plan/detail?{query}")
+        assert status == 200
+        assert detail["category"] == {
+            "account": None,
+            "name": "Transfers to and from other accounts",
+            "full_name": "Transfers to and from other accounts",
+            "class": "cash_bridge",
+            "kind": "transfers",
+        }
+        assert Money(detail["summary"]["planned"]) == Money("-500")
+        (planned,) = detail["planned"]
+        assert planned["description"] == "Invest"
+        assert "To Assets:Brokerage: 500.00" in planned["explanation"]
+
+        for extra, code in (
+            ({"bridge_kind": "nonsense"}, 400),
+            ({"bridge_kind": "transfers", "account": checking.handle}, 400),
+            ({}, 400),
+        ):
+            query = urllib.parse.urlencode(base | extra)
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                client.get(f"/api/plan/detail?{query}")
+            assert caught.value.code == code
+
     def test_plan_detail_exposes_shared_escrow_treatment(self, client):
         assets = client.database.get_account_by_name("Assets")
         checking = client.database.get_account_by_name("Assets:Checking")
