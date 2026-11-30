@@ -977,6 +977,20 @@ class ViewManager(Gtk.ApplicationWindow):
         register.show_account(account_handle)
         self._update_tab_label(register)
 
+    def open_register_at(self, account_handle: str, transaction: str) -> None:
+        """Show ``account_handle``'s register, as :meth:`open_register` does, with the
+        cursor on ``transaction`` (a register's Jump)."""
+        register = next(
+            (view for view in self._registers if view.account_handle == account_handle),
+            None,
+        )
+        if register is None:
+            register = self._new_register(account_handle)
+        self._activate_register(register)
+        self.show_category("register")
+        register.show_transaction(account_handle, transaction)
+        self._update_tab_label(register)
+
     def open_register_tab(self, account_handle: str | None = None):
         """Open another register tab, even for an account that already has one (#228).
 

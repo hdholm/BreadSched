@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **Jump to the other account's register.** A register's **Jump** opens the register
+  of a transaction's other account (a split line's account, or the transaction's one
+  other account) with the cursor on the same transaction, as GnuCash's Jump does. In
+  the desktop (toolbar, Actions menu, and right-click menu) and the browser.
+
 ## 2026.11.30.1
 
 The fourteenth beta, published as a GitHub pre-release; its Windows installer and Linux

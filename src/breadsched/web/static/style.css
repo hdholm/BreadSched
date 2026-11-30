@@ -265,6 +265,8 @@ button.destructive:hover { border-color: var(--bad); color: var(--bad); }
 
 /* Register: rows edit on click; typed account paths list their matches. */
 tr.editable { cursor: pointer; }
+/* The row a register's Jump arrived on. */
+tr.jumped td { background: var(--highlight, rgba(255, 213, 79, 0.25)); }
 /* A reconciliation column heading that orders the entries (#377). */
 th .sort-heading { background: none; border: 0; padding: 0; font: inherit; font-weight: inherit;
   color: inherit; cursor: pointer; }
