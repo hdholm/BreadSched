@@ -820,8 +820,13 @@ withdrawal inside the event loop: it advances balances to the date, after that d
 planned events, then applies an ordinary scenario-only `ONE_OFF` placeholder event
 (two balanced splits), so ledger classification (a retirement account's withdrawal
 is a retirement distribution), the conservation bridge, and month detail need no
-special case. A withdrawal is capped at the balance, with one "runs out of money"
-warning; a rule whose account is not a projected holding, or whose target is not
+special case. A withdrawal is capped at the balance (in whole units of the reporting
+fraction, rounded down, so the applied leg never overdraws it), with one "runs out of
+money" warning. Every other planned event that withdraws from an investment or
+retirement account is held to it the same way (`_within_holdings`): all its legs are
+scaled by the share the account can still pay, so what reaches cash shrinks with it,
+the scaled event replaces the listed one the Plan shows, and the account is added
+once to the depletions and warnings. Recorded transactions are never scaled; a rule whose account is not a projected holding, or whose target is not
 projected spendable cash, is left out with a warning. Drawdowns never post; the
 Plan counts them as the projection sizes them (below), and a child scenario inherits
 them like its other items. Rules are stored inside the

@@ -3088,6 +3088,29 @@ class TestDialogs:
         editor.type_line(0, purpose="Holiday fund")
         assert "No purpose matches" in editor.status.get_text()
 
+    def test_a_purpose_cell_lists_every_purpose_as_it_is_entered(self, app, window, populated_book):
+        """Arriving in a planning purpose (or activity) cell lists its choices at
+        once: the list waited for a letter, or Backspace, to be typed."""
+        from breadsched.gen.lib import PlanningFlowKind
+        from breadsched.gui.dialogs.transaction_dialog import TransactionDialog
+
+        app.open_book(populated_book)
+        dialog = TransactionDialog(window, app.db)
+        try:
+            editor = dialog.editor
+            editor.detail_toggle.set_active(True)
+            grid, sheet = editor.grid, editor.sheet
+            sheet.move_to(0, "purpose")
+            grid.sync()
+            assert grid.match_frame.get_visible()
+            assert grid.match_names() == [kind.label for kind in PlanningFlowKind]
+            # An account is listed once letters are typed, as before.
+            sheet.move_to(0, "transfer")
+            grid.sync()
+            assert not grid.match_frame.get_visible()
+        finally:
+            dialog.destroy()
+
     def test_transaction_editor_shows_and_edits_shares_of_a_security_split(
         self, app, window, populated_book
     ):
@@ -6070,6 +6093,27 @@ class TestDerivedPlanView:
         assert reloaded is not None
         assert reloaded.assumption_sources()["income_growth"] == "Inherited future"
         assert reloaded.effective_assumptions().income_growth == Decimal("0.0125")
+
+    def test_projection_actions_open_the_scenario_manager(self, app, window, populated_book):
+        """Manage Scenarios… is in Projection's Actions menu as well as Plan's."""
+        from breadsched.gui.dialogs.scenario_manager_dialog import ScenarioManagerDialog
+
+        app.open_book(populated_book)
+        window.show_category("projection")
+        labels = _menu_labels(app.get_menubar())
+        assert labels["win.projection-manage-scenarios"] == "_Manage Scenarios…"
+        before = list(Gtk.Window.list_toplevels())
+        window.lookup_action("projection-manage-scenarios").activate(None)
+        opened = [
+            w
+            for w in Gtk.Window.list_toplevels()
+            if isinstance(w, ScenarioManagerDialog) and all(w is not old for old in before)
+        ]
+        try:
+            assert len(opened) == 1
+        finally:
+            for dialog in opened:
+                dialog.destroy()
 
     def test_holdings_show_cost_basis_lots_and_gains(self, app, window, populated_book):
         from breadsched.gen.lib import Account, AccountType, Commodity, Split, Transaction

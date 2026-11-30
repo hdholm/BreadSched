@@ -995,6 +995,14 @@ class TestPlanningFlowClassification:
         )
         with db.transaction("planned retirement income") as txn:
             db.add_scheduled(withdrawal, txn)
+            # The brokerage holds what is withdrawn: a planned withdrawal takes no more
+            # than an investment account holds.
+            db.add_transaction(
+                Transaction.simple(
+                    date(2025, 12, 1), "Saved", book.brokerage, book.opening, "1000"
+                ),
+                txn,
+            )
 
         report = category_report.build_category_report(
             db, date(2026, 1, 1), date(2026, 1, 31), as_of=date(2025, 12, 31)

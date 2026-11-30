@@ -103,7 +103,14 @@ async function showProjection() {
             render();
           } catch (error) { say(error.message, "error"); }
         },
-      }, scenarioData.handle ? "Save scenario changes" : "Save Base assumptions")),
+      }, scenarioData.handle ? "Save scenario changes" : "Save Base assumptions"),
+      el("button", {
+        class: "action", type: "button",
+        onclick: () => {
+          state.scenarioManager = scenarioData.handle || "";
+          switchTo("Scenarios");
+        },
+      }, "Manage scenarios…")),
     el("h3", {}, "Annual assumptions"),
     assumptionInputs(scenarioData.assumptions, "projection_"),
     el("p", { class: "note" },

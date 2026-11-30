@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from typing import Literal
 
 from ..db.sqlite import DbSQLite
@@ -633,6 +634,61 @@ def _apply_event(
     return cash
 
 
+def _whole(amount: Money, fraction: int) -> Money:
+    """``amount`` in whole units of ``fraction``, rounded down; never below zero."""
+    return Money(max(amount.numerator * fraction // amount.denominator, 0), fraction)
+
+
+def _within_holdings(
+    event: planning.PlannedEvent,
+    factor: Decimal,
+    accounts: dict[str, Account],
+    holdings: dict[str, Money],
+    fraction: int,
+) -> tuple[planning.PlannedEvent, Account] | None:
+    """``event`` scaled down to withdraw no more than an investment account holds.
+
+    A planned withdrawal cannot take money an investment or retirement account no
+    longer has: the one that empties it takes what is left, and later ones move
+    nothing. Every leg is scaled alike, so what reaches cash shrinks with it.
+    Returns the scaled event and the account that limits it, or ``None`` when the
+    event fits (recorded transactions are never passed here). The limit is in
+    whole units of ``fraction``, as each leg is applied.
+    """
+    ratio: Fraction | None = None
+    limiting: Account | None = None
+    for split in event.splits:
+        account = accounts.get(split.account)
+        if (
+            account is None
+            or not account.atype.is_investment
+            or account.planning.exclude_from_projection
+        ):
+            continue
+        wanted = -(split.amount * factor)
+        if wanted <= 0:
+            continue
+        # Whole units of ``fraction``, rounded down, so the leg as applied never
+        # takes a fraction of a cent more than is held.
+        available = _whole(holdings.get(account.handle, Money(0)), fraction)
+        if available >= wanted:
+            continue
+        share = available / wanted
+        if ratio is None or share < ratio:
+            ratio, limiting = share, account
+    if ratio is None or limiting is None:
+        return None
+    splits = tuple(replace(split, amount=split.amount * ratio) for split in event.splits)
+    return (
+        replace(
+            event,
+            expected_splits=splits,
+            expected_amount=event.expected_amount * ratio,
+        ),
+        limiting,
+    )
+
+
 def _drawdown_date(drawdown: Drawdown, month: date) -> date | None:
     """The day in ``month`` a drawdown withdraws on, or ``None`` if it is inactive."""
     last = (add_months(month, 1, day=1) - timedelta(days=1)).day
@@ -701,7 +757,8 @@ class _Drawdowns:
                 "projected spendable cash; its withdrawals are left out",
             )
             return None
-        balance = holdings[account.handle]
+        # What it holds, in whole cents, so the withdrawal applied never overdraws it.
+        balance = _whole(holdings[account.handle], self.fraction)
         if drawdown.annual_rate is not None:
             wanted = balance * (drawdown.annual_rate / 12)
         elif drawdown.annual_amount is not None:
@@ -869,6 +926,8 @@ def _project_events(
     scheduled_all = planning.scenario_events(db, scenario, start, end, remainders=True)
     # What the scenario plans, every estimate's occurrence included: the Plan.
     result.planned_events = [event for event in scheduled_all if event.remainder_of is None]
+    listed = {event.key: index for index, event in enumerate(result.planned_events)}
+    emptied: set[str] = set()
     planned = [
         event
         for event in scheduled_all
@@ -1054,6 +1113,39 @@ def _project_events(
                 schedule_driven_liabilities,
                 prices,
             )
+            # A drawdown is already sized to what its account holds.
+            if (
+                not isinstance(item, Drawdown)
+                and event.actual_transaction is None
+                and event.source is not planning.EventSource.RECORDED
+            ):
+                limited = _within_holdings(
+                    event,
+                    _event_escalation_factor(
+                        scenario,
+                        timeline,
+                        event,
+                        accounts,
+                        schedule_growth_policies,
+                        formula_schedule_handles,
+                    ),
+                    accounts,
+                    holdings,
+                    fraction,
+                )
+                if limited is not None:
+                    event, emptied_account = limited
+                    if emptied_account.handle not in emptied:
+                        emptied.add(emptied_account.handle)
+                        result.depletions.append((emptied_account.name, event.when))
+                        _warn_once(
+                            result,
+                            f"{emptied_account.name!r} runs out on {event.when:%Y-%m-%d}: "
+                            "the planned withdrawals from it after that take only what is "
+                            "left, so they move less money, or none, into cash",
+                        )
+                    if event.key in listed:
+                        result.planned_events[listed[event.key]] = event
             held = {handle: holdings.get(handle, Money(0)) for handle in prices}
             cash = _apply_event(
                 db,

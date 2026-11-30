@@ -232,3 +232,79 @@ class TestReturnsOnlyGrowWhatIsHeld:
         assert high_worth >= low_worth
         assert result.rows[-1].ledger.closing_holdings[overdrawn.handle] == Money("-50000")
         assert any("IRA" in warning and "below zero" in warning for warning in result.warnings)
+
+
+class TestWithdrawalsStopWhenAnInvestmentIsEmpty:
+    """A planned withdrawal cannot take money an investment account no longer has:
+    the one that empties it takes what is left, later ones move nothing, and what
+    reaches cash shrinks with them. Recorded transactions count as entered."""
+
+    @staticmethod
+    def _no_return(db, book, txn):
+        brokerage = db.get_account(book.brokerage)
+        brokerage.investment.annual_return = 0
+        db.commit_account(brokerage, txn)
+
+    def _sell(self, db, book, amount="600"):
+        with db.transaction("Savings and sales") as txn:
+            self._no_return(db, book, txn)
+            db.add_transaction(
+                Transaction.simple(date(2025, 12, 1), "Open", book.brokerage, book.opening, "1000"),
+                txn,
+            )
+            sale = ScheduledTransaction(
+                name="Sell",
+                recurrence=Recurrence(PeriodType.MONTH, start=date(2027, 1, 10)),
+                splits=[
+                    ScheduledSplit(book.checking, Money(amount)),
+                    ScheduledSplit(book.brokerage, -Money(amount)),
+                ],
+            )
+            sale.placeholder = True
+            db.add_scheduled(sale, txn)
+        return Scenario(name="Sell", start=date(2027, 1, 1), years=1, assumptions=FLAT)
+
+    def test_the_projection_never_draws_an_investment_below_zero(self, db, book):
+        scenario = self._sell(db, book)
+        result = projection.project(db, scenario, today=date(2026, 12, 1))
+        held = [row.ledger.closing_holdings[book.brokerage] for row in result.rows[:4]]
+        assert held == [Money("400"), Money("0"), Money("0"), Money("0")]
+        cash_in = [row.cash_close - row.cash_open for row in result.rows[:4]]
+        assert cash_in == [Money("600"), Money("400"), Money("0"), Money("0")]
+        assert not any("below zero" in warning for warning in result.warnings)
+        (warning,) = [item for item in result.warnings if "runs out" in item]
+        assert "Brokerage" in warning and "2027-02-10" in warning
+        assert result.depletions == [("Brokerage", date(2027, 2, 10))]
+
+    def test_the_plan_shows_what_the_withdrawals_can_take(self, db, book):
+        from breadsched.gen.engine import planning
+
+        scenario = self._sell(db, book)
+        events = [
+            event
+            for event in planning.plan_events(
+                db, scenario, date(2027, 1, 1), date(2027, 4, 30), today=date(2026, 12, 1)
+            )
+            if event.description == "Sell"
+        ]
+        assert [event.expected_amount for event in events] == [
+            Money("600"),
+            Money("400"),
+            Money("0"),
+            Money("0"),
+        ]
+
+    def test_a_recorded_withdrawal_counts_as_entered(self, db, book):
+        with db.transaction("Savings and sale") as txn:
+            self._no_return(db, book, txn)
+            db.add_transaction(
+                Transaction.simple(date(2025, 12, 1), "Open", book.brokerage, book.opening, "1000"),
+                txn,
+            )
+            db.add_transaction(
+                Transaction.simple(date(2026, 3, 1), "Sold", book.checking, book.brokerage, "1500"),
+                txn,
+            )
+        scenario = Scenario(name="Year", start=date(2026, 1, 1), years=1, assumptions=FLAT)
+        result = projection.project(db, scenario, today=date(2026, 6, 1))
+        assert _month(result, 2026, 3).ledger.closing_holdings[book.brokerage] == Money("-500")

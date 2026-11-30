@@ -173,9 +173,11 @@ class TestProjection:
             )
             for row in result.rows
         ]
-        # Ten shares a month, at a price that grows with the 12% return.
+        # Ten shares a month, at a price that grows with the 12% return, until the
+        # hundred shares are sold: a sale takes no more than the holding has.
         assert sold[0] > Money("1500")
-        assert all(later > earlier for earlier, later in zip(sold, sold[1:], strict=False))
+        assert all(later > earlier for earlier, later in zip(sold[:10], sold[1:10], strict=False))
+        assert sold[10:] == [Money(0), Money(0)]
         for index, expected_shares in ((0, "90"), (5, "40")):
             detail = projection.explain_month(db, result, index)
             ira = _ira(detail, fund.ira)

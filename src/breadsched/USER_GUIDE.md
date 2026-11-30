@@ -1494,7 +1494,11 @@ scheduled occurrence's actual is counted once.
 A holding earns its projected return only on what it holds. One below zero, usually a
 withdrawal entered the wrong way or shares sold that were never recorded as bought,
 earns nothing, and the notes under the chart name it, so a higher return never lowers
-the projection. A calculation from edited draft controls remains temporary until you
+the projection. A planned withdrawal from an investment or retirement account (a
+scheduled sale, as a drawdown already does) takes no more than the account holds:
+the one that empties it takes what is left and later ones move nothing into cash.
+The Plan lists those smaller amounts, and the Projection's summary says when the
+account runs out. A recorded transaction counts as entered. A calculation from edited draft controls remains temporary until you
 explicitly save those controls. The Projection summary and scenario comparison use
 the same dated calculation.
 

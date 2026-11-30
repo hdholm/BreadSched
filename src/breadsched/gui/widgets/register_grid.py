@@ -387,6 +387,14 @@ class RegisterGrid(Gtk.Box):
             # Arriving in a cell selects all of it, so typing or Backspace replaces
             # a proposed value; Left and Right go to its start or end (#332).
             self.editor.select_region(0, -1)
+            if focus and sheet.column in self.choice_columns:
+                # A short fixed list (a planning purpose, an investment activity) is
+                # listed whole on arrival, before anything is typed.
+                _shown, names = sheet.quickfill("")
+                self.show_matches(names)
+            else:
+                # The list shown belongs to the cell just left.
+                self.hide_matches()
 
     # ------------------------------------------------- reconciled splits (#403)
 
@@ -530,6 +538,11 @@ class RegisterGrid(Gtk.Box):
     def listed_columns(self) -> tuple[str, ...]:
         """The columns whose matching choices are listed beneath the cell."""
         return getattr(self.sheet, "listed_columns", ("transfer",))
+
+    @property
+    def choice_columns(self) -> tuple[str, ...]:
+        """The listed columns whose whole list shows as the cursor arrives."""
+        return getattr(self.sheet, "choice_columns", ())
 
     def accept_match(self, name: str) -> None:
         """Take an account (or a choice) from the list into the cell."""
