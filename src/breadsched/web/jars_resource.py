@@ -11,8 +11,8 @@ from calendar import monthrange
 from datetime import date
 from typing import TYPE_CHECKING
 
+from ..api.views import budget_jars_data
 from ..gen.engine.activity import ReportingPeriod
-from ..gen.engine.budget_jars import JarPeriod, jar_kind_label
 
 if TYPE_CHECKING:
     from .context import Api
@@ -28,20 +28,6 @@ def _month(raw: str | None, name: str) -> date | None:
         from .resources import QueryError  # resources imports this module
 
         raise QueryError("query.invalid", (name,)) from None
-
-
-def _period(item: JarPeriod) -> dict[str, object]:
-    return {
-        "start": item.start,
-        "end": item.end,
-        "label": item.label,
-        "filled": item.filled,
-        "planned": item.planned,
-        "actual": item.actual,
-        "variance": item.variance,
-        "lapsed": item.lapsed,
-        "level": item.level,
-    }
 
 
 def jars_report(api: Api, query: QueryParams) -> dict[str, object]:
@@ -63,41 +49,12 @@ def jars_report(api: Api, query: QueryParams) -> dict[str, object]:
     if end < start:
         raise QueryError("query.invalid", ("through",))
     view = api.book.budget_jars(start, end, period, today)
-    report = view.report
-    labels = view.labels()
+    data = budget_jars_data(view)
     charts = view.charts()
+    for index, account in enumerate(data["accounts"]):
+        account["charts"] = [chart.as_dict() for chart in charts[index * 2 : index * 2 + 2]]
     return {
+        **data,
         "from": start.strftime("%Y-%m"),
         "through": end.strftime("%Y-%m"),
-        "period": period.value,
-        "labels": [label for _first, _last, label in report.labels],
-        "accounts": [
-            {
-                "account": bundle.account,
-                "name": bundle.account_name,
-                "currency": labels.get(bundle.currency, ""),
-                "periods": [_period(item) for item in bundle.periods],
-                "charts": [chart.as_dict() for chart in charts[index * 2 : index * 2 + 2]],
-                "jars": [
-                    {
-                        "key": jar.key,
-                        "kind": jar.kind,
-                        "kind_label": jar_kind_label(jar.kind),
-                        "name": jar.name,
-                        "opening": jar.opening,
-                        "periods": [_period(item) for item in jar.periods],
-                    }
-                    for jar in bundle.jars
-                ],
-            }
-            for index, bundle in enumerate(report.accounts)
-        ],
-        "totals": [
-            {
-                "currency": labels.get(total.currency, ""),
-                "periods": [_period(item) for item in total.periods],
-            }
-            for total in report.totals
-        ],
-        "problems": list(report.problems),
     }

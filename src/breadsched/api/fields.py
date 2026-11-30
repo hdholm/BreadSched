@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
-__all__ = ["date_field", "optional_date", "optional_text", "text_field"]
+__all__ = ["date_field", "optional_date", "optional_text", "stripped_text", "text_field"]
 
 
 def text_field(payload: Mapping[str, Any], key: str, *, default: str | None = None) -> str:
@@ -31,6 +31,12 @@ def optional_text(payload: Mapping[str, Any], key: str) -> str | None:
     if payload.get(key) is None:
         return None
     return text_field(payload, key)
+
+
+def stripped_text(payload: Mapping[str, Any], key: str) -> str:
+    """``payload[key]`` as text without surrounding spaces; empty when it is missing
+    or null (an optional field a form may leave out, or send as null)."""
+    return (optional_text(payload, key) or "").strip()
 
 
 def date_field(payload: Mapping[str, Any], key: str) -> date:

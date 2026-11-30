@@ -11,6 +11,7 @@ from ..api.local import lookup_schedule
 from ..api.typed_codec import to_data
 from ..api.views import (
     advance_days_json,
+    budget_jars_data,
     due_review_json,
     next_occurrence_json,
     posted_due_json,
@@ -1113,60 +1114,7 @@ def cmd_jars(args: argparse.Namespace) -> int:
         report = view.report
         labels = view.labels()
 
-        def period_data(item) -> dict[str, object]:
-            return {
-                "start": item.start,
-                "end": item.end,
-                "label": item.label,
-                "filled": item.filled,
-                "planned": item.planned,
-                "actual": item.actual,
-                "variance": item.variance,
-                "lapsed": item.lapsed,
-                "level": item.level,
-            }
-
-        payload = {
-            "start": report.start,
-            "end": report.end,
-            "period": report.period.value,
-            "accounts": [
-                {
-                    "account": bundle.account,
-                    "name": bundle.account_name,
-                    "currency": labels.get(bundle.currency, ""),
-                    "periods": [period_data(item) for item in bundle.periods],
-                    "jars": [
-                        {
-                            "key": jar.key,
-                            "kind": jar.kind,
-                            "name": jar.name,
-                            "opening": jar.opening,
-                            "periods": [period_data(item) for item in jar.periods],
-                            "events": [
-                                {
-                                    "when": event.when,
-                                    "kind": event.kind,
-                                    "amount": event.amount,
-                                    "transaction": event.transaction,
-                                }
-                                for event in jar.events
-                            ],
-                        }
-                        for jar in bundle.jars
-                    ],
-                }
-                for bundle in report.accounts
-            ],
-            "totals": [
-                {
-                    "currency": labels.get(total.currency, ""),
-                    "periods": [period_data(item) for item in total.periods],
-                }
-                for total in report.totals
-            ],
-            "problems": list(report.problems),
-        }
+        payload = budget_jars_data(view)
         lines: list[str] = []
         for bundle in report.accounts:
             label = labels.get(bundle.currency, "")

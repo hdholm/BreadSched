@@ -8384,6 +8384,22 @@ class TestBudgetJars:
         with db.transaction("Jars") as txn:
             db.add_scheduled(groceries, txn)
         status, data = client.get("/api/budget-jars?from=2026-06&through=2026-08&period=month")
+        # The body is the command line's too (api.views.budget_jars_data); the
+        # browser adds only its charts and month range.
+        from breadsched.api.local import LocalBookServer
+        from breadsched.api.views import budget_jars_data
+        from breadsched.gen.engine.activity import ReportingPeriod
+
+        shared = budget_jars_data(
+            LocalBookServer(db).budget_jars(
+                date(2026, 6, 1), date(2026, 8, 31), ReportingPeriod.MONTH, date.today()
+            )
+        )
+        framed = json.loads(json.dumps(data))
+        framed.pop("from"), framed.pop("through")
+        for account in framed["accounts"]:
+            account.pop("charts")
+        assert framed == json.loads(json.dumps(shared, default=_server_json))
         assert status == 200
         assert (data["from"], data["through"], data["period"]) == ("2026-06", "2026-08", "month")
         assert len(data["labels"]) == 3

@@ -6,7 +6,13 @@ from datetime import date
 
 import pytest
 
-from breadsched.api.fields import date_field, optional_date, optional_text, text_field
+from breadsched.api.fields import (
+    date_field,
+    optional_date,
+    optional_text,
+    stripped_text,
+    text_field,
+)
 
 
 def test_text_is_required_unless_a_default_is_given():
@@ -33,3 +39,11 @@ def test_dates_are_iso_and_an_optional_blank_is_none():
     for payload in ({}, {"start": "12/1/2026"}):
         with pytest.raises(ValueError, match="start must be YYYY-MM-DD"):
             date_field(payload, "start")
+
+
+def test_stripped_text_reads_a_left_out_or_null_field_as_empty():
+    assert stripped_text({"provider": "  Clinic "}, "provider") == "Clinic"
+    assert stripped_text({"receivable": None}, "receivable") == ""
+    assert stripped_text({}, "handle") == ""
+    with pytest.raises(ValueError, match="note must be text"):
+        stripped_text({"note": 5}, "note")
