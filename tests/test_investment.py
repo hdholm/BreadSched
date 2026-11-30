@@ -16,6 +16,7 @@ from breadsched.gen.lib import (
     ScheduledSplit,
     ScheduledTransaction,
     Split,
+    Transaction,
 )
 
 
@@ -147,6 +148,12 @@ def test_projection_separates_investment_activity_without_changing_state(db):
     with db.transaction("Investment schedules") as txn:
         for scheduled in schedules:
             db.add_scheduled(scheduled, txn)
+        # The retirement account holds what is distributed and rolled over: a planned
+        # withdrawal takes no more than an investment account holds.
+        db.add_transaction(
+            Transaction.simple(date(2025, 12, 1), "Saved", retirement.handle, bank.handle, "40"),
+            txn,
+        )
 
     scenario = Scenario(
         name="Investment activity",
@@ -168,7 +175,7 @@ def test_projection_separates_investment_activity_without_changing_state(db):
     assert row.investment_income == Money("10")
     assert row.investment_fees == Money("5")
     assert row.rollovers == Money("25")
-    assert row.holdings == Money("70")
+    assert row.holdings == Money("110")
     assert row.ledger.reconciles()
 
 

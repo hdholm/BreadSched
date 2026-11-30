@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A planned withdrawal stops when an investment is empty.** A scheduled sale or
+  withdrawal from an investment or retirement account kept moving money into cash
+  after the account reached zero, taking it below zero. It now takes only what is
+  left and later ones move nothing; the Plan lists those smaller amounts, and the
+  Projection says when the account runs out. Recorded transactions still count as
+  entered.
 - **Manage scenarios from the Projection.** The desktop Projection's Actions menu
   and the browser's Projection now have **Manage Scenarios…**, which opens the same
   scenario manager as the Plan's.
