@@ -143,8 +143,28 @@ def cash_timing_legs(
     return legs
 
 
+class _Measured:
+    """A Plan row's planned, actual, and variance values by period, as one measure
+    (Plan, Period actual, or Period variance) shows them, and their total."""
+
+    __slots__ = ()
+    planned: list[Money]
+    actual: list[Money]
+    variance: list[Money | None]
+
+    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
+        if measure is PlanMeasure.PLANNED:
+            return self.planned
+        if measure is PlanMeasure.ACTUAL:
+            return self.actual
+        return self.variance
+
+    def total(self, measure: PlanMeasure) -> Money | None:
+        return optional_money_sum(self.values(measure))
+
+
 @dataclass(slots=True)
-class CategoryActivity:
+class CategoryActivity(_Measured):
     """One income/expense account across the selected display periods."""
 
     account: str
@@ -172,19 +192,9 @@ class CategoryActivity:
     def reimbursable_total(self) -> Money:
         return money_sum(self.reimbursable)
 
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return optional_money_sum(self.values(measure))
-
 
 @dataclass(slots=True)
-class CashBridgeActivity:
+class CashBridgeActivity(_Measured):
     """One signed source or use of spendable cash across display periods."""
 
     kind: CashBridgeKind
@@ -192,16 +202,6 @@ class CashBridgeActivity:
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
-
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return optional_money_sum(self.values(measure))
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +218,7 @@ class CashPosition:
 
 
 @dataclass(slots=True)
-class PlanningFlowActivity:
+class PlanningFlowActivity(_Measured):
     """One economically meaningful balance-sheet flow across display periods."""
 
     kind: PlanningFlowKind
@@ -230,19 +230,9 @@ class PlanningFlowActivity:
     actual: list[Money]
     variance: list[Money | None]
 
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return optional_money_sum(self.values(measure))
-
 
 @dataclass(slots=True)
-class MortgagePaymentActivity:
+class MortgagePaymentActivity(_Measured):
     """A whole mortgage cash requirement, separate from its classified components."""
 
     account: str
@@ -252,16 +242,6 @@ class MortgagePaymentActivity:
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
-
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return optional_money_sum(self.values(measure))
 
 
 @dataclass(slots=True)

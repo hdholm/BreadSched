@@ -93,8 +93,24 @@ class CategoryActualDetail:
     explanation: tuple[str, ...] = ()
 
 
+class _PeriodVariance:
+    """A Plan cell's variance: actual less planned, none for a period not begun."""
+
+    __slots__ = ()
+    start: date
+    as_of: date
+    planned: Money
+    actual: Money
+
+    @property
+    def variance(self) -> Money | None:
+        if self.start > self.as_of:
+            return None
+        return self.actual - self.planned
+
+
 @dataclass(frozen=True, slots=True)
-class CategoryPeriodDetail:
+class CategoryPeriodDetail(_PeriodVariance):
     """Explanation of one derived Plan category/period value."""
 
     account: str
@@ -114,19 +130,13 @@ class CategoryPeriodDetail:
     reimbursable: Money = field(default_factory=lambda: Money(0))
 
     @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
-
-    @property
     def gross(self) -> Money:
         """The cost before reimbursement: the net actual plus ``reimbursable``."""
         return self.actual + self.reimbursable
 
 
 @dataclass(frozen=True, slots=True)
-class PlanningFlowPeriodDetail:
+class PlanningFlowPeriodDetail(_PeriodVariance):
     """Explanation of one classified planning-flow value for one period."""
 
     kind: PlanningFlowKind
@@ -141,15 +151,9 @@ class PlanningFlowPeriodDetail:
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
 
-    @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
-
 
 @dataclass(frozen=True, slots=True)
-class CashBridgePeriodDetail:
+class CashBridgePeriodDetail(_PeriodVariance):
     """Explanation of one spendable cash bridge row for one period: the planned
     occurrences and actual transactions that moved its cash, each by its signed
     share of that row (positive is cash in)."""
@@ -169,15 +173,9 @@ class CashBridgePeriodDetail:
         """The row's name, as a category cell's detail names its account."""
         return self.name
 
-    @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
-
 
 @dataclass(frozen=True, slots=True)
-class MortgagePaymentPeriodDetail:
+class MortgagePaymentPeriodDetail(_PeriodVariance):
     """Explanation of one non-additive whole-payment Plan cell."""
 
     account: str
@@ -190,12 +188,6 @@ class MortgagePaymentPeriodDetail:
     planned_events: tuple[CategoryPlannedDetail, ...]
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
-
-    @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
 
 
 def explain_category_period(
