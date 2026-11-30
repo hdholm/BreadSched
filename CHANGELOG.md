@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.11.30.0
+
+The thirteenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.29.2 still opens a book this version has used.
+
 - **A higher investment return no longer lowers the Projection.** An investment or
   retirement account below zero (usually a withdrawal entered the wrong way, or
   shares sold that were never recorded as bought) was compounded at the investment
@@ -31,6 +37,7 @@ GitHub releases.
   its date (one already counted as a schedule's occurrence is counted once); an
   estimate whose period has ended counts what was recorded instead, and a card's
   payments before today are those recorded.
+
 ## 2026.11.29.2
 
 The twelfth beta, published as a GitHub pre-release; its Windows installer and Linux
