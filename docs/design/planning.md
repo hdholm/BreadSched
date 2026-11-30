@@ -62,13 +62,19 @@ classification helpers both need (`split_totals`, `economic_planning_flow_amount
 `mortgage_payment`) are public in `activity`, so no private name crosses the
 boundary; an architecture test checks both.
 
-Plan detail lives in `engine/plan_detail`, beside the grid it explains: `explain_category_period`, `explain_planning_flow_period`, and
-`explain_mortgage_payment_period` rebuild one cell from `build_activity_report` (or,
+Plan detail lives in `engine/plan_detail`, beside the grid it explains: `explain_category_period`, `explain_planning_flow_period`,
+`explain_mortgage_payment_period`, and `explain_cash_bridge_period` rebuild one cell from `build_activity_report` (or,
 for categories, `category_period_detail` explains one from activity already built) and
 the same public classification helpers the grid uses (`planning_flow_decision`,
 `escrow_planning_flows`, `mortgage_payment`), so a drill-down cannot disagree with
-its cell. `activity` never imports the explanations, and an architecture test keeps
-private helpers from crossing that boundary.
+its cell. A bridge cell counts each occurrence and transaction by
+`category_report.cash_bridge_contributions`, the function the grid sums, and names the
+other account of each transfer, card charge, or card or loan payment from
+`category_report.cash_timing_legs`, which the bridge's own residual rows are built
+from. `services.plan_cells.PlanCellQuery` asks for one with `bridge_kind` and no
+account (an account with it is refused, `plan.bridge_kind.combined`); it is the same
+book operation, `explain_plan_cell`. `activity` never imports the explanations, and an
+architecture test keeps private helpers from crossing that boundary.
 
 Classification decisions are report data, not presentation guesses. Plan detail
 names the account type and accounting class that caused an Income/Expense split to

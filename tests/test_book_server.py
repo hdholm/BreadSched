@@ -2167,6 +2167,43 @@ def test_a_plan_cell_is_explained_alike(target, book):
             assert refused.value.code == code
 
 
+def test_a_cash_bridge_cell_is_explained_alike(target, book):
+    """A bridge row's cell names no account: its transfers name the account the
+    cash moved to, and the cell totals what the Plan's bridge row shows."""
+    from breadsched.api.typed_codec import to_data
+    from breadsched.gen.engine.activity import CashBridgeKind
+    from breadsched.gen.services.plan_cells import PlanCellQuery, explain_plan_cell
+
+    api, db = target.api, target.db
+    with db.transaction("Saving") as txn:
+        db.add_transaction(
+            Transaction.simple(date(2026, 10, 6), "Invest", book.brokerage, book.checking, "250"),
+            txn,
+        )
+    query = PlanCellQuery(
+        "", date(2026, 10, 1), date(2026, 10, 31), bridge_kind=CashBridgeKind.TRANSFERS
+    )
+    explained = api.explain_plan_cell(query)
+    assert to_data(explained) == to_data(explain_plan_cell(db, query).value)
+    bridge = explained.bridge
+    assert bridge is not None and explained.category is None
+    assert bridge.name == "Transfers to and from other accounts"
+    assert bridge.actual == Money("-250")
+    (moved,) = bridge.actual_transactions
+    assert moved.amount == Money("-250")
+    assert any(line.startswith("To ") and "Brokerage" in line for line in moved.explanation)
+    with pytest.raises(ApiError) as refused:
+        api.explain_plan_cell(
+            PlanCellQuery(
+                book.rent,
+                date(2026, 10, 1),
+                date(2026, 10, 31),
+                bridge_kind=CashBridgeKind.TRANSFERS,
+            )
+        )
+    assert (refused.value.status, refused.value.code) == (400, "plan.bridge_kind.combined")
+
+
 def test_currencies_in_book_order_alike(target, book):
     from breadsched.gen.lib import Commodity
 

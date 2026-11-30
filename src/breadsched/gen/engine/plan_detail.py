@@ -21,6 +21,7 @@ from ..lib.scenario import Scenario
 from ..lib.transaction import PlanningFlowKind, PlanningResolution
 from .activity import (
     ActualActivity,
+    CashBridgeKind,
     PeriodActivity,
     ReportingPeriod,
     build_activity_report,
@@ -29,6 +30,7 @@ from .activity import (
     mortgage_payment,
     planning_flow_decision,
 )
+from .category_report import cash_bridge_contributions, cash_timing_legs
 from .conversion import (
     ReportingConverter,
 )
@@ -43,12 +45,14 @@ from .planning import (
 )
 
 __all__ = [
+    "CashBridgePeriodDetail",
     "CategoryActualDetail",
     "CategoryPeriodDetail",
     "CategoryPlannedDetail",
     "MortgagePaymentPeriodDetail",
     "PlanningFlowPeriodDetail",
     "category_period_detail",
+    "explain_cash_bridge_period",
     "explain_category_period",
     "explain_mortgage_payment_period",
     "explain_planning_flow_period",
@@ -143,6 +147,34 @@ class PlanningFlowPeriodDetail:
     planned_events: tuple[CategoryPlannedDetail, ...]
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
+
+    @property
+    def variance(self) -> Money | None:
+        if self.start > self.as_of:
+            return None
+        return self.actual - self.planned
+
+
+@dataclass(frozen=True, slots=True)
+class CashBridgePeriodDetail:
+    """Explanation of one spendable cash bridge row for one period: the planned
+    occurrences and actual transactions that moved its cash, each by its signed
+    share of that row (positive is cash in)."""
+
+    kind: CashBridgeKind
+    name: str
+    start: date
+    end: date
+    planned: Money
+    actual: Money
+    planned_events: tuple[CategoryPlannedDetail, ...]
+    actual_transactions: tuple[CategoryActualDetail, ...]
+    as_of: date
+
+    @property
+    def full_name(self) -> str:
+        """The row's name, as a category cell's detail names its account."""
+        return self.name
 
     @property
     def variance(self) -> Money | None:
@@ -517,6 +549,130 @@ def explain_planning_flow_period(
         account=account.handle,
         name=f"{kind.label} — {db.full_name(account)}",
         full_name=db.full_name(account),
+        start=start,
+        end=end,
+        planned=planned_total,
+        actual=actual_total,
+        planned_events=tuple(planned_rows),
+        actual_transactions=tuple(actual_rows),
+        as_of=as_of or date.today(),
+    )
+
+
+def explain_cash_bridge_period(
+    db: DbSQLite,
+    kind: CashBridgeKind,
+    start: date,
+    end: date,
+    *,
+    scenario: Scenario | None = None,
+    as_of: date | None = None,
+) -> CashBridgePeriodDetail:
+    """Explain one spendable cash bridge cell from exact-dated activity.
+
+    Each occurrence and transaction counts by what
+    :func:`category_report.cash_bridge_contributions` gives this row, which is how
+    the Plan grid sums it, so the two cannot disagree. A row that moves cash to or
+    from another account (transfers, card and loan payments, card charges) names
+    that account and its share in each one's explanation.
+    """
+    if end < start:
+        raise ValueError("Plan detail end date precedes its start date.")
+    accounts = {item.handle: item for item in db.iter_accounts()}
+
+    def share(splits: Iterable[PlannedSplit], funded_from_cash: bool = False) -> Money:
+        return cash_bridge_contributions(
+            tuple(splits), accounts, funded_from_cash=funded_from_cash
+        ).get(kind, Money(0))
+
+    def legs(splits: Iterable[PlannedSplit]) -> tuple[str, ...]:
+        split_tuple = tuple(splits)
+        if kind is CashBridgeKind.OTHER:
+            return ("Cash timing that no other row of the bridge names.",)
+        named = [
+            (handle, cash)
+            for leg_kind, handle, cash in cash_timing_legs(split_tuple, accounts)
+            if leg_kind is kind and cash
+        ]
+        if named:
+            return tuple(
+                f"{'From' if cash > 0 else 'To'} {db.full_name(accounts[handle])}: "
+                f"{abs(cash).format()}"
+                for handle, cash in named
+            )
+        names = sorted(
+            {
+                db.full_name(account)
+                for split in split_tuple
+                if (account := accounts.get(split.account)) is not None
+                and not account.is_spendable_cash
+            }
+        )
+        return (f"Accounts: {', '.join(names)}.",) if names else ()
+
+    report = build_activity_report(
+        db, start, end, period=ReportingPeriod.MONTH, scenario=scenario, as_of=as_of
+    )
+    converter = ReportingConverter(db, as_of or date.today())
+    planned_rows: list[CategoryPlannedDetail] = []
+    actual_rows: list[CategoryActualDetail] = []
+    planned_total = Money(0)
+    actual_total = Money(0)
+    for bucket in report.periods:
+        for event in bucket.planned_events:
+            expected = share(event.expected_splits, event.funded_from_cash)
+            if expected == Money(0):
+                continue
+            actual_value = share(event.actual_splits) if converter.reporting_actual(event) else None
+            planned_total = planned_total + expected
+            planned_rows.append(
+                CategoryPlannedDetail(
+                    occurrence=event.key,
+                    planned_date=event.planned_date,
+                    description=event.description,
+                    source=event.source.value,
+                    status=event.status.value,
+                    expected=expected,
+                    actual=actual_value,
+                    variance=actual_value - expected if actual_value is not None else None,
+                    actual_transaction=event.actual_transaction,
+                    actual_date=event.actual_date,
+                    explanation=_unique_explanations(
+                        legs(event.expected_splits), _planned_resolution_explanation(event)
+                    ),
+                )
+            )
+        for actual in bucket.actual_transactions:
+            value = share(actual.splits)
+            if value == Money(0):
+                continue
+            actual_total = actual_total + value
+            matched_expected: Money | None = None
+            if actual.planned_occurrence:
+                matched = converter.event(event_by_key(db, actual.planned_occurrence))
+                if matched is not None:
+                    matched_expected = share(matched.expected_splits, matched.funded_from_cash)
+            actual_rows.append(
+                CategoryActualDetail(
+                    transaction=actual.transaction,
+                    post_date=actual.post_date,
+                    description=actual.description,
+                    amount=value,
+                    resolution=actual.planning_resolution,
+                    planned_occurrence=actual.planned_occurrence,
+                    planned_for=actual.planned_for,
+                    expected=matched_expected,
+                    variance=value - matched_expected if matched_expected is not None else None,
+                    date_variance_days=actual.date_variance_days,
+                    explanation=_unique_explanations(
+                        legs(actual.splits),
+                        _actual_resolution_explanation(actual, as_of or date.today()),
+                    ),
+                )
+            )
+    return CashBridgePeriodDetail(
+        kind=kind,
+        name=kind.label,
         start=start,
         end=end,
         planned=planned_total,

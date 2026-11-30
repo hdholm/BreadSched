@@ -1,4 +1,5 @@
-"""Read-only web adapter for a Plan category, flow, or cash requirement cell."""
+"""Read-only web adapter for a Plan category, flow, cash requirement, or spendable
+cash bridge cell."""
 
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ from datetime import date
 
 from ..api.protocol import BookApi
 from ..gen.engine import plan_detail
+from ..gen.engine.activity import CashBridgeKind
 from ..gen.lib import PlanningFlowKind
 from ..gen.services.plan_cells import PlanCellQuery
 from ..presentation import plan_detail_cost_text
@@ -19,8 +21,10 @@ def plan_detail_report(
     scenario_handle: str | None = None,
     flow_kind: str | None = None,
     requirement_kind: str | None = None,
+    *,
+    bridge_kind: CashBridgeKind | None = None,
 ) -> dict:
-    """Explain one Plan category, planning-flow, or cash-requirement cell."""
+    """Explain one Plan category, planning-flow, cash-requirement, or bridge cell."""
     explained = book.explain_plan_cell(
         PlanCellQuery(
             account=account_handle,
@@ -29,6 +33,7 @@ def plan_detail_report(
             scenario=scenario_handle or None,
             flow_kind=PlanningFlowKind(flow_kind) if flow_kind else None,
             requirement_kind=requirement_kind or None,
+            bridge_kind=bridge_kind,
         )
     )
     scenario_name = explained.scenario_name
@@ -36,8 +41,18 @@ def plan_detail_report(
         plan_detail.CategoryPeriodDetail
         | plan_detail.PlanningFlowPeriodDetail
         | plan_detail.MortgagePaymentPeriodDetail
+        | plan_detail.CashBridgePeriodDetail
     )
-    if explained.mortgage is not None:
+    if explained.bridge is not None:
+        detail = explained.bridge
+        category = {
+            "account": None,
+            "name": detail.name,
+            "full_name": detail.full_name,
+            "class": "cash_bridge",
+            "kind": detail.kind.value,
+        }
+    elif explained.mortgage is not None:
         detail = explained.mortgage
         category = {
             "account": detail.account,

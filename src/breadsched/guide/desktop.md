@@ -829,7 +829,8 @@ use it on this computer, while anyone else the book is shared with keeps their o
 table's period headings stay in place while its rows scroll, and each section (the
 spendable cash bridge, Income, Expenses, and the informational sections) starts with
 its title on a line of its own, under a rule, with a rule over each total. Select a
-value to inspect its occurrences and actual splits, and use **Resolve Actuals…** (a
+value, in the cash bridge as in a category, to inspect its occurrences and actual
+splits (a transfer names the account its cash moved to), and use **Resolve Actuals…** (a
 toolbar icon while Plan is shown; the line under the Plan summary counts the actuals
 in its range still to match) to match an actual, mark it unexpected, or review it.
 In **Resolve actuals**, actuals

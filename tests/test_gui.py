@@ -6056,6 +6056,40 @@ class TestDerivedPlanView:
         assert buttons
         assert all((button.get_tooltip_text() or "").startswith("Explain ") for button in buttons)
 
+    def test_a_cash_bridge_cell_opens_what_it_sums(self, app, window, populated_book):
+        """The spendable cash bridge's cells explain themselves as a category's do:
+        Transfers lists the occurrences and transactions that moved its cash."""
+        from breadsched.gui.dialogs.plan_detail_dialog import PlanDetailDialog
+        from breadsched.gui.gi_setup import Gtk
+
+        app.open_book(populated_book)
+        window.show_category("plan")
+        view = window._views["plan"]
+        bridge_names = {row.name for row in view._report.cash_bridge}
+        buttons = []
+        child = view.grid.get_first_child()
+        while child is not None:
+            tip = (child.get_tooltip_text() or "") if isinstance(child, Gtk.Button) else ""
+            if any(tip.startswith(f"Explain {name} — ") for name in bridge_names):
+                buttons.append(child)
+            child = child.get_next_sibling()
+        periods = len(view._report.activity.periods)
+        assert len(buttons) == len(bridge_names) * periods
+        before = list(Gtk.Window.list_toplevels())
+        buttons[0].emit("clicked")
+        opened = [
+            w
+            for w in Gtk.Window.list_toplevels()
+            if isinstance(w, PlanDetailDialog) and all(w is not old for old in before)
+        ]
+        try:
+            assert len(opened) == 1
+            first = view._report.cash_bridge[0]
+            assert opened[0].get_title().startswith(f"{first.name} — ")
+        finally:
+            for dialog in opened:
+                dialog.destroy()
+
     def test_scenario_event_actions_require_a_saved_scenario(self, app, window, populated_book):
         app.open_book(populated_book)
         window.show_category("plan")

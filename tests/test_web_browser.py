@@ -2786,3 +2786,17 @@ def test_a_finished_card_statement_offers_its_payment(page, served):
     [paid] = [t for t in db.iter_transactions() if t.description.endswith(" payment")]
     assert paid.value_for(card.handle) == Money(10)
     assert db.get_reconciliation(opened.handle).minimum_payment == Money(5)
+
+
+def test_a_plan_cash_bridge_cell_opens_what_it_sums(page):
+    """The bridge's cells explain themselves as a category's do."""
+    page.wait_for_selector("text=Pending bills")
+    _nav(page, "Plan")
+    page.wait_for_selector("td:has-text('Spendable cash bridge')")
+    cell = page.locator("button.plan-cell-button[title^='Explain Income received — ']").first
+    cell.click()
+    dialog = page.locator(".detail-dialog")
+    dialog.locator("h2:has-text('Income received — ')").wait_for()
+    assert dialog.locator("h3:has-text('Planned occurrences')").count() == 1
+    dialog.get_by_role("button", name="Close").click()
+    assert page.locator(".detail-dialog").count() == 0
