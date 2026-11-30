@@ -2275,6 +2275,10 @@ def test_the_scheduled_page_reads_alike(target, book):
         (item.when, item.name) for item in expected
     ]
     assert len(page.payments) == len(engine.account_payment_definitions(db))
+    # Each schedule's next date is its next occurrence still to enter or skip.
+    (rent,) = page.schedules
+    pending = engine.next_pending(db, rent, as_of=as_of)
+    assert page.next_dates == {rent.handle: pending.when if pending else None}
     # Without days, no occurrences are worked out.
     assert api.scheduled_page().upcoming == []
     with pytest.raises(ApiError) as refused:
