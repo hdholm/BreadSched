@@ -221,6 +221,9 @@ class SplitSheet(SplitEntry):
 
     #: The columns whose choices the grid lists beneath the cell.
     listed_columns = ("transfer", *DETAIL_COLUMNS)
+    #: The listed columns with a short fixed list, shown whole as the cursor arrives
+    #: (an account is listed once letters are typed).
+    choice_columns = DETAIL_COLUMNS
     #: What a screen reader calls the grid.
     grid_label = "Splits"
 

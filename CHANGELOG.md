@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **The planning purpose list opens with the cell.** In the desktop's split lines (a
+  transaction, a schedule, a scenario estimate, or a schedule's versions), the
+  **Planning purpose** and **Investment activity** lists appeared only once a letter
+  or Backspace was typed; they now show every choice on entering the cell, and a
+  list no longer lingers under the next cell.
 - **A planned withdrawal stops when an investment is empty.** A scheduled sale or
   withdrawal from an investment or retirement account kept moving money into cash
   after the account reached zero, taking it below zero. It now takes only what is

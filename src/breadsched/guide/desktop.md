@@ -600,7 +600,8 @@ The full transaction editor opens on **Entry** (date, description, number, and
 notes) above the splits; **Tags & documents** is its second tab, counting the tags
 and documents a transaction has. **Planning detail**, above the splits, adds
 **Planning purpose** and **Investment activity** columns to the split lines; each
-completes from its list as an account does, and investment activity is typed only
+lists all its choices as soon as you enter the cell and completes from that list as
+you type, as an account does, and investment activity is typed only
 for an investment or retirement account. A transaction whose splits already have
 either opens with the columns shown.
 
