@@ -277,6 +277,9 @@ class ScheduledPage:
     names: Mapping[str, str]
     occurrences: tuple[Occurrence, ...] = ()
     payment_occurrences: tuple[AccountPaymentOccurrence, ...] = ()
+    #: Each saved definition's next date, by handle (``schedule.next_dates``): for one
+    #: that posts, the next occurrence still to enter or skip; None when none is left.
+    next_dates: Mapping[str, date | None] = field(default_factory=dict)
 
     @property
     def upcoming(self) -> list[Occurrence | AccountPaymentOccurrence]:
@@ -313,5 +316,6 @@ def scheduled_page(
             names={account.handle: db.full_name(account) for account in db.iter_accounts()},
             occurrences=tuple(occurrences),
             payment_occurrences=tuple(payment_occurrences),
+            next_dates=schedule_engine.next_dates(db, saved, as_of=as_of),
         )
     )

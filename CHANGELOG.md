@@ -12,6 +12,12 @@ GitHub releases.
   of a transaction's other account (a split line's account, or the transaction's one
   other account) with the cursor on the same transaction, as GnuCash's Jump does. In
   the desktop (toolbar, Actions menu, and right-click menu) and the browser.
+- **A schedule's next date moves past an occurrence already entered.** The desktop
+  Scheduled list's next date was the schedule's next date on the calendar, so an
+  occurrence posted in advance (or entered with Enter Next, matched, or skipped) still
+  showed as next while Review Due Transactions, rightly, left it out. It now shows the
+  next occurrence still to enter or skip, as the browser already did, and its amount is
+  that occurrence's.
 
 ## 2026.11.30.1
 

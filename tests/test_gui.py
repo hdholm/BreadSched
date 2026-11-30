@@ -4964,7 +4964,7 @@ class TestScheduleEntry:
         self, app, window, populated_book, caplog
     ):
         from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-        from breadsched.gui.views.scheduled import ScheduleSplitRow, _amount_of
+        from breadsched.gui.views.scheduled import ScheduleSplitRow
 
         app.open_book(populated_book)
         bank = app.db.get_account_by_name("Assets:Checking Account")
@@ -4997,8 +4997,10 @@ class TestScheduleEntry:
         assert dialog.formula_variables_entry is not None
         assert dialog.content_scroller.get_vexpand() is True
         assert dialog.button_box.get_parent() == dialog.get_child()
-        assert Money(_amount_of(source).replace(",", "")) > 0
-        split_row = ScheduleSplitRow(source.splits[0], source, app.db)
+        window.show_category("scheduled")
+        view = window._views["scheduled"]
+        assert Money(view._amount_of(source).replace(",", "")) > 0
+        split_row = ScheduleSplitRow(source.splits[0], source, {}, view._listed_date(source))
         assert "=ppmt(" in split_row.amount_text()
         assert "unusable formula" not in caplog.text
 
@@ -7379,6 +7381,32 @@ class TestDueReview:
         finally:
             for dialog in opened:
                 dialog.destroy()
+
+    def test_the_next_date_moves_past_an_occurrence_entered_early(self, upcoming_book, window):
+        """A schedule's Next date was its next date on the calendar, so one entered
+        ahead (posted in advance, or entered from Enter Next) still showed as next
+        while Review Due Transactions, rightly, left it out. It is now the next
+        occurrence still to enter or skip."""
+        from breadsched.gen.engine import schedule as schedule_engine
+        from breadsched.gen.services import DueDecision
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        db = upcoming_book.db
+        [sched] = db.iter_scheduled()
+        first = date.today() + timedelta(days=10)
+        window.show_category("scheduled")
+        view = window._views["scheduled"]
+        assert view._next_date(sched) == first
+        view.select_schedule(sched.handle)
+        assert view.resolve_next(DueDecision.SKIP) is True
+        view.refresh()
+        stored = db.get_scheduled(sched.handle)
+        assert view._next_date(stored) == first + timedelta(days=7)
+        schedule_engine.post_occurrences(db, [schedule_engine.next_pending(db, stored)])
+        view.refresh()
+        stored = db.get_scheduled(sched.handle)
+        assert view._next_date(stored) == first + timedelta(days=14)
+        assert view._next_text(stored) == shown_date(first + timedelta(days=14))
 
     @staticmethod
     def _share_legs(count: int):
