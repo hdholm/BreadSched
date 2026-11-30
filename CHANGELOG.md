@@ -8,6 +8,14 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.11.30.2
+
+The fifteenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.30.1 still opens a book this version has used. A
+script that runs a command this version removed stops working; see the overview's
+**Command line** section.
+
 - **The command line keeps only what has no window.** The desktop and the browser
   are where a book is used; `breadsched` now starts them (`gui`, `web`, `serve`) and
   keeps the work that has no window or that a script runs: `init`, `sample`,
