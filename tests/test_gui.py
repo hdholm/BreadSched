@@ -1690,6 +1690,50 @@ class TestRegisterGrid:
         assert grid.cell_at(10, 2) is None  # the header row
         assert grid.cell_at(10, _row_y(grid, 0)) == (0, "date")
 
+    def test_jump_opens_the_other_accounts_register_on_the_same_transaction(
+        self, app, window, populated_book
+    ):
+        """Jump, as GnuCash's: from the transaction line to its one other account,
+        and from a split line to that line's account; a transaction with several
+        other accounts asks for a split line."""
+        view = _grid_register(app, window, populated_book, split=True)
+        db, sheet = app.db, view.sheet
+        checking = db.get_account_by_name("Assets:Checking Account").handle
+        rent = db.get_account_by_name("Expenses:Rent").handle
+        filler = Transaction.simple(date(2025, 3, 1), "Rent", rent, checking, "1200")
+        with db.transaction("Rent") as txn:
+            db.add_transaction(filler, txn)
+        view.refresh()
+        sheet = view.sheet
+        assert sheet.select_transaction(filler.handle)
+        view.grid.sync()
+        assert window.lookup_action("register-jump").get_enabled()
+        window.lookup_action("register-jump").activate(None)
+        jumped = window._views["register"]
+        assert jumped is not view and jumped.account_handle == rent
+        assert jumped.cursor_transaction().handle == filler.handle
+
+        # Several other accounts: the transaction line asks for a split line.
+        three = next(t for t in db.iter_transactions() if t.description == "Three-way")
+        window.open_register(checking)
+        view = window._views["register"]
+        assert view.sheet.select_transaction(three.handle)
+        assert view.jump_to_other_account() is False
+        assert "several other accounts" in view.entry_status.get_text()
+        assert window._views["register"] is view
+        # On the rent split's line, Jump opens Rent on the same transaction.
+        view.toggle_split()
+        index = next(
+            i
+            for i, row in enumerate(view.sheet.rows)
+            if row.kind == "split" and view.sheet.draft.lines[row.line].account == "Expenses:Rent"
+        )
+        assert view.sheet.move_to(index)
+        assert view.jump_to_other_account() is True
+        jumped = window._views["register"]
+        assert jumped.account_handle == rent
+        assert jumped.cursor_transaction().handle == three.handle
+
     def test_typing_an_account_path_completes_each_segment(self, app, window, populated_book):
         view = _grid_register(app, window, populated_book)
         grid, sheet = view.grid, view.sheet
@@ -10713,6 +10757,7 @@ class TestViewActions:
                     "win.register-delete-transaction",
                     "win.register-make-scheduled",
                     "win.register-match-to-plan",
+                    "win.register-jump",
                     "win.register-blank-transaction",
                     "win.register-reconcile",
                     "win.register-new-tab",

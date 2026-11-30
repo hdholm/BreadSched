@@ -394,6 +394,7 @@ class RegisterView(BaseView):
             make_scheduled=True,
             match_to_plan=True,
             split=True,
+            jump=True,
             track_reimbursable=True,
             track_fsa_claim=True,
             reconcile=self._reconcilable,
@@ -538,6 +539,66 @@ class RegisterView(BaseView):
                 self.grid.sync()
             return
         self.confirm_leave(switch)
+
+    def show_transaction(self, handle: str, transaction: str) -> None:
+        """Show ``handle``'s register with the cursor on ``transaction`` (Jump)."""
+
+        def place() -> None:
+            sheet = self.sheet
+            if sheet is None:
+                return
+            found = sheet.select_transaction(transaction)
+            if not found and self.filter_entry.get_text():
+                # The filter hid it: Jump shows the transaction asked for.
+                self.filter_entry.set_text("")
+                sheet.set_filter("")
+                found = sheet.select_transaction(transaction)
+                self.set_entry_status("The filter was cleared to show this transaction.")
+            if not found:
+                self.set_entry_status("That transaction is not in this register.", error=True)
+            self.focus_entry()
+
+        def switch() -> None:
+            self.account_handle = handle
+            self.sheet = None
+            self.set_entry_status("")
+            self.refresh()
+            place()
+
+        if handle == self.account_handle and self.sheet is not None:
+            if self.sheet.leave():
+                place()
+            else:
+                self.grid.sync()
+            return
+        self.confirm_leave(switch)
+
+    def jump_to_other_account(self, *_args) -> bool:
+        """Open the register of the other account of the line under the cursor, on
+        the same transaction (GnuCash's Jump): a split line's account, or the
+        transaction's one other account. Typing not yet entered is saved first."""
+        sheet = self.sheet
+        if sheet is None or self.db is None:
+            return False
+        if sheet.draft.dirty():
+            if not sheet.leave():
+                self.grid.sync()
+                self.set_entry_status(
+                    f"Save the transaction first: {sheet.message or 'it could not be saved.'}",
+                    error=True,
+                )
+                return False
+            if sheet.last_saved is not None:
+                sheet.select_transaction(sheet.last_saved)
+            self.grid.sync()
+        target, reason = sheet.jump_target()
+        source = sheet.draft.source
+        opener = getattr(self.manager, "open_register_at", None)
+        if target is None or source is None or not callable(opener):
+            self.set_entry_status(reason or "There is no other account to jump to.", error=True)
+            return False
+        opener(target, source.handle)
+        return True
 
     def focus_entry(self) -> None:
         """Put keyboard focus in the cell under the cursor, once the grid is shown.

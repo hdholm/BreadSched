@@ -520,6 +520,14 @@ card, change that split line's account to the right one and press **Enter**: the
 transaction moves there and leaves this register, and the line under the register
 says where it went.
 
+**Jump** (a toolbar icon, **Actions → Jump to Other Account**, or the right-click
+menu) opens the register of the transaction's other account, in its own tab, with
+the cursor on the same transaction: on a split line, that line's account; on the
+transaction's line, its one other account. A transaction with several other
+accounts asks you to show its splits and put the cursor on the one to jump to.
+Typing not yet entered is saved first, and the other register's filter is cleared
+if it hides the transaction.
+
 ### Shares in an investment register
 
 The register of an account that holds a security, such as a mutual fund imported
