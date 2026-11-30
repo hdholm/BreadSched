@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **The Dashboard no longer counts pay or a bill entered early as still to come.** Its
+  bills and expected income took each schedule's next date from the calendar, so pay
+  entered four days ahead (already in the balance) was counted again as income to
+  arrive, and a bill paid early was still listed as due. They now read what is still
+  to come from the one function the due review uses.
 - **A schedule's next date moves past an occurrence already entered.** The desktop
   Scheduled list's next date was the schedule's next date on the calendar, so an
   occurrence posted in advance (or entered with Enter Next, matched, or skipped) still

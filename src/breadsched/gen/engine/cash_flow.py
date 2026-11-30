@@ -39,20 +39,14 @@ def flow_amounts(db: DbSQLite, sched: ScheduledTransaction, when: date) -> tuple
     return Money(0), Money(0)
 
 
-def _next_unskipped(sched: ScheduledTransaction, after: date) -> date | None:
-    candidate = sched.recurrence.next_after(after)
-    while candidate is not None and candidate in sched.skipped:
-        candidate = sched.recurrence.next_after(candidate)
-    return candidate
-
-
 def income_schedules(db: DbSQLite, today: date) -> list[ScheduledTransaction]:
     """Enabled, confirmed (non-estimate) schedules whose occurrences bring in cash."""
     found: list[ScheduledTransaction] = []
     for sched in db.iter_scheduled():
         if not sched.enabled or not sched.usable or sched.placeholder:
             continue
-        representative = _next_unskipped(sched, today) or sched.recurrence.last_occurrence()
+        pending = schedule.first_pending(db, sched, today, after=today - timedelta(days=1))
+        representative = pending.when if pending else sched.recurrence.last_occurrence()
         if representative is None:
             continue
         income, outflow = flow_amounts(db, sched, representative)

@@ -9,7 +9,7 @@ a laptop that sleeps through a month boundary can easily happen twice in a minut
 from __future__ import annotations
 
 import calendar
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
@@ -30,7 +30,10 @@ from .plan_allocations import account_classes, allocate_posted
 
 __all__ = [
     "Occurrence",
+    "payments_ledger",
+    "first_pending",
     "next_dates",
+    "pending_occurrences",
     "AccountPaymentDefinition",
     "AccountPaymentOccurrence",
     "ScheduleEditability",
@@ -476,6 +479,12 @@ def entered_transaction(
             split.value = value
     price_legs(db, real)
     return real
+
+
+def payments_ledger(db: DbSQLite) -> _OpenOccurrences:
+    """One reading of the book's payments toward occurrences, to share across many
+    schedules' :func:`pending_occurrences`."""
+    return _OpenOccurrences(db)
 
 
 class _OpenOccurrences:
@@ -968,17 +977,46 @@ def due_occurrences(
         else:
             advance = horizon_days if horizon_days is not None else sched.advance_days
         until = today + timedelta(days=advance)
-        since = sched.last_posted + timedelta(days=1) if sched.last_posted else None
-        for when in sched.upcoming(until, since=since):
-            if already_posted(db, sched.handle, when):
-                continue
-            if when in sched.skipped:
-                continue
-            still = ledger.remainder(sched, when)
-            if still is None:
-                continue  # closed, or paid another way
-            found.append(Occurrence(sched, when, still[0], still[1]))
+        found.extend(pending_occurrences(db, sched, until, ledger=ledger))
     return sorted(found, key=lambda o: (o.when, o.name))
+
+
+def pending_occurrences(
+    db: DbSQLite,
+    schedule: ScheduledTransaction,
+    until: date,
+    *,
+    after: date | None = None,
+    ledger: _OpenOccurrences | None = None,
+) -> Iterator[Occurrence]:
+    """The schedule's occurrences through ``until`` still to enter or skip.
+
+    The one answer to "is this occurrence still to come?": one already entered
+    (posted, early or not), skipped, closed, or paid another way is not; for an
+    estimate or a paused schedule, which is never entered, every date on the
+    calendar not skipped is. ``after`` keeps only those later than that date. The
+    due review, Enter Next, the Scheduled list's next date, and the Dashboard's
+    bills and income all read it.
+    """
+    if not schedule.postable:
+        # An estimate (or a paused schedule) is never entered: each of its dates
+        # on the calendar, less the skipped ones, is still to come.
+        start = after + timedelta(days=1) if after is not None else None
+        for when in schedule.recurrence.occurrences(until, since=start):
+            if when not in schedule.skipped:
+                yield Occurrence(schedule, when, schedule.amount(when=when), Money(0))
+        return
+    since = schedule.last_posted + timedelta(days=1) if schedule.last_posted else None
+    if after is not None and (since is None or since <= after):
+        since = after + timedelta(days=1)
+    ledger = ledger or _OpenOccurrences(db)
+    for when in schedule.upcoming(until, since=since):
+        if when in schedule.skipped or already_posted(db, schedule.handle, when):
+            continue
+        still = ledger.remainder(schedule, when)
+        if still is None:
+            continue  # closed, or paid another way
+        yield Occurrence(schedule, when, still[0], still[1])
 
 
 class ReviewStage(str, Enum):
@@ -1044,18 +1082,25 @@ def next_pending(
     """
     if not schedule.postable:
         return None
+    return first_pending(db, schedule, as_of, ledger=ledger)
+
+
+def first_pending(
+    db: DbSQLite,
+    schedule: ScheduledTransaction,
+    as_of: date | None = None,
+    *,
+    after: date | None = None,
+    ledger: _OpenOccurrences | None = None,
+) -> Occurrence | None:
+    """The first of :func:`pending_occurrences`, however far ahead (later than
+    ``after`` when given), for any usable schedule, an estimate's included."""
     today = as_of or date.today()
-    since = schedule.last_posted + timedelta(days=1) if schedule.last_posted else None
-    horizon = max(today, schedule.recurrence.start) + timedelta(days=_NEXT_LOOKAHEAD_DAYS)
-    ledger = ledger or _OpenOccurrences(db)
-    for when in schedule.upcoming(horizon, since=since):
-        if when in schedule.skipped or already_posted(db, schedule.handle, when):
-            continue
-        still = ledger.remainder(schedule, when)
-        if still is None:
-            continue
-        return Occurrence(schedule, when, still[0], still[1])
-    return None
+    start = max(today, after or today, schedule.recurrence.start)
+    horizon = start + timedelta(days=_NEXT_LOOKAHEAD_DAYS)
+    return next(
+        iter(pending_occurrences(db, schedule, horizon, after=after, ledger=ledger)), None
+    )
 
 
 def next_dates(
@@ -1073,11 +1118,11 @@ def next_dates(
     ledger = _OpenOccurrences(db)
     found: dict[str, date | None] = {}
     for schedule in schedules:
-        if schedule.postable:
-            pending = next_pending(db, schedule, as_of=today, ledger=ledger)
-            found[schedule.handle] = pending.when if pending is not None else None
-        else:
-            found[schedule.handle] = schedule.recurrence.next_after(today - timedelta(days=1))
+        # An estimate's past dates are not owed, so its next is from today on; a
+        # schedule that posts shows its first one still to enter, overdue or not.
+        after = None if schedule.postable else today - timedelta(days=1)
+        pending = first_pending(db, schedule, today, after=after, ledger=ledger)
+        found[schedule.handle] = pending.when if pending is not None else None
     return found
 
 

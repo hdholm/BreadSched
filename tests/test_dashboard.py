@@ -763,6 +763,42 @@ class TestLiquidityAndEmergencyFund:
         )
         return dashboard.build(db, config, as_of=date(2026, 3, 15))
 
+    def test_pay_entered_early_is_not_counted_again(self, db, book):
+        """Field report: pay on the 1st, entered four days ahead, still showed as
+        the next pay and was counted as income still to come, though it was
+        already in the balance. The Dashboard reads what is still to come from the
+        same function as the due review (``schedule.pending_occurrences``)."""
+        from breadsched.gen.engine import schedule as schedule_engine
+
+        today = date(2026, 11, 28)
+        with db.transaction("Early pay") as txn:
+            db.add_transaction(
+                Transaction.simple(date(2026, 1, 1), "Open", book.checking, book.opening, "5000"),
+                txn,
+            )
+            pay = ScheduledTransaction(
+                name="Salary",
+                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
+                splits=[
+                    ScheduledSplit(book.checking, Money("2000")),
+                    ScheduledSplit(book.salary, Money("-2000")),
+                ],
+                advance_days=4,
+            )
+            pay.auto_create = True
+            pay.last_posted = date(2026, 11, 1)
+            db.add_scheduled(pay, txn)
+        posted = schedule_engine.post_due(db, as_of=today)
+        assert [item.post_date for item in posted] == [date(2026, 12, 1)]
+        config = dashboard.DashboardConfig(
+            groups=[dashboard.GroupConfig("Cash", [book.checking], "liquid")]
+        )
+        board = dashboard.build(db, config, as_of=today)
+        [salary] = [item for item in board.pending if item.name == "Salary"]
+        assert salary.next_due == date(2027, 1, 1)
+        # December's pay is in the balance; within 30 days, none is still to come.
+        assert board.income_within(30) == Money(0)
+
     def test_pay_in_the_period_never_frees_what_is_already_in_a_jar(self, db, book):
         """Field report: Needed seemed to count only what the bills need beyond
         their jars, and Available not to take out what is already in them. Half of
