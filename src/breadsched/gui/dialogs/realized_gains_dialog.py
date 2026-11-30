@@ -12,17 +12,11 @@ from .. import printing
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import text_cell
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_date, shown_text
 
 __all__ = ["RealizedGainsDialog"]
-
-
-def _cell(text: str, *, numeric: bool = False) -> Gtk.Label:
-    label = Gtk.Label(label=text, xalign=1 if numeric else 0)
-    if numeric:
-        label.add_css_class("numeric")
-    return label
 
 
 class RealizedGainsDialog(BoundedWindow):
@@ -73,7 +67,7 @@ class RealizedGainsDialog(BoundedWindow):
         labels = self.view.labels()
         totals = Gtk.Grid(column_spacing=16, row_spacing=4)
         for column, heading in enumerate(("Year", "Currency", "Sales", "Proceeds", "Cost", "Gain")):
-            label = _cell(heading, numeric=column > 1)
+            label = text_cell(heading, numeric=column > 1)
             label.add_css_class("dim")
             totals.attach(label, column, 0, 1, 1)
         for row, total in enumerate(self.report.years, start=1):
@@ -87,9 +81,9 @@ class RealizedGainsDialog(BoundedWindow):
                     total.gain.format(parens_negative=True),
                 )
             ):
-                totals.attach(_cell(text, numeric=column > 1), column, row, 1, 1)
+                totals.attach(text_cell(text, numeric=column > 1), column, row, 1, 1)
         if not self.report.years:
-            totals.attach(_cell("No sales."), 0, 1, 6, 1)
+            totals.attach(text_cell("No sales."), 0, 1, 6, 1)
         self.body.append(totals)
 
         self.sale_rows: list[Gtk.Expander] = []
@@ -106,10 +100,10 @@ class RealizedGainsDialog(BoundedWindow):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             box.set_margin_start(18)
             box.append(
-                _cell(f"Proceeds {item.sale.proceeds.format()}, cost {item.sale.cost.format()}")
+                text_cell(f"Proceeds {item.sale.proceeds.format()}, cost {item.sale.cost.format()}")
             )
             for lot in item.lots:
-                box.append(_cell(shown_text(lot_text(lot))))
+                box.append(text_cell(shown_text(lot_text(lot))))
             choose = Gtk.Button(label="Choose lots…", halign=Gtk.Align.START)
             choose.connect(
                 "clicked",
@@ -120,7 +114,7 @@ class RealizedGainsDialog(BoundedWindow):
             self.body.append(expander)
             self.sale_rows.append(expander)
         for problem in self.report.problems:
-            warning = _cell(problem)
+            warning = text_cell(problem)
             warning.set_wrap(True)
             warning.add_css_class("negative")
             self.body.append(warning)

@@ -20,7 +20,6 @@ For each document: **updated** (what and why), **reviewed; no change needed**
 - src/breadsched/USER_GUIDE.md:
 - src/breadsched/guide/desktop.md:
 - src/breadsched/guide/web.md:
-- src/breadsched/guide/cli.md:
 
 ## Repository contract
 

@@ -474,7 +474,7 @@ browser. Without `--token-file`, the printed address carries a new token each st
 From another machine's command line, name the proxy as the server:
 
 ```bash
-breadsched balance BOOK --server https://books.example.lan --token-file books.token \
+breadsched quotes BOOK --server https://books.example.lan --token-file books.token \
     --ca-file household-ca.pem --client-cert laptop.pem --client-key laptop.key
 ```
 

@@ -676,19 +676,11 @@ class PlanView(BaseView):
 
     def _open_budget_jars(self, _button) -> None:
         """Budget Jars over this Plan's range and grouping, in the Reports window."""
-        if self.db is None:
-            return
-        from ..reports_window import open_report
-
-        open_report(self.get_root(), self.db, "budget-jars")
+        self.open_report("budget-jars")
 
     def _open_expense_explorer(self, _button) -> None:
         """The Expense Explorer for this Plan's range, grouping and scenario, in a report tab."""
-        if self.db is None:
-            return
-        from ..reports_window import open_report
-
-        open_report(self.get_root(), self.db, "expense-explorer")
+        self.open_report("expense-explorer")
 
     def printable_report(self):
         """The applied Plan state, not un-applied control edits, laid out."""

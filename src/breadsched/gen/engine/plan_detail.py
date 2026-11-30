@@ -16,7 +16,7 @@ from datetime import date
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from ..lib.scenario import Scenario
 from ..lib.transaction import PlanningFlowKind, PlanningResolution
 from .activity import (
@@ -59,13 +59,6 @@ __all__ = [
 ]
 
 
-def _sum_money(values: Iterable[Money]) -> Money:
-    total = Money(0)
-    for value in values:
-        total = total + value
-    return total
-
-
 @dataclass(frozen=True, slots=True)
 class CategoryPlannedDetail:
     """One planned occurrence contributing to a category/period cell."""
@@ -100,8 +93,24 @@ class CategoryActualDetail:
     explanation: tuple[str, ...] = ()
 
 
+class _PeriodVariance:
+    """A Plan cell's variance: actual less planned, none for a period not begun."""
+
+    __slots__ = ()
+    start: date
+    as_of: date
+    planned: Money
+    actual: Money
+
+    @property
+    def variance(self) -> Money | None:
+        if self.start > self.as_of:
+            return None
+        return self.actual - self.planned
+
+
 @dataclass(frozen=True, slots=True)
-class CategoryPeriodDetail:
+class CategoryPeriodDetail(_PeriodVariance):
     """Explanation of one derived Plan category/period value."""
 
     account: str
@@ -121,19 +130,13 @@ class CategoryPeriodDetail:
     reimbursable: Money = field(default_factory=lambda: Money(0))
 
     @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
-
-    @property
     def gross(self) -> Money:
         """The cost before reimbursement: the net actual plus ``reimbursable``."""
         return self.actual + self.reimbursable
 
 
 @dataclass(frozen=True, slots=True)
-class PlanningFlowPeriodDetail:
+class PlanningFlowPeriodDetail(_PeriodVariance):
     """Explanation of one classified planning-flow value for one period."""
 
     kind: PlanningFlowKind
@@ -148,15 +151,9 @@ class PlanningFlowPeriodDetail:
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
 
-    @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
-
 
 @dataclass(frozen=True, slots=True)
-class CashBridgePeriodDetail:
+class CashBridgePeriodDetail(_PeriodVariance):
     """Explanation of one spendable cash bridge row for one period: the planned
     occurrences and actual transactions that moved its cash, each by its signed
     share of that row (positive is cash in)."""
@@ -176,15 +173,9 @@ class CashBridgePeriodDetail:
         """The row's name, as a category cell's detail names its account."""
         return self.name
 
-    @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
-
 
 @dataclass(frozen=True, slots=True)
-class MortgagePaymentPeriodDetail:
+class MortgagePaymentPeriodDetail(_PeriodVariance):
     """Explanation of one non-additive whole-payment Plan cell."""
 
     account: str
@@ -197,12 +188,6 @@ class MortgagePaymentPeriodDetail:
     planned_events: tuple[CategoryPlannedDetail, ...]
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
-
-    @property
-    def variance(self) -> Money | None:
-        if self.start > self.as_of:
-            return None
-        return self.actual - self.planned
 
 
 def explain_category_period(
@@ -280,10 +265,10 @@ def category_period_detail(
             escrow = escrow_recognition(
                 ((split.account, split.amount) for split in splits), accounts
             )
-            total = total - _sum_money(
+            total = total - money_sum(
                 amount for handle, amount in escrow.covered_expenses.items() if handle in included
             )
-            total = total + _sum_money(
+            total = total + money_sum(
                 amount for handle, amount in escrow.restored_expenses.items() if handle in included
             )
         return total
@@ -348,7 +333,7 @@ def category_period_detail(
 
         for actual in bucket.actual_transactions:
             if account.account_class is AccountClass.EXPENSE:
-                reimbursable_total = reimbursable_total - _sum_money(
+                reimbursable_total = reimbursable_total - money_sum(
                     split.amount
                     for split in actual.reimbursable_splits
                     if split.account in included
@@ -892,21 +877,21 @@ def _mortgage_payment_explanations(
     if payment is None:
         return ()
     loan_handle, cash_required = payment
-    principal = _sum_money(
+    principal = money_sum(
         split.amount for split in splits if split.account == loan_handle and split.amount > 0
     )
-    escrow = _sum_money(
+    escrow = money_sum(
         amount for amount in escrow_planning_flows(splits, accounts).values() if amount > 0
     )
     recognition = escrow_recognition(((split.account, split.amount) for split in splits), accounts)
-    expense = _sum_money(
+    expense = money_sum(
         split.amount
         for split in splits
         if (account := accounts.get(split.account)) is not None
         and account.account_class is AccountClass.EXPENSE
     )
-    expense = expense - _sum_money(recognition.covered_expenses.values())
-    expense = expense + _sum_money(recognition.restored_expenses.values())
+    expense = expense - money_sum(recognition.covered_expenses.values())
+    expense = expense + money_sum(recognition.restored_expenses.values())
     components = [f"Debt principal {principal.format('$', parens_negative=True)}"]
     if expense:
         components.append(f"ordinary expense {expense.format('$', parens_negative=True)}")

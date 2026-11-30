@@ -20,6 +20,7 @@ from ...presentation import claim_link_notice, reimbursement_notice
 from ..gi_setup import GLib, Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import show_status
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_date
 
@@ -405,9 +406,5 @@ class CsvImportDialog(BoundedWindow):
                 label = Gtk.Label(label=text, xalign=1 if column in numeric else 0, selectable=True)
                 self.rows_box.attach(label, column, row_index, 1, 1)
 
-    def _message(self, text: str, error: bool) -> None:
-        self.status.set_text(text)
-        if error:
-            self.status.add_css_class("negative")
-        else:
-            self.status.remove_css_class("negative")
+    def _message(self, text: str, error: bool = False) -> None:
+        show_status(self.status, text, error)

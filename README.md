@@ -16,7 +16,9 @@ with pictures, has a plain-language [money basics](website/money-basics.md) page
 and carries the whole user guide.
 
 GTK4 is the reference desktop interface (Linux and Windows); a browser interface
-(phones too) and a command line work on the same book. Every interface reaches a
+(phones too) works on the same book, and a command line starts both and does the
+work that has no window (book creation, backup, migration, users, imports, quotes,
+and reports). Every interface reaches a
 book through one book server, so a book held by `breadsched serve` (or shared from
 the desktop) can be used at once by the desktop, the command line, and browsers,
 including through a TLS reverse proxy, by family members each signed in with their
@@ -48,10 +50,10 @@ rhyme for a name.
   `scripts/site_screenshots.py` refreshes its pictures from the synthetic sample
   book.
 - [`src/breadsched/USER_GUIDE.md`](src/breadsched/USER_GUIDE.md) is the user
-  guide's overview, with a part for each interface:
-  [desktop](src/breadsched/guide/desktop.md),
-  [browser](src/breadsched/guide/web.md), and
-  [command line](src/breadsched/guide/cli.md).
+  guide's overview, with the `breadsched` command in its
+  [Command line](src/breadsched/USER_GUIDE.md#command-line) section, and a part
+  for each interface a book is used in: [desktop](src/breadsched/guide/desktop.md)
+  and [browser](src/breadsched/guide/web.md).
   Each front-end provides all of them: **Help → User Guide** (`F1`) on the
   desktop, **Guide** in the browser, and `breadsched guide` on the command line.
 - [`ROADMAP.md`](ROADMAP.md) is the current future work plan for broader

@@ -27,6 +27,7 @@ from ...presentation import goal_override_text, goal_status_text
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow, action_row, scroll_body
+from ..widgets.cells import clear_children, show_status
 from ..widgets.choice import bounded_dropdown
 from ..widgets.confirm import delete_button
 from ..widgets.date_entry import (
@@ -199,7 +200,7 @@ class SavingsGoalsDialog(BoundedWindow):
             self.today, include_closed=self.show_closed.get_active()
         )
         self.report = report = view.report
-        _clear(self.goal_rows)
+        clear_children(self.goal_rows)
         headings = (
             "Goal",
             "Held in",
@@ -429,17 +430,5 @@ class SavingsGoalsDialog(BoundedWindow):
         self._message(f"Deleted {name}. Edit → Undo restores it.", False)
         return True
 
-    def _message(self, text: str, error: bool) -> None:
-        self.status.set_text(text)
-        if error:
-            self.status.add_css_class("negative")
-        else:
-            self.status.remove_css_class("negative")
-
-
-def _clear(grid: Gtk.Grid) -> None:
-    child = grid.get_first_child()
-    while child is not None:
-        following = child.get_next_sibling()
-        grid.remove(child)
-        child = following
+    def _message(self, text: str, error: bool = False) -> None:
+        show_status(self.status, text, error)

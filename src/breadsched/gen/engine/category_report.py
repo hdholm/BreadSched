@@ -15,7 +15,7 @@ from datetime import date, timedelta
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
-from ..lib.money import Money
+from ..lib.money import Money, money_sum, optional_money_sum
 from ..lib.scenario import Scenario
 from ..lib.transaction import PlanningFlowKind
 from . import ledger
@@ -60,21 +60,9 @@ __all__ = [
 ]
 
 
-def _sum_money(values: Iterable[Money]) -> Money:
-    total = Money(0)
-    for value in values:
-        total = total + value
-    return total
-
-
-def _sum_optional(values: Iterable[Money | None]) -> Money | None:
-    present = [value for value in values if value is not None]
-    return _sum_money(present) if present else None
-
-
 def _sum_columns(rows: Iterable[Sequence[Money | None]], width: int) -> list[Money | None]:
     materialized = list(rows)
-    return [_sum_optional(row[index] for row in materialized) for index in range(width)]
+    return [optional_money_sum(row[index] for row in materialized) for index in range(width)]
 
 
 def cash_bridge_contributions(
@@ -89,7 +77,7 @@ def cash_bridge_contributions(
         accounts,
         funded_from_cash=funded_from_cash,
     )
-    escrow = _sum_money(escrow_planning_flows(splits, accounts).values())
+    escrow = money_sum(escrow_planning_flows(splits, accounts).values())
     flows = economic_planning_flow_amounts(splits, accounts)
     contributions = {
         CashBridgeKind.INCOME: income,
@@ -102,11 +90,11 @@ def cash_bridge_contributions(
         CashBridgeKind.DEBT_PRINCIPAL: -flows.get(PlanningFlowKind.DEBT_PRINCIPAL, Money(0)),
         CashBridgeKind.ESCROW_FUNDING: -escrow,
     }
-    classified = _sum_money(contributions.values())
+    classified = money_sum(contributions.values())
     named = _cash_timing(splits, accounts)
     contributions.update(named)
     # Whatever no row names, so the bridge still reconciles to the change in cash.
-    contributions[CashBridgeKind.OTHER] = cash - classified - _sum_money(named.values())
+    contributions[CashBridgeKind.OTHER] = cash - classified - money_sum(named.values())
     return contributions
 
 
@@ -155,8 +143,28 @@ def cash_timing_legs(
     return legs
 
 
+class _Measured:
+    """A Plan row's planned, actual, and variance values by period, as one measure
+    (Plan, Period actual, or Period variance) shows them, and their total."""
+
+    __slots__ = ()
+    planned: list[Money]
+    actual: list[Money]
+    variance: list[Money | None]
+
+    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
+        if measure is PlanMeasure.PLANNED:
+            return self.planned
+        if measure is PlanMeasure.ACTUAL:
+            return self.actual
+        return self.variance
+
+    def total(self, measure: PlanMeasure) -> Money | None:
+        return optional_money_sum(self.values(measure))
+
+
 @dataclass(slots=True)
-class CategoryActivity:
+class CategoryActivity(_Measured):
     """One income/expense account across the selected display periods."""
 
     account: str
@@ -182,21 +190,11 @@ class CategoryActivity:
 
     @property
     def reimbursable_total(self) -> Money:
-        return _sum_money(self.reimbursable)
-
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.values(measure))
+        return money_sum(self.reimbursable)
 
 
 @dataclass(slots=True)
-class CashBridgeActivity:
+class CashBridgeActivity(_Measured):
     """One signed source or use of spendable cash across display periods."""
 
     kind: CashBridgeKind
@@ -204,16 +202,6 @@ class CashBridgeActivity:
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
-
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.values(measure))
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,7 +218,7 @@ class CashPosition:
 
 
 @dataclass(slots=True)
-class PlanningFlowActivity:
+class PlanningFlowActivity(_Measured):
     """One economically meaningful balance-sheet flow across display periods."""
 
     kind: PlanningFlowKind
@@ -242,19 +230,9 @@ class PlanningFlowActivity:
     actual: list[Money]
     variance: list[Money | None]
 
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.values(measure))
-
 
 @dataclass(slots=True)
-class MortgagePaymentActivity:
+class MortgagePaymentActivity(_Measured):
     """A whole mortgage cash requirement, separate from its classified components."""
 
     account: str
@@ -264,16 +242,6 @@ class MortgagePaymentActivity:
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
-
-    def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
-        if measure is PlanMeasure.PLANNED:
-            return self.planned
-        if measure is PlanMeasure.ACTUAL:
-            return self.actual
-        return self.variance
-
-    def total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.values(measure))
 
 
 @dataclass(slots=True)
@@ -316,7 +284,7 @@ class CategoryReport:
         included, with its whole plan. For how the household is doing *so far*,
         use :attr:`cash_variance_through_as_of`.
         """
-        return _sum_money(
+        return money_sum(
             period.cash_variance for period in self.activity.periods if period.start <= self.as_of
         )
 
@@ -372,7 +340,7 @@ class CategoryReport:
     def category_grand_total(
         self, account_class: AccountClass, measure: PlanMeasure
     ) -> Money | None:
-        return _sum_optional(self.category_totals(account_class, measure))
+        return optional_money_sum(self.category_totals(account_class, measure))
 
     def operating_net_totals(self, measure: PlanMeasure) -> list[Money | None]:
         """Signed income less expense, kept separate from balance-sheet movements."""
@@ -389,7 +357,7 @@ class CategoryReport:
         return result
 
     def operating_net_grand_total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.operating_net_totals(measure))
+        return optional_money_sum(self.operating_net_totals(measure))
 
     def cash_bridge_totals(self, measure: PlanMeasure) -> list[Money | None]:
         if not self.cash_bridge:
@@ -400,7 +368,7 @@ class CategoryReport:
         )
 
     def cash_bridge_grand_total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.cash_bridge_totals(measure))
+        return optional_money_sum(self.cash_bridge_totals(measure))
 
     def planning_flow_totals(self, measure: PlanMeasure) -> list[Money | None]:
         return _sum_columns(
@@ -409,7 +377,7 @@ class CategoryReport:
         )
 
     def planning_flow_grand_total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.planning_flow_totals(measure))
+        return optional_money_sum(self.planning_flow_totals(measure))
 
     def mortgage_payment_totals(self, measure: PlanMeasure) -> list[Money | None]:
         """Informational whole-payment totals; never add these to component rows."""
@@ -419,7 +387,7 @@ class CategoryReport:
         )
 
     def mortgage_payment_grand_total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.mortgage_payment_totals(measure))
+        return optional_money_sum(self.mortgage_payment_totals(measure))
 
     def cash_totals(self, measure: PlanMeasure) -> list[Money | None]:
         if measure is PlanMeasure.PLANNED:
@@ -432,11 +400,11 @@ class CategoryReport:
         ]
 
     def grand_total(self, measure: PlanMeasure) -> Money | None:
-        return _sum_optional(self.cash_totals(measure))
+        return optional_money_sum(self.cash_totals(measure))
 
 
 def _spendable_cash_balance(db: DbSQLite, accounts: dict[str, Account], when: date) -> Money:
-    return _sum_money(
+    return money_sum(
         ledger.balance_amount(db, account, as_of=when).value
         for account in accounts.values()
         if account.is_spendable_cash and not account.placeholder
@@ -589,7 +557,7 @@ def _category_rows(
                 actual=actual_values,
                 variance=_period_variances(planned_values, actual_values, periods, as_of),
                 reimbursable=reimbursable_values,
-                own_reimbursable=_sum_money(direct_reimbursable.get(handle, ())),
+                own_reimbursable=money_sum(direct_reimbursable.get(handle, ())),
             )
         )
     rows.sort(key=lambda row: (row.account_class.value, row.full_name.casefold()))

@@ -2627,6 +2627,11 @@ class TestDialogs:
         controllers = list(entry.observe_controllers())
         keys = next(c for c in controllers if isinstance(c, Gtk.EventControllerKey))
         focus = next(c for c in controllers if isinstance(c, Gtk.EventControllerFocus))
+        # The entry's inner text widget inserts a typed "+" before it could bubble up
+        # to the entry, so the shortcuts must be read on the way down (the capture
+        # phase). Checked with a real key press under Xvfb: in the bubble phase "+"
+        # replaced the date; in capture it moved it a day.
+        assert keys.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE
         assert keys.emit("key-pressed", Gdk.KEY_plus, 0, 0) is True
         assert entry.get_text() == "2030-02-01"
         assert keys.emit("key-pressed", Gdk.KEY_bracketright, 0, 0) is True
@@ -3537,10 +3542,9 @@ class TestMenuBarAndToolbar:
         try:
             buffer = guide.text_view.get_buffer()
             assert guide.part == "overview"
-            assert list(guide.part_buttons) == ["overview", "desktop", "web", "cli"]
-            guide.part_buttons["cli"].set_active(True)
-            assert guide.part == "cli"
-            assert buffer.get_text(*buffer.get_bounds(), False).startswith("Command-line guide")
+            assert list(guide.part_buttons) == ["overview", "desktop", "web"]
+            # The command line is the overview's own section.
+            assert buffer.get_mark("h:command-line") is not None
 
             # A link to another part opens it at that heading.
             guide.part_buttons["desktop"].set_active(True)
@@ -4057,6 +4061,41 @@ class TestScheduledDetail:
             assert app.db.full_name(split.account) in summary
         # Each amount beside its account.
         assert "1,800.00" in summary
+
+    def test_the_legs_beneath_a_schedule_are_its_next_occurrence(self, app, window, populated_book):
+        """A change in force by the next date shows in the amount and in every leg
+        beneath it, not the template's figures."""
+        from datetime import timedelta
+
+        from breadsched.gen.lib import ScheduledVersion
+
+        app.open_book(populated_book)
+        rent = app.db.get_account_by_name("Expenses:Rent")
+        bank = app.db.get_account_by_name("Assets:Checking Account")
+        assert rent is not None and bank is not None
+        start = date.today() + timedelta(days=10)
+        lease = ScheduledTransaction(
+            name="Lease with a raise",
+            recurrence=Recurrence(PeriodType.MONTH, start=start),
+            splits=[ScheduledSplit(rent.handle, Money("1800")),
+                    ScheduledSplit(bank.handle, Money("-1800"))],
+            versions=[ScheduledVersion(
+                "from",
+                [ScheduledSplit(rent.handle, Money("2000")),
+                 ScheduledSplit(bank.handle, Money("-2000"))],
+                start=start,
+            )],
+        )  # fmt: skip
+        with app.db.transaction("Lease") as txn:
+            app.db.add_scheduled(lease, txn)
+        window.show_category("scheduled")
+        view = window._views["scheduled"]
+        view.refresh()
+        assert view._amount_of(lease) == "2,000.00"
+        store = view._split_children(lease)
+        legs = [store.get_item(i).payload.amount_text() for i in range(store.get_n_items())]
+        assert legs == ["2,000.00", "(2,000.00)"]
+        assert "1,800.00" not in view._splits_summary(lease)
 
     def test_a_schedule_without_splits_says_so(self, app, window, populated_book):
         from breadsched.gen.lib import ScheduledTransaction
@@ -5000,7 +5039,7 @@ class TestScheduleEntry:
         window.show_category("scheduled")
         view = window._views["scheduled"]
         assert Money(view._amount_of(source).replace(",", "")) > 0
-        split_row = ScheduleSplitRow(source.splits[0], source, {}, view._listed_date(source))
+        split_row = ScheduleSplitRow(source.legs_at(view._listed_date(source))[0], {})
         assert "=ppmt(" in split_row.amount_text()
         assert "unusable formula" not in caplog.text
 
@@ -15048,6 +15087,17 @@ class TestSearchableChoices:
         assert picker.get_enable_search() is True
 
 
+def _qif(folder) -> Path:
+    """A one-transaction QIF statement, for a command that writes to a book."""
+    path = folder / "statement.qif"
+    path.write_text(
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD01/15/2026\nT-12.50\n"
+        "PExample shop\nLGroceries\n^\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 class TestBookSharing:
     """#359: commands use the book open in GTK through this window."""
 
@@ -15075,7 +15125,9 @@ class TestBookSharing:
         assert _spin(lambda: not thread.is_alive(), 20)
         return result[0]
 
-    def test_a_command_writes_through_the_window_holding_the_book(self, app, shared, capsys):
+    def test_a_command_writes_through_the_window_holding_the_book(
+        self, app, shared, tmp_path, capsys
+    ):
         from breadsched.api.discovery import find_server
 
         record = find_server(str(shared))
@@ -15083,39 +15135,34 @@ class TestBookSharing:
         changed: list[object] = []
         app.db.connect("database-changed", changed.append)
         start = app.db.revision()
+        count = len(list(app.db.iter_transactions()))
 
-        command = ["scheduled-next", str(shared), "Sample rent", "--as-of", "2026-09-27"]
-        assert self._run([*command, "--skip", "--json"]) == 0
-        assert json.loads(capsys.readouterr().out)["skipped"] == 1
+        assert self._run(["import", str(shared), str(_qif(tmp_path)), "--no-infer", "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["transactions_new"] == 1
 
-        rent = next(item for item in app.db.iter_scheduled() if item.name == "Sample rent")
-        assert date(2026, 4, 6) in rent.skipped
+        assert len(list(app.db.iter_transactions())) == count + 1
         assert app.db.revision() == start + 1
         # The change reached GTK's own book on its main loop, as an edit here does.
         assert changed
         assert app.db.undo() is True
-        assert date(2026, 4, 6) not in app.db.get_scheduled(rent.handle).skipped
+        assert len(list(app.db.iter_transactions())) == count
 
     def test_reads_and_refusals_come_back_through_the_window(self, app, shared, capsys):
-        assert self._run(["due-review", str(shared), "--as-of", "2026-09-27", "--json"]) == 0
-        listed = json.loads(capsys.readouterr().out)["schedules"]
-        assert "Sample rent" in [item["name"] for item in listed]
+        command = ["report", str(shared), "summary", "--kind", "dashboard", "--json"]
+        assert self._run(command) == 0
+        assert json.loads(capsys.readouterr().out)["title"] == "Summary figures"
         before = app.db.revision()
-        assert (
-            self._run(["scheduled-advance", str(shared), "Sample rent", "--enter-days", "1000"])
-            == 2
-        )
-        assert "0 to 999" in capsys.readouterr().err
+        assert self._run(["gnucash-writeback", str(shared), "--apply", "deadbeef"]) == 2
+        assert "Import the GnuCash book" in capsys.readouterr().err
         assert app.db.revision() == before
 
-    def test_turning_sharing_off_withdraws_the_book(self, app, shared, capsys):
+    def test_turning_sharing_off_withdraws_the_book(self, app, shared, tmp_path, capsys):
         from breadsched.api.discovery import find_server
 
         app.settings.set("general", "share_book", False)
         app.preferences_changed()
         assert app.shared_book is None and find_server(str(shared)) is None
-        command = ["scheduled-next", str(shared), "Sample rent", "--as-of", "2026-09-27", "--skip"]
-        assert self._run(command) == 2
+        assert self._run(["import", str(shared), str(_qif(tmp_path)), "--no-infer"]) == 2
         assert "already open for writing" in capsys.readouterr().err
 
     def test_opening_another_book_stops_sharing_the_first(self, app, shared, tmp_path):

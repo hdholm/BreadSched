@@ -413,6 +413,16 @@ class Transaction(PrimaryObject):
             total = total + split.value
         return total
 
+    def gross(self) -> Money:
+        """What the transaction moves: the total of its positive split values (a
+        balanced transaction's debits). The plan's matching, review, and the
+        explanations of a candidate all measure an actual by it."""
+        total = Money(0)
+        for split in self.splits:
+            if split.value > 0:
+                total = total + split.value
+        return total
+
     def is_balanced(self) -> bool:
         return not self.imbalance()
 

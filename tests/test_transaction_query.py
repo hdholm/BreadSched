@@ -113,35 +113,6 @@ def test_a_query_that_cannot_run_says_why(db, book, query, words):
         run_query(db, query)
 
 
-def test_the_command_line_finds_groups_and_totals(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main as cli
-    from breadsched.gen.sample_book import create_sample_book
-
-    path = tmp_path / "find.breadsched"
-    create_sample_book(path, as_of=date(2026, 8, 15))
-    assert cli(["find", str(path), "--account", "Expenses", "--group-by", "month", "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["splits"] > 0 and payload["groups"]
-    months = [group["key"] for group in payload["groups"]]
-    assert months == sorted(months)
-    total = sum((Money(group["totals"]["USD"]) for group in payload["groups"]), Money(0))
-    assert Money(payload["totals"]["USD"]) == total
-    assert all(
-        row["account_name"].startswith("Expenses:") for g in payload["groups"] for row in g["rows"]
-    )
-
-    assert cli(["find", str(path), "--account", "Expenses", "--group-by", "month"]) == 0
-    text = capsys.readouterr().out
-    assert "subtotal:" in text and "split(s) in" in text
-
-    assert cli(["find", str(path), "--amount", "lots"]) == 2
-    assert "--amount: 'lots' is not an amount" in capsys.readouterr().err
-    assert cli(["find", str(path), "--start", "2026-09-01", "--end", "2026-01-01"]) == 2
-    assert "The first date is after the last" in capsys.readouterr().err
-
-
 def test_subtotals_nest_in_the_order_chosen(db, book, activity):
     """#408: subtotals by account, then month, then description, each with its total."""
     activity["Corner grocer"].notes = "weekly shop"
@@ -189,39 +160,6 @@ def test_subtotals_nest_in_the_order_chosen(db, book, activity):
 def test_subtotals_that_cannot_run_say_why(db, book, subtotals, words):
     query = TransactionQuery(subtotals=subtotals)
     assert any(words in problem for problem in query.problems())
-
-
-def test_the_command_line_nests_subtotals(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main as cli
-    from breadsched.gen.sample_book import create_sample_book
-
-    path = tmp_path / "find.breadsched"
-    create_sample_book(path, as_of=date(2026, 8, 15))
-    command = [
-        "find",
-        str(path),
-        "--account",
-        "Expenses:Groceries",
-        "--account",
-        "Expenses:Housing",
-        "--subtotal",
-        "account",
-        "--subtotal",
-        "month",
-    ]
-    assert cli([*command, "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["subtotals"] == ["account", "month"]
-    assert [group["key"] for group in payload["groups"]] == [
-        "Expenses:Groceries",
-        "Expenses:Housing",
-    ]
-    assert all(group["children"] and group["depth"] == 0 for group in payload["groups"])
-    assert {child["depth"] for g in payload["groups"] for child in g["children"]} == {1}
-    assert cli(command) == 0
-    assert "  subtotal:" in capsys.readouterr().out
 
 
 def test_the_transaction_detail_layout_prints_nested_groups(db, book, activity):

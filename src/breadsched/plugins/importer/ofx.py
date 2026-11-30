@@ -23,7 +23,6 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
-from uuid import NAMESPACE_URL, uuid5
 
 from ...gen.db.sqlite import DbSQLite
 from ...gen.lib.money import Money
@@ -33,6 +32,7 @@ from ...gen.utils.amount_input import (
     parse_decimal_amount,
 )
 from ...gen.utils.logs import get_logger
+from .common import parse_amount, stable_handle
 from .duplicates import DuplicateGuard
 from .gnucash_common import ImportResult, ImportSink
 from .quotes import record_security_quote
@@ -51,11 +51,6 @@ def sniff(path: str | Path) -> bool:
     except OSError:
         return False
     return "<OFX>" in head or "OFXHEADER:" in head
-
-
-def _stable_handle(kind: str, *parts: object) -> str:
-    text = "|".join(str(part) for part in parts)
-    return uuid5(NAMESPACE_URL, f"breadsched:ofx:{kind}:{text}").hex
 
 
 def _pattern(tag: str) -> re.Pattern[str]:
@@ -87,13 +82,6 @@ def _parse_date(raw: str) -> date:
     return date(int(digits[:4]), int(digits[4:6]), int(digits[6:8]))
 
 
-def _parse_amount(raw: str, number_format: NumberFormat) -> Money:
-    try:
-        return Money(parse_decimal_amount(raw, number_format))
-    except ValueError as exc:
-        raise ValueError(f"unrecognised OFX amount {raw!r}") from exc
-
-
 def _top_level(db: DbSQLite, name: str) -> str | None:
     account = db.get_account_by_name(name)
     return account.handle if account is not None else None
@@ -120,7 +108,7 @@ def _source_account(
         "CREDITLINE": "Credit Line",
     }.get(kind, "Bank Account")
     name = f"{institution} {label} {tail}".strip() if institution else f"{label} {tail}"
-    guid = _stable_handle("account", account_id, kind, institution)
+    guid = stable_handle("ofx", "account", account_id, kind, institution)
     return sink.account(
         guid,
         name,
@@ -144,7 +132,7 @@ def _row_handle(
     """
     try:
         post_date = _parse_date(_tag(block, "DTPOSTED"))
-        amount = _parse_amount(_tag(block, "TRNAMT"), number_format)
+        amount = parse_amount(_tag(block, "TRNAMT"), number_format, "OFX amount")
     except ValueError:
         return None
     fitid = _tag(block, "FITID")
@@ -163,8 +151,8 @@ def _row_handle(
         )
         occurrence = fallback_counts.get(fallback, 0) + 1
         fallback_counts[fallback] = occurrence
-        identity = _stable_handle("fallback", *fallback, occurrence)
-    return _stable_handle("transaction", account_id, identity)
+        identity = stable_handle("ofx", "fallback", *fallback, occurrence)
+    return stable_handle("ofx", "transaction", account_id, identity)
 
 
 def _counter_account(sink: ImportSink, db: DbSQLite, amount: Money) -> str:
@@ -176,7 +164,7 @@ def _counter_account(sink: ImportSink, db: DbSQLite, amount: Money) -> str:
         parent = _top_level(db, "Income")
         atype = "INCOME"
         name = "Uncategorized OFX"
-    guid = _stable_handle("category", atype, name)
+    guid = stable_handle("ofx", "category", atype, name)
     return sink.account(guid, name, atype, parent).handle
 
 
@@ -269,7 +257,7 @@ def _record_quotes(
         chosen = number_format
     for ticker, raw_price, raw_date, currency_code in quotes:
         try:
-            value = _parse_amount(raw_price, chosen)
+            value = parse_amount(raw_price, chosen, "OFX amount")
             quote_date = _parse_date(raw_date)
         except ValueError:
             sink.result.skip(
@@ -429,12 +417,12 @@ def import_book(
             report(index)
             try:
                 post_date = _parse_date(_tag(block, "DTPOSTED"))
-                amount = _parse_amount(_tag(block, "TRNAMT"), detected_format)
+                amount = parse_amount(_tag(block, "TRNAMT"), detected_format, "OFX amount")
             except ValueError as exc:
                 result.skip(
                     str(exc),
                     _tag(block, "NAME", "transaction"),
-                    identity=_stable_handle("skipped", account_id, block),
+                    identity=stable_handle("ofx", "skipped", account_id, block),
                     kind="transaction",
                 )
                 continue
@@ -461,7 +449,7 @@ def import_book(
                     # The statement's own rate becomes dated price evidence,
                     # stored like a manual exchange rate (CURSYM priced in CURDEF).
                     sink.price(
-                        _stable_handle("rate", code, currency_code, post_date.isoformat()),
+                        stable_handle("ofx", "rate", code, currency_code, post_date.isoformat()),
                         sink.commodity("CURRENCY", code, code),
                         commodity,
                         post_date,

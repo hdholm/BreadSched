@@ -23,13 +23,14 @@ statement owns the brokerage side, and a category changed after import is kept.
 from __future__ import annotations
 
 from datetime import date
+from functools import partial
 from typing import Any
-from uuid import NAMESPACE_URL, uuid5
 
 from ...gen.db.sqlite import DbSQLite
 from ...gen.lib.money import Money
 from ...gen.utils.amount_input import NumberFormat, parse_decimal_amount
 from .brokerage import Brokerage
+from .common import stable_handle
 from .gnucash_common import ImportSink
 
 __all__ = ["import_investment_statement"]
@@ -61,11 +62,6 @@ SKIPPED_REASON = "{} is not imported; enter it yourself"
 _COST_TAGS = ("COMMISSION", "FEES", "LOAD", "TAXES")
 
 
-def _handle(kind: str, *parts: object) -> str:
-    text = "|".join(str(part) for part in parts)
-    return uuid5(NAMESPACE_URL, f"breadsched:ofx:{kind}:{text}").hex
-
-
 class _Statement:
     """Parse helpers bound to one statement's number format and accounts."""
 
@@ -94,7 +90,7 @@ class _Statement:
         self.brokerage = Brokerage(
             sink,
             db,
-            handle=_handle,
+            handle=partial(stable_handle, "ofx"),
             identity=(account_id, broker),
             label=f"{broker} Investment {tail}".strip(),
             description=f"Imported OFX investment account ending {tail}",
@@ -116,7 +112,7 @@ class _Statement:
         atype = "EXPENSE" if amount > 0 else "INCOME"
         parent = self.db.get_account_by_name(top)
         return self.sink.account(
-            _handle("category", atype, name),
+            stable_handle("ofx", "category", atype, name),
             name,
             atype,
             parent.handle if parent is not None else None,
@@ -270,8 +266,8 @@ def _record(stmt: _Statement, kind: str, block: str) -> None:
     result = stmt.sink.result
     fitid = stmt.tag(block, "FITID")
     raw_date = stmt.tag(block, "DTTRADE") or stmt.tag(block, "DTPOSTED")
-    identity = fitid or _handle("fallback", stmt.account_id, kind, block)
-    handle = _handle("transaction", stmt.account_id, identity)
+    identity = fitid or stable_handle("ofx", "fallback", stmt.account_id, kind, block)
+    handle = stable_handle("ofx", "transaction", stmt.account_id, identity)
     result.scan("transaction")
     if kind in _SKIPPED:
         label = _SKIPPED[kind]

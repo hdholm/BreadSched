@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
+from ..api.fields import text_field
 from ..gen.services.csv_import import CsvImportRequest, CsvMapping, InspectCsv
 from ..presentation import claim_link_notice, reimbursement_notice
 
@@ -32,15 +33,6 @@ _CHOICES = {
 }
 
 
-def _text(payload: Mapping[str, Any], key: str, default: str = "") -> str:
-    value = payload.get(key, default)
-    if value is None:
-        return default
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
 def _flag(payload: Mapping[str, Any], key: str, default: bool) -> bool:
     value = payload.get(key, default)
     if not isinstance(value, bool):
@@ -49,7 +41,7 @@ def _flag(payload: Mapping[str, Any], key: str, default: bool) -> bool:
 
 
 def _choice(raw: Mapping[str, Any], key: str) -> str:
-    value = _text(raw, key, "auto") or "auto"
+    value = text_field(raw, key, default="auto") or "auto"
     if value not in _CHOICES[key]:
         raise ValueError(f"{key} must be one of {', '.join(_CHOICES[key])}")
     return value
@@ -64,7 +56,8 @@ def _splits(raw: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     for item in items:
         if not isinstance(item, Mapping):
             raise ValueError("each split must be an object")
-        category, amount = _text(item, "category").strip(), _text(item, "amount").strip()
+        category = text_field(item, "category", default="").strip()
+        amount = text_field(item, "amount", default="").strip()
         if category or amount:
             pairs.append((category, amount))
     return tuple(pairs)
@@ -74,7 +67,7 @@ def _mapping(payload: Mapping[str, Any]) -> CsvMapping:
     raw = payload.get("mapping")
     if not isinstance(raw, Mapping):
         raise ValueError("mapping must be an object")
-    columns = {key: (_text(raw, key) or None) for key in _TEXT_FIELDS}
+    columns = {key: (text_field(raw, key, default="") or None) for key in _TEXT_FIELDS}
     return CsvMapping(
         date=columns["date"] or "",
         amount=columns["amount"],
@@ -86,8 +79,8 @@ def _mapping(payload: Mapping[str, Any]) -> CsvMapping:
         currency=columns["currency"],
         date_format=cast(Any, _choice(raw, "date_format")),
         number_format=cast(Any, _choice(raw, "number_format")),
-        encoding=_text(raw, "encoding", "auto") or "auto",
-        delimiter=_text(raw, "delimiter", "auto") or "auto",
+        encoding=text_field(raw, "encoding", default="auto") or "auto",
+        delimiter=text_field(raw, "delimiter", default="auto") or "auto",
         header=_flag(raw, "header", True),
         invert=_flag(raw, "invert", False),
         splits=_splits(raw),
@@ -96,8 +89,8 @@ def _mapping(payload: Mapping[str, Any]) -> CsvMapping:
 
 def _request(payload: Mapping[str, Any]) -> CsvImportRequest:
     return CsvImportRequest(
-        source=_text(payload, "path"),
-        account=_text(payload, "account"),
+        source=text_field(payload, "path", default=""),
+        account=text_field(payload, "account", default=""),
         mapping=_mapping(payload),
         include_duplicates=_flag(payload, "include_duplicates", False),
         link_transfers=_flag(payload, "link_transfers", False),
@@ -109,9 +102,9 @@ def csv_inspect(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     raw: Mapping[str, Any] = nested if isinstance(nested, Mapping) else payload
     inspection = api.book.inspect_csv(
         InspectCsv(
-            source=_text(payload, "path"),
-            encoding=_text(raw, "encoding", "auto") or "auto",
-            delimiter=_text(raw, "delimiter", "auto") or "auto",
+            source=text_field(payload, "path", default=""),
+            encoding=text_field(raw, "encoding", default="auto") or "auto",
+            delimiter=text_field(raw, "delimiter", default="auto") or "auto",
             header=_flag(raw, "header", True),
         )
     )

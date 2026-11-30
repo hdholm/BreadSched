@@ -134,7 +134,7 @@ if ($Previous) {
     }
     Write-Host "migrated: schema $($migration.schema_before) -> $($migration.schema)"
     Invoke-In $upgradeDir verify $published | Out-Null
-    Invoke-In $upgradeDir accounts $published | Out-Null
+    Invoke-In $upgradeDir export $published (Join-Path $work "published.csv") | Out-Null
     Uninstall-From $upgradeDir
     if (-not (Test-Path $published)) { throw "uninstall removed the book" }
 }
@@ -147,7 +147,7 @@ $book = Join-Path $work "household.breadsched"
 Remove-Item -Force -ErrorAction SilentlyContinue $book
 Invoke-BreadSched sample $book --as-of 2026-09-15
 Invoke-BreadSched verify $book
-Invoke-BreadSched accounts $book
+Invoke-BreadSched export $book (Join-Path $work "household.csv")
 Invoke-BreadSched guide --list
 
 Write-Host "== desktop interface"

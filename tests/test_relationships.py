@@ -9,79 +9,16 @@ somebody trusts.
 
 from __future__ import annotations
 
-import json
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from breadsched.cli.main import main as cli
 from breadsched.gen.db.sqlite import DbSQLite
 from breadsched.gen.engine import inference
-from breadsched.gen.lib import Money
-
-
-@pytest.fixture
-def book_path(tmp_path, capsys):
-    path = tmp_path / "book.breadsched"
-    cli(["init", str(path)])
-    for name, kind, parent in (
-        ("Home Easton", "ASSET", "Assets"),
-        ("Mortgage Easton", "LIABILITY", "Liabilities"),
-        ("Visa", "CREDIT CARD", "Liabilities"),
-        ("Checking", "BANK", "Assets"),
-    ):
-        cli(["account", str(path), "add", "--name", name, "--type", kind, "--parent", parent])
-    cli(
-        [
-            "add",
-            str(path),
-            "--date",
-            "2026-01-01",
-            "--description",
-            "Drawdown",
-            "--from",
-            "Liabilities:Mortgage Easton",
-            "--to",
-            "Assets:Home Easton",
-            "--amount",
-            "385938.50",
-        ]
-    )
-    for month in ("03", "04", "05"):
-        cli(
-            [
-                "add",
-                str(path),
-                "--date",
-                f"2026-{month}-14",
-                "--description",
-                "Spend",
-                "--from",
-                "Liabilities:Visa",
-                "--to",
-                "Expenses",
-                "--amount",
-                "900.00",
-            ]
-        )
-        cli(
-            [
-                "add",
-                str(path),
-                "--date",
-                f"2026-{month}-22",
-                "--description",
-                "Payment",
-                "--from",
-                "Assets:Checking",
-                "--to",
-                "Liabilities:Visa",
-                "--amount",
-                "400.00",
-            ]
-        )
-    capsys.readouterr()
-    return path
+from breadsched.gen.lib import Account, AccountType, Money, Transaction
+from breadsched.gen.services import DeleteAccount, SaveAccount, delete_account, save_account
 
 
 def open_book(path) -> DbSQLite:
@@ -90,130 +27,137 @@ def open_book(path) -> DbSQLite:
     return db
 
 
-class TestAccountManagement:
-    def test_an_account_can_be_added(self, book_path, capsys):
-        cli(
-            [
-                "account",
-                str(book_path),
-                "add",
-                "--name",
-                "Savings",
-                "--type",
-                "BANK",
-                "--parent",
-                "Assets",
-            ]
+def _add_account(path, name: str, atype: AccountType, parent: str, opening: str | None = None):
+    """Add an account through the account service, as the account editor does."""
+    db = open_book(path)
+    try:
+        saved = save_account(
+            db,
+            SaveAccount(
+                Account(name=name, atype=atype, parent=db.get_account_by_name(parent).handle),
+                opening_balance=Money(opening) if opening else None,
+                opening_date=date(2026, 1, 1) if opening else None,
+            ),
         )
-        capsys.readouterr()
+        assert saved.ok, saved.errors
+    finally:
+        db.close()
+
+
+def _edit_account(path, full_name: str, change) -> None:
+    """Change an account through the account service; ``change`` edits it."""
+    db = open_book(path)
+    try:
+        account = db.get_account_by_name(full_name)
+        change(account, db)
+        saved = save_account(db, SaveAccount(account, existing_handle=account.handle))
+        assert saved.ok, saved.errors
+    finally:
+        db.close()
+
+
+def _post(path, when: date, description: str, credit: str, debit: str, amount: str) -> None:
+    db = open_book(path)
+    try:
+        names = {db.full_name(item): item.handle for item in db.iter_accounts()}
+        with db.transaction(description) as txn:
+            db.add_transaction(
+                Transaction.simple(when, description, names[debit], names[credit], amount), txn
+            )
+    finally:
+        db.close()
+
+
+@pytest.fixture
+def book_path(tmp_path):
+    path = tmp_path / "book.breadsched"
+    cli(["init", str(path)])
+    for name, kind, parent in (
+        ("Home Easton", AccountType.ASSET, "Assets"),
+        ("Mortgage Easton", AccountType.LIABILITY, "Liabilities"),
+        ("Visa", AccountType.CREDIT, "Liabilities"),
+        ("Checking", AccountType.BANK, "Assets"),
+    ):
+        _add_account(path, name, kind, parent)
+    _post(
+        path,
+        date(2026, 1, 1),
+        "Drawdown",
+        "Liabilities:Mortgage Easton",
+        "Assets:Home Easton",
+        "385938.50",
+    )
+    for month in (3, 4, 5):
+        _post(path, date(2026, month, 14), "Spend", "Liabilities:Visa", "Expenses", "900.00")
+        _post(
+            path, date(2026, month, 22), "Payment", "Assets:Checking", "Liabilities:Visa", "400.00"
+        )
+    return path
+
+
+class TestAccountManagement:
+    def test_an_account_can_be_added(self, book_path):
+        _add_account(book_path, "Savings", AccountType.BANK, "Assets")
         db = open_book(book_path)
         assert db.get_account_by_name("Assets:Savings") is not None
         db.close()
 
-    def test_an_opening_balance_can_be_posted_with_it(self, book_path, capsys):
+    def test_an_opening_balance_can_be_posted_with_it(self, book_path):
         from breadsched.gen.engine import ledger
 
-        cli(
-            [
-                "account",
-                str(book_path),
-                "add",
-                "--name",
-                "Savings",
-                "--type",
-                "BANK",
-                "--parent",
-                "Assets",
-                "--opening",
-                "1500.00",
-            ]
-        )
-        capsys.readouterr()
+        _add_account(book_path, "Savings", AccountType.BANK, "Assets", opening="1500.00")
         db = open_book(book_path)
         handle = db.get_account_by_name("Assets:Savings").handle
         assert ledger.balance_amount(db, handle).value == Money("1500.00")
         db.close()
 
-    def test_an_account_can_be_renamed_and_regrouped(self, book_path, capsys):
-        cli(
-            [
-                "account",
-                str(book_path),
-                "edit",
-                "--name",
-                "Assets:Checking",
-                "--rename",
-                "Everyday",
-                "--group",
-                "Cash",
-            ]
-        )
-        capsys.readouterr()
+    def test_an_account_can_be_renamed_and_regrouped(self, book_path):
+        def change(account, _db):
+            account.name, account.group = "Everyday", "Cash"
+
+        _edit_account(book_path, "Assets:Checking", change)
         db = open_book(book_path)
         account = db.get_account_by_name("Assets:Everyday")
         assert account is not None and account.group == "Cash"
         db.close()
 
     def test_an_account_with_history_cannot_be_removed(self, book_path):
-        assert cli(["account", str(book_path), "remove", "--name", "Assets:Checking"]) == 2
-
-    def test_an_unused_account_can_be_removed(self, book_path, capsys):
-        cli(
-            [
-                "account",
-                str(book_path),
-                "add",
-                "--name",
-                "Spare",
-                "--type",
-                "BANK",
-                "--parent",
-                "Assets",
-            ]
-        )
-        cli(["account", str(book_path), "remove", "--name", "Assets:Spare"])
-        capsys.readouterr()
         db = open_book(book_path)
-        assert db.get_account_by_name("Assets:Spare") is None
-        db.close()
+        try:
+            checking = db.get_account_by_name("Assets:Checking")
+            assert not delete_account(db, DeleteAccount(checking.handle)).ok
+            assert db.get_account(checking.handle) is not None
+        finally:
+            db.close()
 
-    def test_a_loan_can_name_the_asset_behind_it(self, book_path, capsys):
-        cli(
-            [
-                "account",
-                str(book_path),
-                "edit",
-                "--name",
-                "Liabilities:Mortgage Easton",
-                "--linked-asset",
-                "Assets:Home Easton",
-            ]
-        )
-        capsys.readouterr()
+    def test_an_unused_account_can_be_removed(self, book_path):
+        _add_account(book_path, "Spare", AccountType.BANK, "Assets")
+        db = open_book(book_path)
+        try:
+            spare = db.get_account_by_name("Assets:Spare")
+            assert delete_account(db, DeleteAccount(spare.handle)).ok
+            assert db.get_account_by_name("Assets:Spare") is None
+        finally:
+            db.close()
+
+    def test_a_loan_can_name_the_asset_behind_it(self, book_path):
+        def change(loan, db):
+            loan.liability.linked_asset = db.get_account_by_name("Assets:Home Easton").handle
+
+        _edit_account(book_path, "Liabilities:Mortgage Easton", change)
         db = open_book(book_path)
         loan = db.get_account_by_name("Liabilities:Mortgage Easton")
         assert loan.liability.linked_asset == db.get_account_by_name("Assets:Home Easton").handle
         db.close()
 
-    def test_a_card_records_how_it_is_used(self, book_path, capsys):
-        cli(
-            [
-                "account",
-                str(book_path),
-                "edit",
-                "--name",
-                "Liabilities:Visa",
-                "--carries-balance",
-                "yes",
-                "--usual-payment",
-                "400.00",
-                "--payment-day",
-                "22",
-                "--payment-account",
-                "Assets:Checking",
-            ]
-        )
-        capsys.readouterr()
+    def test_a_card_records_how_it_is_used(self, book_path):
+        def change(card, db):
+            card.card.pays_in_full = False
+            card.card.usual_payment = Money("400.00")
+            card.card.payment_day = 22
+            card.card.payment_account = db.get_account_by_name("Assets:Checking").handle
+
+        _edit_account(book_path, "Liabilities:Visa", change)
         db = open_book(book_path)
         card = db.get_account_by_name("Liabilities:Visa")
         assert card.carries_balance is True
@@ -222,36 +166,20 @@ class TestAccountManagement:
         assert card.card.payment_account == db.get_account_by_name("Assets:Checking").handle
         db.close()
 
-        cli(
-            [
-                "account",
-                str(book_path),
-                "edit",
-                "--name",
-                "Liabilities:Visa",
-                "--payment-account",
-                "none",
-            ]
-        )
-        capsys.readouterr()
+        def clear(card, _db):
+            card.card.payment_account = None
+
+        _edit_account(book_path, "Liabilities:Visa", clear)
         db = open_book(book_path)
         assert db.get_account_by_name("Liabilities:Visa").card.payment_account is None
         db.close()
 
-    def test_a_card_paid_in_full_is_not_a_carried_balance(self, book_path, capsys):
+    def test_a_card_paid_in_full_is_not_a_carried_balance(self, book_path):
         db = open_book(book_path)
         card = db.get_account_by_name("Liabilities:Visa")
         assert card.card.pays_in_full is True
         assert card.carries_balance is False
         db.close()
-
-    def test_listing_shows_the_relationships(self, book_path, capsys):
-        cli(["account", str(book_path), "list", "--json"])
-        rows = json.loads(capsys.readouterr().out)
-        assert any(r["name"] == "Liabilities:Visa" for r in rows)
-        assert all(
-            {"group", "linked_asset", "card", "card_payment_account"} <= set(r) for r in rows
-        )
 
 
 class TestInference:
@@ -267,36 +195,11 @@ class TestInference:
         finally:
             db.close()
 
-    def test_names_are_a_weaker_fallback_than_transactions(self, tmp_path, capsys):
+    def test_names_are_a_weaker_fallback_than_transactions(self, tmp_path):
         path = tmp_path / "names.breadsched"
         cli(["init", str(path)])
-        cli(
-            [
-                "account",
-                str(path),
-                "add",
-                "--name",
-                "Home Evans",
-                "--type",
-                "ASSET",
-                "--parent",
-                "Assets",
-            ]
-        )
-        cli(
-            [
-                "account",
-                str(path),
-                "add",
-                "--name",
-                "Mortgage Evans",
-                "--type",
-                "LIABILITY",
-                "--parent",
-                "Liabilities",
-            ]
-        )
-        capsys.readouterr()
+        _add_account(path, "Home Evans", AccountType.ASSET, "Assets")
+        _add_account(path, "Mortgage Evans", AccountType.LIABILITY, "Liabilities")
 
         db = open_book(path)
         try:
@@ -352,18 +255,26 @@ class TestInference:
         finally:
             db.close()
 
-    def test_nothing_changes_until_the_suggestions_are_applied(self, book_path, capsys):
-        cli(["infer", str(book_path)])
-        assert "Nothing is changed" in capsys.readouterr().out
-        db = open_book(book_path)
-        assert db.get_account_by_name("Liabilities:Mortgage Easton").liability.linked_asset is None
-        db.close()
+    def test_nothing_changes_until_the_suggestions_are_applied(self, book_path):
+        from breadsched.gen.services.account_inference import account_suggestions
 
-    def test_applying_writes_them(self, book_path, capsys):
-        cli(["infer", str(book_path), "--apply"])
-        capsys.readouterr()
         db = open_book(book_path)
         try:
+            assert account_suggestions(db)
+            loan = db.get_account_by_name("Liabilities:Mortgage Easton")
+            assert loan.liability.linked_asset is None
+        finally:
+            db.close()
+
+    def test_applying_writes_them(self, book_path):
+        from breadsched.gen.services.account_inference import (
+            ApplyAccountSuggestions,
+            apply_account_suggestions,
+        )
+
+        db = open_book(book_path)
+        try:
+            assert apply_account_suggestions(db, ApplyAccountSuggestions(Decimal("0.6"))).ok
             loan = db.get_account_by_name("Liabilities:Mortgage Easton")
             card = db.get_account_by_name("Liabilities:Visa")
             assert loan.liability.linked_asset is not None
@@ -387,34 +298,42 @@ class TestInference:
             db.close()
 
 
+def _estimate(path, name: str, amount: str, *, interval: int = 1) -> None:
+    """A monthly estimate through the schedule service, as the estimate editor saves it."""
+    from breadsched.gen.lib import PeriodType, Recurrence
+    from breadsched.gen.services import FixedScheduleInput, SaveFixedSchedule, save_fixed_schedule
+
+    db = open_book(path)
+    try:
+        saved = save_fixed_schedule(
+            db,
+            SaveFixedSchedule(
+                FixedScheduleInput(
+                    name=name,
+                    recurrence=Recurrence(
+                        PeriodType.MONTH, start=date(2026, 1, 1), interval=interval
+                    ),
+                    category=db.get_account_by_name("Expenses").handle,
+                    funding=db.get_account_by_name("Assets:Checking").handle,
+                    amount=Money(amount),
+                    placeholder=True,
+                )
+            ),
+        )
+        assert saved.ok, saved.errors
+    finally:
+        db.close()
+
+
 @pytest.fixture
-def planned(book_path, capsys):
+def planned(book_path):
     """A book with one monthly estimate."""
-    cli(
-        [
-            "estimate",
-            str(book_path),
-            "add",
-            "--name",
-            "Groceries",
-            "--account",
-            "Expenses",
-            "--funded-from",
-            "Assets:Checking",
-            "--amount",
-            "600.00",
-            "--every",
-            "month",
-            "--start",
-            "2026-01-01",
-        ]
-    )
-    capsys.readouterr()
+    _estimate(book_path, "Groceries", "600.00")
     return book_path
 
 
 class TestEstimateFrequency:
-    def test_the_cycle_reads_as_the_schedules_own_frequency(self, planned, capsys):
+    def test_the_cycle_reads_as_the_schedules_own_frequency(self, planned):
         from breadsched.gen.engine import dashboard
 
         db = open_book(planned)
@@ -425,31 +344,10 @@ class TestEstimateFrequency:
         finally:
             db.close()
 
-    def test_a_quarterly_flow_says_so(self, book_path, capsys):
+    def test_a_quarterly_flow_says_so(self, book_path):
         from breadsched.gen.engine import dashboard
 
-        cli(
-            [
-                "estimate",
-                str(book_path),
-                "add",
-                "--name",
-                "HOA",
-                "--account",
-                "Expenses",
-                "--funded-from",
-                "Assets:Checking",
-                "--amount",
-                "619.00",
-                "--every",
-                "month",
-                "--interval",
-                "3",
-                "--start",
-                "2026-01-01",
-            ]
-        )
-        capsys.readouterr()
+        _estimate(book_path, "HOA", "619.00", interval=3)
         db = open_book(book_path)
         try:
             board = dashboard.build(db, as_of=date(2026, 6, 1))

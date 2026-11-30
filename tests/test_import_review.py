@@ -297,46 +297,6 @@ def test_unreconciled_transactions_are_still_overwritten(db, gnucash_sqlite_path
     assert result.transactions_refreshed == 1 and result.transactions_held == 0
 
 
-def test_cli_lists_and_resolves_held_changes(capsys, tmp_path, gnucash_sqlite_path):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
-
-    book = str(tmp_path / "held.breadsched")
-    source = gnucash_sqlite_path
-    assert main(["init", book]) == 0
-    assert main(["import", book, source.path, "--no-infer"]) == 0
-    db = DbSQLite()
-    db.load(book)
-    try:
-        _reconcile_checking(db, source.ids)
-        rent = _transaction(db, "Rent")
-    finally:
-        db.close()
-    _set_source(
-        source.path,
-        "UPDATE transactions SET description=? WHERE guid=?",
-        "Rent (edited)",
-        rent.handle,
-    )
-    capsys.readouterr()
-    # The edit is to an earlier-dated transaction, so every date is compared.
-    assert main(["import", book, source.path, "--no-infer", "--since", "all", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["transactions_held"] == 1
-
-    assert main(["import-review", book, "--json"]) == 0
-    [listed] = json.loads(capsys.readouterr().out)
-    assert listed["transaction"] == rent.handle
-    assert listed["changes"] == ["Description: Rent -> Rent (edited)"]
-    assert listed["can_use_gnucash"] is True
-
-    assert main(["import-review", book, "--use-gnucash", rent.handle[:12], "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"kept": 0, "applied": 1, "deferred": 0}
-    assert main(["import-review", book]) == 0
-    assert "No GnuCash changes are held" in capsys.readouterr().out
-
-
 def test_xml_reimport_uses_the_same_hold_rule(db, tmp_path, gnucash_xml_path):
     import xml.etree.ElementTree as ET
     from datetime import date

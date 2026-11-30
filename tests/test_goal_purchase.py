@@ -167,29 +167,3 @@ def test_an_older_override_without_a_purchase_still_loads():
     assert (old.purchase_on, old.purchase_account, old.purchases) == (None, None, False)
     again = GoalOverride.from_dict(old.serialize())
     assert again == old
-
-
-def test_cli_models_the_purchase(tmp_path, capsys):
-    from breadsched.cli.main import main
-
-    book_path = tmp_path / "cli.breadsched"
-    main(["init", str(book_path)])
-    for argv in (
-        ["account", str(book_path), "add", "--name", "Savings", "--type", "BANK",
-         "--parent", "Assets", "--opening", "500", "--opening-date", "2026-09-30"],
-        ["account", str(book_path), "add", "--name", "Roof", "--type", "EXPENSE",
-         "--parent", "Expenses"],
-        ["goals", str(book_path), "--add", "New roof", "--account", "Assets:Savings",
-         "--target", "400", "--by", "2026-12-31", "--start", "2026-10-01"],
-        ["scenario", str(book_path), "save", "--name", "Base", "--years", "1",
-         "--start", "2026-10-01"],
-    ):  # fmt: skip
-        assert main(argv) == 0, argv
-    capsys.readouterr()
-    command = ["goals", str(book_path), "--override", "New roof", "--scenario", "Base"]
-    assert main([*command, "--buy-on", "2027-01-15", "--buy-into", "Expenses:Roof"]) == 0
-    assert "bought on 2027-01-15 into Expenses:Roof" in capsys.readouterr().out
-    assert main(["project", str(book_path), "--scenario", "Base", "--monthly"]) == 0
-    assert "this scenario buys it on 2027-01-15 into Expenses:Roof" in capsys.readouterr().out
-    assert main([*command, "--buy-on", "2026-11-01", "--buy-into", "Expenses:Roof"]) == 2
-    assert "on or after the goal's target date" in capsys.readouterr().err

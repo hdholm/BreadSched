@@ -18,7 +18,6 @@ from decimal import Decimal
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import AccountClass, AccountType
-from ..lib.money import Money
 from ..lib.transaction import Transaction
 from . import fsa_flows, planning
 from .currency import reporting_currency_handle
@@ -68,14 +67,6 @@ def _account_names(db: DbSQLite, handles: set[str]) -> str:
     return ", ".join(names)
 
 
-def _gross(transaction: Transaction) -> Money:
-    total = Money(0)
-    for split in transaction.splits:
-        if split.value > 0:
-            total = total + split.value
-    return total
-
-
 def explain_candidate(
     db: DbSQLite, transaction: Transaction, candidate: planning.MatchCandidate
 ) -> CandidateExplanation:
@@ -101,7 +92,7 @@ def explain_candidate(
         reasons.append(f"Same category: {_account_names(db, named)}")
     if event.placeholder:
         reasons.append("An estimate, which many purchases fill")
-    actual = _gross(transaction)
+    actual = transaction.gross()
     offset = (transaction.post_date - event.planned_date).days
     if event.placeholder and candidate.period_end is not None:
         if candidate.in_period:

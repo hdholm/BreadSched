@@ -19,9 +19,12 @@ from ..gen.lib import (
     AccountType,
 )
 from ..gen.sample_book import create_sample_book
+from ..user_guide import GUIDE_PARTS, guide_part, read_guide
 from .common import (
     AddCommand,
     CommandError,
+    add_server_options,
+    book_api,
     emit,
     open_book,
     parse_date,
@@ -88,8 +91,6 @@ def cmd_backup(args: argparse.Namespace) -> int:
 
 def cmd_guide(args: argparse.Namespace) -> int:
     """Print one part of the packaged user guide, or list the parts."""
-    from ..user_guide import GUIDE_PARTS, guide_part, read_guide
-
     if args.list:
         emit(
             [{"part": part.id, "title": part.title} for part in GUIDE_PARTS],
@@ -180,6 +181,27 @@ def cmd_export(args: argparse.Namespace) -> int:
         return 0
     finally:
         db.close()
+
+
+def cmd_attachment_folders(args: argparse.Namespace) -> int:
+    """Set where a book's documents, and GnuCash's relative links, are looked up.
+
+    Only the book's owner on this computer may change them, and no window does.
+    """
+    if (args.folder is None) == (args.gnucash_folder is None):
+        raise CommandError("give --folder or --gnucash-folder")
+    with book_api(args, "w") as book:
+        if args.folder is not None:
+            chosen = book.set_attachment_folder(args.folder)
+            emit({"folder": chosen}, args, f"Attachment folder: {chosen}")
+        else:
+            chosen = book.set_source_link_folder(args.gnucash_folder)
+            emit(
+                {"gnucash_folder": chosen},
+                args,
+                f"GnuCash linked files resolve from: {chosen}",
+            )
+    return 0
 
 
 def cmd_gnucash(args: argparse.Namespace) -> int:
@@ -458,7 +480,7 @@ def register(add: AddCommand) -> None:
         "part",
         nargs="?",
         default="overview",
-        choices=["overview", "desktop", "web", "cli"],
+        choices=[part.id for part in GUIDE_PARTS],
         help="which part to print (default: the overview)",
     )
     guide.add_argument("--list", action="store_true", help="list the parts")
@@ -470,6 +492,24 @@ def register(add: AddCommand) -> None:
     export.add_argument("--start")
     export.add_argument("--end")
     export.set_defaults(func=cmd_export)
+
+    folders = add(
+        "attachment-folders",
+        "Set where the book's documents and GnuCash's relative linked files are found",
+    )
+    folders.add_argument(
+        "--folder",
+        metavar="DIR",
+        help="the attachment folder (relative to the book; '' restores the default)",
+    )
+    folders.add_argument(
+        "--gnucash-folder",
+        metavar="DIR",
+        help="where relative GnuCash linked documents live (GnuCash's 'Path head for linked "
+        "files'; '' restores the home folder)",
+    )
+    add_server_options(folders)
+    folders.set_defaults(func=cmd_attachment_folders)
 
     gnucash = add("gnucash", "Read a GnuCash book directly, without importing", needs_book=False)
     gnucash.add_argument("action", choices=["info", "accounts", "transactions"])

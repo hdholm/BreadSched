@@ -2,7 +2,8 @@
 
 This part covers the GTK desktop application. What each feature does, and the rules
 behind it, is in the [overview](../USER_GUIDE.md). The same work can be done in the
-[Browser guide](web.md), and most of it from the [Command-line guide](cli.md).
+[Browser guide](web.md). The `breadsched` command, which starts this application,
+is described in the overview's [Command line](../USER_GUIDE.md#command-line) section.
 
 ## Start the desktop application
 
@@ -21,11 +22,11 @@ at any time, and **File → Import GnuCash Book into New Book** starts from GnuC
 
 The desktop application needs a GTK 4 runtime and PyGObject supplied by your
 operating system. If they are missing, `breadsched-gtk --help` names the packages to
-install; the [command line](cli.md) and the [browser interface](web.md) keep working
+install; the [command line](../USER_GUIDE.md#command-line) and the [browser interface](web.md) keep working
 without GTK.
 
 Press `F1` or choose **Help → User Guide** to open this guide. The switcher at the
-top shows the overview or the desktop, browser, or command-line part, and a link to
+top shows the overview or the desktop or browser part, and a link to
 another part opens it. **Help** in an import, reconciliation, schedule, paycheck,
 rule, reimbursable, goal, Expense Explorer, or net worth history window opens
 the guide at that window's section. **Help → Report a Problem…** opens GitHub's bug
@@ -39,7 +40,7 @@ The Windows installer (`BreadSched-<version>-setup.exe`) needs no administrator
 rights and nothing else installed: it carries its own Python and GTK. It installs
 for the current user under `%LOCALAPPDATA%\Programs\BreadSched` and adds
 **BreadSched**, with its icon, to the Start menu. The installation folder also holds
-`breadsched.cmd` for the [command line](cli.md) and `breadsched-gtk.cmd`.
+`breadsched.cmd` for the [command line](../USER_GUIDE.md#command-line) and `breadsched-gtk.cmd`.
 To type `breadsched` in any new Command Prompt or PowerShell window, tick **Add
 the breadsched command to PATH** on the installer's Components page (off by
 default). This adds only the installation folder to your own `PATH`; later
@@ -66,7 +67,7 @@ sudo dnf install ./breadsched-<version>-1.noarch.rpm    # Fedora
 ```
 
 BreadSched then appears in your application menu, and `breadsched` is the
-[command line](cli.md). Installing a newer package upgrades it. Removing it
+[command line](../USER_GUIDE.md#command-line). Installing a newer package upgrades it. Removing it
 (`sudo apt remove breadsched` or `sudo dnf remove breadsched`) never removes a book.
 
 The Flatpak bundle (`BreadSched-<version>.flatpak`) installs BreadSched with its
@@ -83,7 +84,7 @@ bundle the same way upgrades it and keeps your books; `flatpak uninstall --user
 org.breadsched.BreadSched` removes the program, never a book. From a terminal,
 `flatpak run org.breadsched.BreadSched` starts the desktop application and
 `flatpak run --command=breadsched org.breadsched.BreadSched` is the
-[command line](cli.md).
+[command line](../USER_GUIDE.md#command-line).
 
 The Flatpak may use your **Documents** folder directly, and that is the best place
 for books. A book anywhere else can still be opened, created, or saved through the
@@ -728,8 +729,9 @@ heading counts what is overdue and what is to be entered or reminded in advance.
 **Commitments and account payments** and **Estimates** list the definitions: what
 recurs, how often, and its next date and amount (for one that posts, the next
 occurrence still to enter or skip, so one already entered ahead, or matched to a
-transaction, is behind it). Selecting a definition opens its
-splits beneath it. Upcoming used to be a view of its own; a book that had it in a
+transaction, is behind it). The amount is that occurrence's, with any change in
+force by then, and selecting a definition opens that occurrence's splits beneath it,
+so they add up to the amount shown. Upcoming used to be a view of its own; a book that had it in a
 tab reopens Scheduled there.
 
 One row is selected across the three tables, and the toolbar, the Actions menu, and
@@ -1192,11 +1194,11 @@ kept in your own settings, not in a book:
   and an independent register window's size each time you close them, and the
   size of any other window you resize, for every book.
 - **Sharing**: **Let other BreadSched commands use the open book**
-  lets commands such as `breadsched due-review` and `breadsched scheduled-next` work
+  lets commands such as `breadsched import` and `breadsched quotes` work
   on the book open in this window, through it, instead of stopping because the book
   is already open. Their changes appear here at once and can be undone here. It is
   off unless you turn it on; see
-  [Share a book with a running server](cli.md#share-a-book-with-a-running-server).
+  [Share a book with a running server](../USER_GUIDE.md#share-a-book-with-a-running-server).
   The other way round works too: opening a book that `breadsched serve` (or another
   BreadSched window sharing it) already holds uses it through that server, as you,
   without a prompt, so the desktop and phones or tablets work on one book at once.
@@ -1211,7 +1213,7 @@ kept in your own settings, not in a book:
   each other person has a role (owner, editor, viewer, or entry, which only adds
   transactions) that you can change, take away, or give with **Give someone
   access…**. The same can be done with `breadsched users`, `password`, `token`, and
-  `share` (see [Users and devices](cli.md#users-and-devices)).
+  `share` (see [Users and devices](../USER_GUIDE.md#users-and-devices)).
   **Two-step sign-in** can be turned on there for your own sign-ins from other
   devices (the secret for an authenticator app, its first code, then recovery codes
   shown once), and turned off for someone who lost their phone. When
@@ -1233,7 +1235,7 @@ Use these File menu commands regularly:
 ## Troubleshooting
 
 - If GTK is unavailable, run `breadsched-gtk --help` and install the named GTK 4 and
-  PyGObject packages. The [command line](cli.md) continues to work without GTK.
+  PyGObject packages. The [command line](../USER_GUIDE.md#command-line) continues to work without GTK.
 - **Edit → Undo** reverses the last change, including a whole import or a batch of
   accepted proposals.
 - If a window seems not to respond, a question waiting for an answer may be hidden

@@ -125,7 +125,7 @@ Read-only source provenance also retains typed account fields that BreadSched do
 not interpret, including SQLite account flags/slots and nested XML slot paths. This
 prevents a smaller editor from destructively normalizing information merely because
 it has no household workflow yet. GTK and web expose the provenance separately from
-editable BreadSched configuration; CLI JSON carries the same fields. Native accounts
+editable BreadSched configuration. Native accounts
 have no source identity or source fields.
 Initial source mapping is conservative: BANK to Bank, CASH to Cash, ASSET/CURRENCY/
 RECEIVABLE to Asset, CREDIT to Credit card, LIABILITY/PAYABLE to Liability,

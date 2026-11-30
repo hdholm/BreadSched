@@ -587,3 +587,16 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
       ? el("details", { class: "chart-values" }, el("summary", {}, "Chart values"), valuesTable)
       : valuesTable);
 }
+
+// Print the open dialog alone (style.css hides the page behind it while
+// body.printing-dialog is set), as the realized gains, tax year, and budget jars
+// dialogs do.
+function printDialog() {
+  document.body.classList.add("printing-dialog");
+  const done = () => {
+    document.body.classList.remove("printing-dialog");
+    window.removeEventListener("afterprint", done);
+  };
+  window.addEventListener("afterprint", done);
+  window.print();
+}

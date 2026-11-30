@@ -17,17 +17,11 @@ from .. import printing
 from ..gi_setup import Gtk, Pango
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import text_cell
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_date
 
 __all__ = ["TaxMarksDialog", "TaxYearDialog"]
-
-
-def _cell(text: str, *, numeric: bool = False) -> Gtk.Label:
-    label = Gtk.Label(label=text, xalign=1 if numeric else 0)
-    if numeric:
-        label.add_css_class("numeric")
-    return label
 
 
 def _signed(value: Money) -> str:
@@ -110,17 +104,17 @@ class TaxYearDialog(BoundedWindow):
         title.add_css_class("heading")
         self.body.append(title)
         if not rows:
-            self.body.append(_cell(empty))
+            self.body.append(text_cell(empty))
             return None
         grid = Gtk.Grid(column_spacing=16, row_spacing=4)
         for column, text in enumerate(headings):
-            label = _cell(text.lstrip("#"), numeric=text.startswith("#"))
+            label = text_cell(text.lstrip("#"), numeric=text.startswith("#"))
             label.add_css_class("dim")
             grid.attach(label, column, 0, 1, 1)
         for row, values in enumerate(rows, start=1):
             for column, value in enumerate(values):
                 grid.attach(
-                    _cell(value, numeric=headings[column].startswith("#")), column, row, 1, 1
+                    text_cell(value, numeric=headings[column].startswith("#")), column, row, 1, 1
                 )
         self.body.append(grid)
         return grid
@@ -219,7 +213,7 @@ class TaxYearDialog(BoundedWindow):
             "No income this year.",
         )
         for problem in report.problems:
-            warning = _cell(problem)
+            warning = text_cell(problem)
             warning.set_wrap(True)
             warning.add_css_class("negative")
             self.body.append(warning)
@@ -274,7 +268,7 @@ class TaxMarksDialog(BoundedWindow):
             check = _check_row(body, tag, f"Tag {tag} is tax-relevant", marked)
             self.tag_checks[tag] = check
         if not self.marks.tags:
-            body.append(_cell("The book has no tags yet."))
+            body.append(text_cell("The book has no tags yet."))
 
         accounts_title = Gtk.Label(label="Accounts", xalign=0)
         accounts_title.add_css_class("heading")

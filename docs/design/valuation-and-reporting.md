@@ -22,7 +22,7 @@ Evidence for each quote used (rate, date, source, and direct or inverse path) is
 kept on the report. An event or transaction with no applicable quote is excluded
 from every total and listed as unconverted by period. Categories affected by an
 exclusion stay visible, and Expense Explorer suppresses their Remaining.
-`currency_notes` renders these facts as the same sentences in GTK, web, CLI, and
+`currency_notes` renders these facts as the same sentences in GTK, web, and
 print. `gen/engine/conversion.py` owns the converter, evidence, and notes, so
 Projection applies the same policy at its opening valuation date (the day before
 the horizon). It converts events before applying them and excludes a
@@ -50,7 +50,7 @@ the valuation is flagged `missing_quote`, keeps the market value in the quote
 currency (so Projection reports it as unconverted), and is left out of totals.
 `valuation.quote_evidence` produces the one evidence line (security quote date and
 source, then the exchange quote's date, source, and inverse path, or the missing
-rate) shared by the GTK and web Accounts views, CLI `accounts`, Dashboard group
+rate) shared by the GTK and web Accounts views, Dashboard group
 members, and a security register's footer (`presentation.register_share_summary`), so no surface implies a conversion that was not performed. Foreign-exchange graphs,
 automatic quote retrieval, and projected market prices are separate concerns and must not be approximated by treating monetary amounts as
 prices or quantities.
@@ -83,8 +83,7 @@ split imports in this shape: its one split plus an importer-added zero-value leg
 only when that value is a market quote in the same currency, and names zero-cost
 arrivals, uncovered sales, mixed currencies, and a missing or foreign quote instead
 of approximating. `presentation.holding_cost_text` words it for the GTK
-`HoldingsDialog`, the browser (`/api/holdings`, shares as exact decimal text), and
-`breadsched holdings`.
+`HoldingsDialog` and the browser (`/api/holdings`, shares as exact decimal text).
 
 A sale may name its lots instead (specific identification). The choice is the
 only stored part: `Split.lot_picks`, a tuple of `LotPick(lot, quantity)` on the
@@ -128,8 +127,8 @@ and change it.
 Ordinary foreign-currency account valuation uses the latest direct quote on or
 before the as-of date, then the latest eligible reverse pair if no direct applies,
 retaining the exact converted amount until presentation. Its result carries quote
-date, source, inversion path, and age relative to the valuation date. GTK, web,
-and CLI account views disclose that age. No automatic age cutoff excludes a quote;
+date, source, inversion path, and age relative to the valuation date. GTK and
+web account views disclose that age. No automatic age cutoff excludes a quote;
 future-dated quotes selected without an explicit as-of date have a negative age
 and are labeled as dated ahead. Without either quote the result keeps the original
 tagged ledger amount and exposes the missing quote. Aggregate reports
@@ -144,7 +143,7 @@ group headings; position totals and dependent liquidity outputs are suppressed
 at the report boundary rather than presenting a partial internal calculation.
 Fallback spendable cash uses the same aggregate. The remaining bill and income
 rows are independent of current-balance valuation and stay visible. GTK, web,
-CLI, and print share the missing-account disclosure; no imported quote is edited.
+and print share the missing-account disclosure; no imported quote is edited.
 
 The account valuation result carries the selected quote date and source for market
 values and explicitly marks a security whose reporting-currency quote is missing.
@@ -535,9 +534,8 @@ dialog's Change buttons, `html_report.net_worth_change_report`, and
 ## Finding transactions
 
 `gen.engine.transaction_query` is the one search behind the desktop's **Find
-Transactions** window (`dialogs.find_dialog`), the browser's Find view
-(`GET /api/find`, `web/find_resource.py`), and `breadsched find`
-(`cli/find_commands.py`). It is the basis of the Transaction Detail report.
+Transactions** window (`dialogs.find_dialog`), and the browser's Find view
+(`GET /api/find`, `web/find_resource.py`). It is the basis of the Transaction Detail report.
 
 - **Rows.** `run_query` returns `QueryRow`s, and each row is a split.
   - Transaction-level criteria choose transactions: text (via

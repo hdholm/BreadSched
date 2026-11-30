@@ -6,6 +6,7 @@ The wording is grouped by area; this package re-exports every public name, so
 
 from __future__ import annotations
 
+from .amounts import currency_totals_text
 from .benefits import (
     CLAIM_ROLE_LABELS,
     claim_role_label,
@@ -85,6 +86,7 @@ from .schedules import (
 )
 
 __all__ = [
+    "currency_totals_text",
     "CHART_CHROME_DARK",
     "CHART_CHROME_LIGHT",
     "CHART_SERIES_DARK",

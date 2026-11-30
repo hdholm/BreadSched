@@ -1129,6 +1129,46 @@ class TestItServes:
         assert payload["code"] == "loan.name.required"
         assert payload["fields"] == ["name"]
 
+    def test_the_list_prices_a_schedule_at_its_next_date_with_its_changes(self, client):
+        """A change in force by the next date is the amount listed, as on the desktop."""
+        from breadsched.gen.lib import ScheduledVersion
+
+        db = client.database
+        rent = db.get_account_by_name("Expenses:Rent")
+        checking = next(a for a in db.iter_accounts() if a.name.endswith("Checking"))
+        assert rent is not None and checking is not None
+        start = date.today() + timedelta(days=10)
+        lease = ScheduledTransaction(
+            name="Lease with a raise",
+            recurrence=Recurrence(PeriodType.MONTH, start=start),
+            splits=[
+                ScheduledSplit(rent.handle, Money("1800")),
+                ScheduledSplit(checking.handle, Money("-1800")),
+            ],
+            versions=[
+                ScheduledVersion(
+                    "from",
+                    [
+                        ScheduledSplit(rent.handle, Money("2000")),
+                        ScheduledSplit(checking.handle, Money("-2000")),
+                    ],
+                    start=start,
+                )
+            ],
+        )
+        with db.transaction("Lease") as txn:
+            db.add_scheduled(lease, txn)
+        before = db.get_scheduled(lease.handle).versions
+        _status, data = client.get("/api/scheduled")
+        listed = next(item for item in data["definitions"] if item["handle"] == lease.handle)
+        assert Money(listed["listed_amount"]) == Money("2000")
+        # The editor is given the template's own amount, which a save keeps.
+        assert Money(listed["amount"]) == Money("1800")
+        assert listed["next"]["date"] == start.isoformat()
+        assert Money(listed["next"]["amount"]) == Money("2000")
+        # Reading the list changes nothing stored.
+        assert db.get_scheduled(lease.handle).versions == before
+
     def test_a_schedules_number_tags_and_notes_are_edited_and_listed(self, client):
         """Schema 15: what every posting carries is part of the schedule editor."""
         db = client.database
@@ -1618,6 +1658,8 @@ class TestItServes:
         item = next(row for row in refreshed["definitions"] if row["handle"] == handle)
         assert item["name"] == "Internet service"
         assert Money(item["amount"]) == Money("110.00")
+        # Its six dates are past, so the list shows its last (July's, at 140).
+        assert Money(item["listed_amount"]) == Money("140.00")
         assert item["placeholder"] is True
         assert item["auto"] is False
         assert item["growth_policy"] == "none"
@@ -7894,12 +7936,18 @@ class TestGuideRoute:
         status, overview = client.get("/api/guide")
         assert status == 200 and overview["part"] == "overview"
         assert overview["markdown"] == read_guide("overview")
-        assert [item["part"] for item in overview["parts"]] == ["overview", "desktop", "web", "cli"]
+        assert [item["part"] for item in overview["parts"]] == ["overview", "desktop", "web"]
         assert overview["files"]["desktop.md"] == "desktop"
         status, web = client.get("/api/guide?part=web")
         assert status == 200 and web["markdown"].startswith("# Browser guide")
         assert overview["anchor"] is None
-        for query in ("part=missing", "other=1", "topic=missing", "topic=payroll&part=web"):
+        for query in (
+            "part=missing",
+            "part=cli",
+            "other=1",
+            "topic=missing",
+            "topic=payroll&part=web",
+        ):
             with pytest.raises(urllib.error.HTTPError) as caught:
                 client.get(f"/api/guide?{query}")
             assert caught.value.code == 400
@@ -8384,6 +8432,22 @@ class TestBudgetJars:
         with db.transaction("Jars") as txn:
             db.add_scheduled(groceries, txn)
         status, data = client.get("/api/budget-jars?from=2026-06&through=2026-08&period=month")
+        # The body is the command line's too (api.views.budget_jars_data); the
+        # browser adds only its charts and month range.
+        from breadsched.api.local import LocalBookServer
+        from breadsched.api.views import budget_jars_data
+        from breadsched.gen.engine.activity import ReportingPeriod
+
+        shared = budget_jars_data(
+            LocalBookServer(db).budget_jars(
+                date(2026, 6, 1), date(2026, 8, 31), ReportingPeriod.MONTH, date.today()
+            )
+        )
+        framed = json.loads(json.dumps(data))
+        framed.pop("from"), framed.pop("through")
+        for account in framed["accounts"]:
+            account.pop("charts")
+        assert framed == json.loads(json.dumps(shared, default=_server_json))
         assert status == 200
         assert (data["from"], data["through"], data["period"]) == ("2026-06", "2026-08", "month")
         assert len(data["labels"]) == 3

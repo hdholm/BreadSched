@@ -65,6 +65,10 @@ def scheduled(api: Api, days: int = 60) -> dict:
         frequency = frequency_key(item.recurrence)
         editability = projection.editability
         current = item.current_occurrence(date.today())
+        upcoming = view.next.get(item.handle)
+        # The list prices it at the occurrence it shows, versions applied, as the
+        # desktop does; ``amount`` stays the template's, which the editor edits.
+        listed = schedule.listed_date(item, view.next_dates.get(item.handle))
         definitions.append(
             {
                 "handle": item.handle,
@@ -75,6 +79,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "frequency_key": frequency,
                 "interval": item.recurrence.interval,
                 "amount": item.amount(),
+                "listed_amount": item.amount(when=listed),
                 "enabled": item.enabled,
                 "placeholder": item.placeholder,
                 "auto": item.auto_create,
@@ -85,7 +90,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "notes": item.notes,
                 "tags": list(item.tags),
                 "attachments": list(item.attachments),
-                "next": next_occurrence_json(view.next.get(item.handle)),
+                "next": next_occurrence_json(upcoming),
                 # The occurrence its Match window opens on.
                 "current_occurrence": (
                     item.occurrence_key(current) if current is not None else None
@@ -140,6 +145,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "frequency_key": "months",
                 "interval": 1,
                 "amount": payment.amount_due,
+                "listed_amount": payment.amount_due,
                 "enabled": True,
                 "placeholder": False,
                 "auto": False,

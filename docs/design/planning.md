@@ -86,7 +86,7 @@ occurrences. GTK and web render those shared reasons. Corrections write the expl
 split purpose through the ordinary transaction or schedule editor; they do not add
 a separate classification record or mutate the account's ledger type.
 
-Review decisions cross one typed service boundary for CLI, GTK, and web. Matching,
+Review decisions cross one typed service boundary for GTK and web. Matching,
 candidate rejection, occurrence skipping, unexpected classification, and attaching
 an actual to an FSA claim validate stable identities before owning their respective
 atomic transaction, schedule, or claim write. Expected stale-state failures use
@@ -108,8 +108,8 @@ each pending actual its `categories` (its plan legs' accounts), `funding`, and
 `notes`, and the detail its `splits` with memos, so every interface shows what an
 actual was for beside its candidates. Every interface lists the queue grouped by
 category with `presentation.review_groups` (each actual under its first category,
-groups in name order with *No category* last, each oldest first); `/api/review` and
-`breadsched review --json` carry each actual's `group`.
+groups in name order with *No category* last, each oldest first); `/api/review`
+carries each actual's `group`.
 
 `services.plan_matching` owns the Match windows' writes: `allocate` sets,
 changes, or (amount zero) removes what one split counts toward one occurrence, by
@@ -143,8 +143,7 @@ nearby one in another currency, every nearby one rejected, the nearest outside t
 seven-day window, or no schedule using the accounts. `fsa_hint` classifies an FSA
 movement with `fsa_flows` and says whether and how to attach it to a claim. The
 wording for each action is `presentation.REVIEW_ACTION_HELP`; GTK shows it as
-tooltips and a help line, the web as titles and a list, and `breadsched review`
-under its read-only listing.
+tooltips and a help line, and the web as titles and a list.
 
 When an actual resolves a planned occurrence, BreadSched preserves the original
 occurrence identity, planned date, and expected value so later schedule changes do
@@ -299,19 +298,22 @@ advance*, GnuCash's `advanceCreateDays`/`adv_creation`) or `remind_days` (*remin
 advance*, `advanceRemindDays`/`adv_notify`), each tagged with a `ReviewStage`
 (`overdue`, `due`, `advance`, `reminder`). It excludes plan-only estimates,
 disabled schedules, and unusable imported definitions. `post_due` posts an automatic
-schedule's occurrences up to its `advance_days` ahead, never a reminder; bulk
-choices in the `due-review` command likewise leave reminders. The schedule service
+schedule's occurrences up to its `advance_days` ahead, never a reminder. The schedule service
 refuses either day count outside 0–999. `resolve_next` enters or skips the one
 occurrence `schedule.next_pending` returns (the first after `last_posted` not
 already skipped or posted, however far ahead), refusing a stale date, a deferral,
-or a schedule with nothing left, through the same write as `resolve_due`. A decision names only a schedule handle, a date, and post, skip, or
+or a schedule with nothing left, through the same write as `resolve_due`. A list of
+schedules (the desktop's Scheduled, the browser's Schedules) shows each at
+`schedule.listed_date`: its next date from `schedule.next_dates` (which both
+`ScheduledPage` and `SchedulesView` carry), or its last occurrence when none is
+left; its amount and the legs listed beneath it are that occurrence's `legs_at`,
+versions and formulas applied. A decision names only a schedule handle, a date, and post, skip, or
 defer. `resolve_due` recomputes the currently due set immediately before writing
 and refuses a whole batch that names a date no longer due, a missing schedule, or
 the same date twice, so a stale GTK window, browser page, or script cannot post an
 occurrence that another surface already posted or skipped. Accepted posts and skips
 commit in one database transaction and one undo step; defer writes nothing. GTK's
-due dialog, the web review panel, and the `due-review` command are adapters over this
-service; the older unreviewed post-all helpers remain for callers that explicitly
+due dialog and the web review panel are adapters over this service; the older unreviewed post-all helpers remain for callers that explicitly
 post automatic schedules. `DueResolution.transactions` names what was posted, and
 GTK opens it in `dialogs/posted_dialog.PostedTransactionsDialog`: a list of what
 was posted, the chosen transaction open in the one transaction editor
@@ -523,7 +525,7 @@ engine recorded as running out (`Projection.depletions`, set the first time a
 drawdown withdraws less than it asked for). `presentation.runway_lines` and
 `runway_comparison_text` word it for GTK's projection notes, the browser
 (`runway`, `runway_notes`, and the comparison's `runway` and `runway_comparison`),
-print, and the `project` and `compare` commands.
+and print.
 
 `engine/projection` calculates; `engine/projection_result` holds what it returns
 (`Projection`, `MonthRow`, `MonthLedger`, `ProjectionProgress`, the month-detail
@@ -624,7 +626,7 @@ copy, and the inherited one through the removals). Saving an estimate given as
 complete assumption snapshot loads each stored value as a local override, so an
 established forecast cannot change on upgrade.
 
-Saved-scenario lifecycle writes use one typed service across CLI, GTK, and web.
+Saved-scenario lifecycle writes use one typed service across GTK and web.
 Creation/update, duplication, deletion, reparenting, and baseline-schedule
 suppression validate stable scenario identity, unique names, parent existence and
 cycles, dependent children, and source schedules before an atomic write. Base
@@ -758,7 +760,7 @@ compared with that account's projected closing balance (`MonthLedger.closing_hol
 passed to `project_goals`) in its target month against every earmark on that account
 then (`GoalMilestone.account_close` and `account_held`); an account excluded from
 projection has no balance, so `covered` stays `None`. `GoalMilestone.as_dict` is the
-one JSON shape the web and CLI return. Plan lists goals whose target date falls in its
+one JSON shape the web returns. Plan lists goals whose target date falls in its
 range with what they have actually set aside.
 
 A goal override can also model the purchase (`GoalOverride.purchase_on`,
@@ -774,7 +776,7 @@ goal out drops the purchase.
 `services.savings_goals` owns validation and every write (save, allocate, close,
 reopen, delete, and scenario overrides, which a goal deletion removes in the same
 undo step); allocations cannot exceed the target, and deleting a goal's account is
-refused by reference verification. `presentation` gives GTK, web, CLI, and print the
+refused by reference verification. `presentation` gives GTK, web, and print the
 same status and milestone wording.
 
 ## Budget jars
@@ -810,8 +812,8 @@ leftover or an overspend never carries forward. Periods ending
 after today lapse what they would hold with no more spending, as later levels
 assume; `JarPeriod.lapsed` totals them. A goal's level is its earmark. Jars bundle by account and currency, and totals never add
 currencies together. `report_layout.budget_jars_layout` prints the report; the GTK
-`BudgetJarsDialog` (Plan → Budget Jars), the browser (`/api/budget-jars`), and
-`breadsched jars` show it.
+`BudgetJarsDialog` (Plan → Budget Jars) and the browser (`/api/budget-jars`) show
+it.
 
 ## Retirement drawdown
 

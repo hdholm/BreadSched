@@ -32,8 +32,8 @@ its release notes; a merge without new notes publishes nothing.
   `SHA256SUMS` over the signed files.
 - **Submit the Flatpak to Flathub** (the maintainer's account and review; releases
   already attach a tested bundle). Keep wheel and source releases available.
-- **Documentation site.** Evolve the packaged Markdown user guide (an overview and
-  desktop, browser, and command-line parts) into a versioned `docs/` site with
+- **Documentation site.** Evolve the packaged Markdown user guide (an overview, with its
+  command-line section, and desktop and browser parts) into a versioned `docs/` site with
   generator-backed navigation and search, keeping the guide usable as a standalone
   document and packaged for offline help; a documentation generator must not
   become a runtime requirement.
@@ -76,7 +76,7 @@ The rest of this file is unscheduled and comes after the first Beta.
   language; never add Python `eval` or a second formula dialect.
 
 - Link and unlink a schedule's documents in the browser, as its transactions'
-  documents are linked there; today the browser lists them and the command line
+  documents are linked there; today the browser lists them and only the desktop
   links them.
 - Show the browser's due review results with edit and delete, as the desktop's
   Posted transactions window opens each in its transaction editor (#328).

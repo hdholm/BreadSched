@@ -381,15 +381,21 @@ jobs:
           ' "$work_dir"
           run_offline sample "$book" --as-of 2026-09-15
           run_offline verify "$book"
-          run_offline dashboard "$book" --as-of 2026-09-15 --json > "$work_dir/dashboard.json"
+          run_offline report "$book" summary --kind dashboard --json > "$work_dir/dashboard.json"
           python3 - "$work_dir/dashboard.json" <<'PY'
           import json
           import sys
 
           with open(sys.argv[1], encoding="utf-8") as result:
               board = json.load(result)
-          assert board["summary"]["net_worth"] is not None
-          assert board["bills"]
+          cards = [
+              item
+              for section in board["sections"]
+              for block in section["blocks"]
+              if block["type"] == "cards"
+              for item in block["items"]
+          ]
+          assert any(card["label"] == "Net worth" and card["value"] for card in cards), cards
           PY
           run_offline export "$book" "$work_dir/transactions.csv"
           test -s "$work_dir/transactions.csv"
@@ -418,8 +424,7 @@ jobs:
             sleep 0.2
           done
           test -f "$marker"
-          if output=$(run_offline add "$book" --description "Second writer" \
-            --from Checking --to Groceries --amount 1 2>&1); then
+          if output=$(run_offline attachment-folders "$book" --folder Elsewhere 2>&1); then
             echo "A second sandbox process wrote to a locked book" >&2
             exit 1
           fi
@@ -427,7 +432,7 @@ jobs:
             *"already open for writing"*) ;;
             *) echo "$output" >&2; exit 1 ;;
           esac
-          run_offline dashboard "$book" --as-of 2026-09-15 --json > /dev/null
+          run_offline report "$book" summary --kind dashboard --json > /dev/null
           wait "$holder"
 
           cat > "$source" <<'QIF'

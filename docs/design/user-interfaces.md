@@ -406,7 +406,10 @@ Those are its **General** tab.
 known date (`%x` of 2001-02-03; `C`/`POSIX` or anything unrecognised is ISO), and the
 process's current style is `date_format.current()`. The desktop sets it at start and
 on Preferences' Save (`BreadSchedApp.preferences_changed`, which redraws every view)
-and shows dates only through `widgets.date_entry`: `shown_date` for a date,
+and reads and shows dates only through `gui.date_text` (GTK-free, so the register
+model uses it too; `widgets.date_entry` re-exports it): `date_key` applies a
+shortcut key to a field's date for the register and every other field alike,
+`shown_date` for a date,
 `shown_text` for ISO dates in shared wording (presentation texts, quote evidence),
 and `shown_document` for a report or Dashboard document, which `DocumentView` and
 printing apply. `shown_document` rewrites the words of a document, never its links,
@@ -416,7 +419,10 @@ its sort key; desktop columns showing dates sort by the date. The style also set
 read. Stored dates, report options, exports, the browser, and the command line stay
 ISO. `TestDesktopDates` keeps it so: desktop code calls `isoformat()` only where the
 text is not shown, no field asks for `YYYY`, and every field whose text is read as a
-date (directly or through a helper given it) is made with `attach_date_keys`. Its
+date (directly or through a helper given it) is made with `attach_date_keys`, and
+no module but `gui.date_text` imports `parse_entry_date` or `DATE_KEYS`.
+`attach_date_keys` reads keys in the capture phase: a `Gtk.Entry`'s inner `Gtk.Text`
+inserts a typed character before it would bubble up to the entry. Its
 **Dashboard** tab is `dialogs.dashboard_settings.DashboardSettings`, the open book's
 Dashboard settings (horizons, sections, groups through the book server's
 `save_dashboard_settings`, and each table's columns in the view settings), so all
@@ -761,9 +767,10 @@ formatted group totals.
 
 ## Packaged guide
 
-The guide is split by interface so that desktop menus, browser pages, and
-command options are not mixed in one text, while every interface still shows all
-four parts. `breadsched.user_guide` (no GTK import) owns the part list, reads each
+The guide is split by interface so that desktop menus and browser pages are not
+mixed in one text, while every interface still shows all three parts; the command
+line, which only starts the interfaces and does the work that has no window, is a
+section of the overview. `breadsched.user_guide` (no GTK import) owns the part list, reads each
 part from the installed package, forms GitHub-style heading anchors
 (`heading_slug`), and resolves relative Markdown links by file name
 (`resolve_link`), so the links between files work the same in the repository, the
@@ -790,7 +797,8 @@ fails on any link to a missing part or heading.
   reads `GET /api/guide?topic=` for the browser part and its `anchor`, so an open
   dialog or form keeps its contents. Tests require every heading to exist in both
   parts and every topic used by either interface to be in the table.
-- `breadsched guide [overview|desktop|web|cli]` prints a part; `--list` names them.
+- `breadsched guide [overview|desktop|web]` prints a part; `--list` names them. The
+  command line has no part of its own: it is a section of the overview.
 
 The Markdown files remain the only content source: each surface performs a
 deliberately conservative presentation transform instead of maintaining a second

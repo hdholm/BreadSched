@@ -37,7 +37,6 @@ def test_every_page_is_built(site):
         "guide/overview.html",
         "guide/desktop.html",
         "guide/web.html",
-        "guide/cli.html",
         "guide/changelog.html",
         "guide/roadmap.html",
     }

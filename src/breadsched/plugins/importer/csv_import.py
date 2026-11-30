@@ -32,7 +32,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal
-from uuid import NAMESPACE_URL, uuid5
 
 from ...gen.db.base import DbTxn
 from ...gen.db.sqlite import DbSQLite
@@ -43,6 +42,7 @@ from ...gen.lib.money import Money
 from ...gen.lib.transaction import Split
 from ...gen.utils.amount_input import NumberFormat, detect_number_format, parse_decimal_amount
 from ...gen.utils.logs import get_logger
+from .common import numeric_date, stable_handle
 from .gnucash_common import ImportResult, ImportSink
 
 LOG = get_logger(__name__)
@@ -138,13 +138,8 @@ class CsvPreview:
         return sum(1 for row in self.rows if row.status == status)
 
 
-def _stable_handle(kind: str, *parts: object) -> str:
-    text = "|".join(str(part) for part in parts)
-    return uuid5(NAMESPACE_URL, f"breadsched:csv:{kind}:{text}").hex
-
-
 def _split_handle(identity: str) -> str:
-    return _stable_handle("split", identity)
+    return stable_handle("csv", "split", identity)
 
 
 def _decode(raw: bytes, encoding: str) -> tuple[str, str]:
@@ -224,20 +219,9 @@ def _detect_date_format(values: Sequence[str]) -> CsvDateFormat | None:
 
 def _parse_date(raw: str, date_format: CsvDateFormat) -> date:
     first, second, third = _date_parts(raw)
-    if len(first) == 4:
-        year, month, day = int(first), int(second), int(third)
-    else:
-        if date_format == "day-first":
-            day, month = int(first), int(second)
-        else:
-            month, day = int(first), int(second)
-        year = int(third)
-        if year < 100:
-            year += 2000 if year < 70 else 1900
-    try:
-        return date(year, month, day)
-    except ValueError as exc:
-        raise ValueError(f"unrecognised date {raw!r}") from exc
+    return numeric_date(
+        first, second, third, day_first=date_format == "day-first", raw=raw, label="date"
+    )
 
 
 def _load_records(source: Path, encoding: str, delimiter: str) -> tuple[list[list[str]], str, str]:
@@ -400,7 +384,7 @@ def read_statement(db: DbSQLite, path: str | Path, account: str, mapping: CsvMap
             facts = (account, parsed_when.isoformat(), str(parsed_amount), description, memo)
             totals[facts] = totals.get(facts, 0) + 1
     family = {
-        _stable_handle("transaction", *facts, occurrence)
+        stable_handle("csv", "transaction", *facts, occurrence)
         for facts, count in totals.items()
         for occurrence in range(1, count + 1)
     }
@@ -417,7 +401,7 @@ def read_statement(db: DbSQLite, path: str | Path, account: str, mapping: CsvMap
         facts = (account, when.isoformat(), str(amount), description, memo)
         occurrence = occurrences.get(facts, 0) + 1
         occurrences[facts] = occurrence
-        identity = _stable_handle("transaction", *facts, occurrence)
+        identity = stable_handle("csv", "transaction", *facts, occurrence)
         imported = identity if db.get_transaction(identity) is not None else None
         imported = imported or linked.get(_split_handle(identity))
         if imported is not None:
@@ -663,7 +647,7 @@ def _counter_account(sink: ImportSink, db: DbSQLite, amount: Money) -> str:
     root_name, atype = ("Expenses", "EXPENSE") if amount < 0 else ("Income", "INCOME")
     top = db.get_account_by_name(root_name)
     parent = top.handle if top is not None else None
-    guid = _stable_handle("category", atype, "Uncategorized CSV")
+    guid = stable_handle("csv", "category", atype, "Uncategorized CSV")
     return sink.account(guid, "Uncategorized CSV", atype, parent).handle
 
 

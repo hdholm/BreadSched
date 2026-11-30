@@ -281,11 +281,11 @@ def test_commands_use_an_https_server(tls_server, certificates, tmp_path, capsys
     token_file = tmp_path / "token"
     token_file.write_text(tls_server.httpd.token, encoding="utf-8")
     cert, key = certificates.client
-    command = ["balance", "unused.breadsched", "Assets:Checking", "--json"]
+    command = ["quotes", "unused.breadsched", "--json"]
     command += ["--server", tls_server.url, "--token-file", str(token_file)]
     command += ["--ca-file", certificates.ca, "--client-cert", cert, "--client-key", key]
     assert main(command) == 0
-    assert json.loads(capsys.readouterr().out)["account"] == "Assets:Checking"
+    assert json.loads(capsys.readouterr().out)["stored"] == []
 
     missing = [*command[:-6], "--ca-file", str(tmp_path / "missing.pem")]
     assert main(missing) == 2

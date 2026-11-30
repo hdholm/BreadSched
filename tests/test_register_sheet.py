@@ -145,6 +145,14 @@ class TestEntering:
         assert sheet.date_key("2026-02-20", "+") == "2026-02-21"
         assert sheet.date_key("2026-02-20", "]") == "2026-03-20"
         assert sheet.date_key("2026-02-20", "x") is None
+        # A partly typed date takes the key as text; an empty cell starts from the
+        # date a new transaction would have, as every desktop date field does.
+        assert sheet.date_key("2026-0", "-") is None
+        from datetime import timedelta
+
+        from breadsched.gui.date_text import shown_date
+
+        assert sheet.date_key("", "+") == shown_date(sheet._date_base() + timedelta(days=1))
         assert sheet.num_key("101", 1) == "102"
         assert sheet.num_key("abc", 1) is None
 

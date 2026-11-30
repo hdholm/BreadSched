@@ -35,10 +35,8 @@ from ..api.local import book_server
 from ..gen.engine import ledger
 from ..gen.engine.cost_basis import shares_text
 from ..gen.engine.entry_input import (
-    DATE_KEYS,
     EntryInputError,
     is_arithmetic,
-    parse_entry_date,
     quickfill_account,
     quickfill_description,
     trade_price,
@@ -55,9 +53,9 @@ from ..gen.services import (
 from ..gen.services.autocomplete import SuggestEntry, complete_note
 from ..gen.services.register_view import RegisterView
 from ..gen.services.transactions import reconciled_changes
-from ..gen.utils import date_format
 from ..presentation.investments import trade_price_text
 from . import hidden_accounts
+from .date_text import date_examples, date_key, parse_date_text, shown_date
 from .split_entry import (
     _SECURITY_SPLIT_FIELDS,
     _SECURITY_TRANSACTION_FIELDS,
@@ -78,21 +76,6 @@ from .split_entry import (
     _frac,
     selectable_names,
 )
-
-
-def _shown(value: date) -> str:
-    """A date as the desktop shows dates (Edit → Preferences)."""
-    return date_format.format_date(value, date_format.current())
-
-
-def _read_date(text: str, base: date) -> date:
-    """A typed date, read in the order the desktop shows dates in."""
-    return parse_entry_date(text, base, day_first=date_format.day_first(date_format.current()))
-
-
-def _examples() -> str:
-    return date_format.entry_examples(date_format.current())
-
 
 __all__ = [
     "COLUMNS",
@@ -460,7 +443,7 @@ class RegisterSheet(SplitEntry):
         return self.last_date or self.today or date.today()
 
     def _blank_draft(self) -> Draft:
-        draft = Draft(None, None, date=_shown(self._blank_date()))
+        draft = Draft(None, None, date=shown_date(self._blank_date()))
         draft.snapshot = draft.state()
         return draft
 
@@ -470,7 +453,7 @@ class RegisterSheet(SplitEntry):
         draft = Draft(
             transaction,
             split_handle,
-            date=_shown(transaction.post_date),
+            date=shown_date(transaction.post_date),
             num=transaction.num,
             description=transaction.description,
             notes=transaction.notes or "",
@@ -547,9 +530,9 @@ class RegisterSheet(SplitEntry):
             if row.current:
                 return draft.cell(column)
             # The blank transaction waits at the end with the date it will offer.
-            return _shown(self._blank_date()) if column == "date" else ""
+            return shown_date(self._blank_date()) if column == "date" else ""
         if column == "date":
-            return _shown(ledger_row.post_date)
+            return shown_date(ledger_row.post_date)
         if column == "num":
             return ledger_row.transaction.num
         if column == "description":
@@ -698,14 +681,10 @@ class RegisterSheet(SplitEntry):
         return typed, []
 
     def date_key(self, text: str, key: str) -> str | None:
-        """A date shortcut applied to ``text``; None lets the key be typed."""
-        if key not in DATE_KEYS:
-            return None
-        try:
-            base = _read_date(text, self._date_base())
-            return _shown(_read_date(key, base))
-        except EntryInputError:
-            return None
+        """A date shortcut applied to ``text``, from the transaction's date when the
+        cell is empty; None lets the key be typed. Every desktop date field applies a
+        shortcut through the same ``date_text.date_key``."""
+        return date_key(text, key, self._date_base())
 
     def num_key(self, text: str, step: int) -> str | None:
         """The number ``step`` on; None lets the key be typed into other text."""
@@ -737,9 +716,9 @@ class RegisterSheet(SplitEntry):
         text = self.cell_text().strip()
         if column == "date" and text:
             try:
-                self.draft.date = _shown(_read_date(text, self._date_base()))
+                self.draft.date = shown_date(parse_date_text(text, self._date_base()))
             except EntryInputError:
-                return self._fail(f"Enter a date such as {_examples()}.")
+                return self._fail(f"Enter a date such as {date_examples()}.")
         elif column == "transfer" and text and text != SPLIT_LABEL:
             resolved = self._resolve_account(text, self.transfer_names)
             if resolved is None:
@@ -780,7 +759,7 @@ class RegisterSheet(SplitEntry):
         suggestion = proposal.suggestion
         if suggestion is None:
             return False
-        source = f"{_shown(suggestion.when)} “{suggestion.description}”"
+        source = f"{shown_date(suggestion.when)} “{suggestion.description}”"
         if draft.expanded or len(suggestion.splits) > 2:
             if draft.transfer_touched or any(line.has_input() for line in draft.lines):
                 return False
@@ -1151,9 +1130,9 @@ class RegisterSheet(SplitEntry):
         if account is None or (draft.source is None and not self.enabled):
             return self._fail(self.disabled_reason or "This register takes no new transactions.")
         try:
-            when = _read_date(draft.date, self._date_base())
+            when = parse_date_text(draft.date, self._date_base())
         except EntryInputError:
-            return self._fail(f"Enter a date such as {_examples()}.", "date")
+            return self._fail(f"Enter a date such as {date_examples()}.", "date")
         description = draft.description.strip()
         if not description:
             return self._fail("Enter a description.", "description")

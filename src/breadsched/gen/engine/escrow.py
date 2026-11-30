@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from ..lib.account import Account, AccountClass, AccountType
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 
 __all__ = ["EscrowEffect", "EscrowEffectKind", "EscrowRecognition", "recognition"]
 
@@ -58,10 +58,10 @@ class EscrowRecognition:
     def planning_expense_adjustment(self) -> Money:
         """Amount added to ordinary expense-account legs for planning."""
         return (
-            _sum(self.funding.values())
-            - _sum(self.covered_expenses.values())
-            + _sum(self.restored_expenses.values())
-            - _sum(self.refunds.values())
+            money_sum(self.funding.values())
+            - money_sum(self.covered_expenses.values())
+            + money_sum(self.restored_expenses.values())
+            - money_sum(self.refunds.values())
         )
 
     @property
@@ -113,18 +113,18 @@ class EscrowRecognition:
             else:
                 text = f"{name}: {amount} manual balance adjustment is not planning expense."
             messages.append(text)
-        covered = _sum(self.covered_expenses.values())
+        covered = money_sum(self.covered_expenses.values())
         if covered and self.draws:
             amount = covered.format(parens_negative=True)
             messages.append(f"Expense-account charges covered by escrow: {amount}.")
-        restored = _sum(self.restored_expenses.values())
+        restored = money_sum(self.restored_expenses.values())
         if restored and self.restorations:
             amount = restored.format(parens_negative=True)
             messages.append(f"Expense-account credits restored to escrow: {amount}.")
         if self.funding and self.combined_debt_principal:
             messages.append(
                 "Combined loan/escrow payment: "
-                f"{_sum(self.funding.values()).format(parens_negative=True)} escrow funding "
+                f"{money_sum(self.funding.values()).format(parens_negative=True)} escrow funding "
                 f"and {self.combined_expense.format(parens_negative=True)} interest/expense "
                 "are recognized as household expense; "
                 f"{self.combined_debt_principal.format(parens_negative=True)} principal "
@@ -176,7 +176,7 @@ def recognition(
     positive = {handle: amount for handle, amount in movements.items() if amount > 0}
     negative = {handle: -amount for handle, amount in movements.items() if amount < 0}
 
-    transfer_total = min(_sum(positive.values()), _sum(negative.values()))
+    transfer_total = min(money_sum(positive.values()), money_sum(negative.values()))
     positive_transfers = _allocate(transfer_total, positive)
     negative_transfers = _allocate(transfer_total, negative)
     transfers = {
@@ -186,7 +186,7 @@ def recognition(
     positive = _subtract_allocations(positive, positive_transfers)
     negative = _subtract_allocations(negative, negative_transfers)
 
-    restoration_total = min(_sum(positive.values()), _sum(negative_expenses.values()))
+    restoration_total = min(money_sum(positive.values()), money_sum(negative_expenses.values()))
     restorations = _allocate(restoration_total, positive)
     restored_expenses = _allocate(restoration_total, negative_expenses)
     positive = _subtract_allocations(positive, restorations)
@@ -195,7 +195,7 @@ def recognition(
     positive = {} if funding else positive
     positive_adjustments = dict(positive)
 
-    draw_total = min(_sum(negative.values()), _sum(positive_expenses.values()))
+    draw_total = min(money_sum(negative.values()), money_sum(positive_expenses.values()))
     draws = _allocate(draw_total, negative)
     covered_expenses = _allocate(draw_total, positive_expenses)
     negative = _subtract_allocations(negative, draws)
@@ -222,7 +222,7 @@ def recognition(
 
 
 def _allocate(total: Money, values: Mapping[str, Money]) -> dict[str, Money]:
-    available = _sum(values.values())
+    available = money_sum(values.values())
     if total <= 0 or available <= 0:
         return {}
     if total >= available:
@@ -238,7 +238,3 @@ def _subtract_allocations(
         for handle, amount in values.items()
         if (remaining := amount - allocations.get(handle, Money(0)))
     }
-
-
-def _sum(values: Iterable[Money]) -> Money:
-    return sum(values, Money(0))

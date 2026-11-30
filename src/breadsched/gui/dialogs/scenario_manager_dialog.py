@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 
 from ...api import ApiError
 from ...api.local import book_server
-from ...gen.lib import AccountClass, AssumptionPeriod, Rate, Scenario
+from ...gen.lib import AssumptionPeriod, Rate, Scenario
 from ...gen.lib.scenario import item_key
 from ...gen.services import DuplicateScenario, SaveScenarioAssumptions, SetInheritedItem
 from ..gi_setup import Gtk
@@ -34,6 +34,13 @@ _ASSUMPTIONS = (
     ("Cash interest", "cash_interest"),
     ("Liability interest", "liability_interest"),
 )
+
+
+def _projection_accounts(db: OpenBook) -> list:
+    """The accounts a scenario may give a rate of their own (``takes_projection_rate``),
+    by full name, through the book server (#358)."""
+    records = sorted(book_server(db).accounts(), key=lambda record: record.full_name.casefold())
+    return [record.account for record in records if record.account.takes_projection_rate]
 
 
 class ScenarioManagerDialog(BoundedWindow):
@@ -364,21 +371,6 @@ class ScenarioManagerDialog(BoundedWindow):
         self.status.set_text("Scenario saved.")
         self.status.remove_css_class("negative")
 
-    def _projection_accounts(self):
-        """Liabilities and investments, by full name, through the book server (#358)."""
-        records = sorted(
-            book_server(self.db).accounts(), key=lambda record: record.full_name.casefold()
-        )
-        return [
-            record.account
-            for record in records
-            if record.account.account_class is AccountClass.LIABILITY
-            or (
-                record.account.account_class is AccountClass.ASSET
-                and record.account.atype.is_investment
-            )
-        ]
-
     def _update_account_summary(self) -> None:
         count = len(self._account_rates)
         scenario = self._selected()
@@ -400,7 +392,7 @@ class ScenarioManagerDialog(BoundedWindow):
         AccountAssumptionsDialog(
             self,
             self.db,
-            self._projection_accounts(),
+            _projection_accounts(self.db),
             self._account_rates,
             self._account_rates_saved,
         ).present()
@@ -792,21 +784,6 @@ class AssumptionPeriodDialog(BoundedWindow):
         save.connect("clicked", self._on_save)
         self.actions(box, dismiss="Cancel", primary=save)
 
-    def _projection_accounts(self):
-        """Liabilities and investments, by full name, through the book server (#358)."""
-        records = sorted(
-            book_server(self.db).accounts(), key=lambda record: record.full_name.casefold()
-        )
-        return [
-            record.account
-            for record in records
-            if record.account.account_class is AccountClass.LIABILITY
-            or (
-                record.account.account_class is AccountClass.ASSET
-                and record.account.atype.is_investment
-            )
-        ]
-
     def _update_account_summary(self) -> None:
         count = len(self._account_rates)
         self.account_summary.set_text(
@@ -819,7 +796,7 @@ class AssumptionPeriodDialog(BoundedWindow):
         AccountAssumptionsDialog(
             self,
             self.db,
-            self._projection_accounts(),
+            _projection_accounts(self.db),
             self._account_rates,
             self._account_rates_saved,
         ).present()

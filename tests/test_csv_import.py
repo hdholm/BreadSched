@@ -236,40 +236,6 @@ def test_positional_columns_without_header(db, book, tmp_path):
     )
 
 
-def test_cli_previews_then_imports(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.sample_book import create_sample_book
-
-    book_path = tmp_path / "cli.breadsched"
-    create_sample_book(book_path, as_of=date(2026, 8, 15))
-    path = tmp_path / "statement.csv"
-    path.write_text(STATEMENT, encoding="utf-8")
-    command = [
-        "import-csv",
-        str(book_path),
-        str(path),
-        "--account",
-        "Checking",
-        "--date",
-        "Date",
-        "--amount",
-        "Amount",
-        "--description",
-        "Description",
-    ]
-
-    assert main([*command, "--preview"]) == 0
-    text = capsys.readouterr().out
-    assert "Corner Grocer" in text and "new" in text
-
-    assert main([*command, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["transactions_new"] == 4
-    assert main([*command, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["transactions_new"] == 0
-
-
 def test_quoted_fields_and_inverted_signs(db, book, tmp_path):
     path = tmp_path / "quoted.csv"
     path.write_text(
@@ -371,43 +337,6 @@ def test_a_category_shared_by_two_accounts_needs_its_full_name(db, book, tmp_pat
     assert first.status == "invalid"
     assert "matches several accounts" in first.reason
     assert second.category == book.groceries
-
-
-def test_cli_maps_the_category_column(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-    from breadsched.gen.sample_book import create_sample_book
-
-    book_path = tmp_path / "cli.breadsched"
-    create_sample_book(book_path, as_of=date(2026, 8, 15))
-    path = tmp_path / "categorized.csv"
-    path.write_text(
-        "Date,Description,Amount,Category\n2026-09-01,Food,-18.00,Expenses:Groceries\n"
-        "2026-09-02,Mystery,-1.00,Nowhere\n",
-        encoding="utf-8",
-    )
-    command = [
-        "import-csv",
-        str(book_path),
-        str(path),
-        "--account",
-        "Checking",
-        "--date",
-        "Date",
-        "--amount",
-        "Amount",
-        "--description",
-        "Description",
-        "--category",
-        "Category",
-    ]
-
-    assert main([*command, "--preview", "--json"]) == 0
-    rows = json.loads(capsys.readouterr().out)["rows"]
-    assert rows[0]["category"] == "Expenses:Groceries"
-    assert rows[1]["status"] == "invalid"
-    assert "Nowhere" in rows[1]["reason"]
 
 
 def test_an_aqbanking_cli_export_imports_with_the_documented_mapping(db, book):

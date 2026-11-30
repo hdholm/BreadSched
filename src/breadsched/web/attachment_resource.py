@@ -15,6 +15,7 @@ import mimetypes
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from ..api.fields import text_field
 from ..api.permissions import Permission, require_permission
 from ..gen.db.sqlite import DbSQLite
 from ..gen.engine import attachments as attachment_engine
@@ -69,13 +70,6 @@ def document_json(statuses: Iterable[AttachmentStatus]) -> list[dict[str, object
     ]
 
 
-def _text(payload: Mapping[str, Any], key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
 def _documents(api: Api, transaction: Transaction) -> list[dict[str, object]]:
     return document_json(api.book.attachment_report(transaction=transaction.handle).attachments)
 
@@ -93,27 +87,28 @@ def transaction_tags(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     tags = payload.get("tags")
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         raise ValueError("tags must be a list of text")
-    return _changed(api, api.book.set_tags(_text(payload, "transaction"), tags))
+    return _changed(api, api.book.set_tags(text_field(payload, "transaction"), tags))
 
 
 def transaction_attachment_link(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Link a web address or a file already in the attachment folder."""
-    transaction = _text(payload, "transaction")
+    transaction = text_field(payload, "transaction")
     # The book server confines the location to the attachment folder (or a web address).
-    return _changed(api, api.book.link_attachment(transaction, _text(payload, "location")))
+    return _changed(api, api.book.link_attachment(transaction, text_field(payload, "location")))
 
 
 def transaction_attachment_remove(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Unlink a document; the file itself is kept."""
-    transaction = _text(payload, "transaction")
-    return _changed(api, api.book.unlink_attachment(transaction, _text(payload, "location")))
+    transaction = text_field(payload, "transaction")
+    return _changed(api, api.book.unlink_attachment(transaction, text_field(payload, "location")))
 
 
 def transaction_attachment_relink(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Point a moved or missing document at its place in the attachment folder."""
-    transaction = _text(payload, "transaction")
-    location = _text(payload, "location")
-    return _changed(api, api.book.relink_attachment(transaction, location, _text(payload, "to")))
+    transaction = text_field(payload, "transaction")
+    location = text_field(payload, "location")
+    target = text_field(payload, "to")
+    return _changed(api, api.book.relink_attachment(transaction, location, target))
 
 
 def attachment_upload(

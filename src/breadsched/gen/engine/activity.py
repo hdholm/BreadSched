@@ -16,7 +16,7 @@ from fractions import Fraction
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from ..lib.recurrence import add_months
 from ..lib.scenario import Scenario
 from ..lib.scheduled import ScheduledTransaction
@@ -330,11 +330,11 @@ class ActivityReport:
 
     @property
     def planned_amount(self) -> Money:
-        return _sum_money(period.planned_amount for period in self.periods)
+        return money_sum(period.planned_amount for period in self.periods)
 
     @property
     def actual_amount(self) -> Money:
-        return _sum_money(period.actual_amount for period in self.periods)
+        return money_sum(period.actual_amount for period in self.periods)
 
     @property
     def amount_variance(self) -> Money:
@@ -342,11 +342,11 @@ class ActivityReport:
 
     @property
     def planned_cash_change(self) -> Money:
-        return _sum_money(period.planned_cash_change for period in self.periods)
+        return money_sum(period.planned_cash_change for period in self.periods)
 
     @property
     def actual_cash_change(self) -> Money:
-        return _sum_money(period.actual_cash_change for period in self.periods)
+        return money_sum(period.actual_cash_change for period in self.periods)
 
     @property
     def cash_variance(self) -> Money:
@@ -362,7 +362,7 @@ class ActivityReport:
         """Planned cash of expectations dated through ``as_of`` (no proration)."""
         if not self.through_as_of_applies:
             return None
-        return _sum_money(period.planned_cash_through_as_of for period in self.periods)
+        return money_sum(period.planned_cash_through_as_of for period in self.periods)
 
     @property
     def actual_cash_through_as_of(self) -> Money | None:
@@ -370,7 +370,7 @@ class ActivityReport:
         if not self.through_as_of_applies:
             return None
         assert self.as_of is not None
-        return _sum_money(
+        return money_sum(
             item.cash_change
             for period in self.periods
             for item in period.actual_transactions
@@ -553,7 +553,7 @@ def mortgage_payment(
         # A new or increased loan identifies origination/refinancing rather than
         # ordinary servicing, even when cash also pays closing costs.
         return None
-    cash_required = _sum_money(
+    cash_required = money_sum(
         -split.amount
         for split in splits
         if split.amount < 0
@@ -563,18 +563,6 @@ def mortgage_payment(
     if cash_required <= 0:
         return None
     return next(iter(loans)), cash_required
-
-
-def _sum_money(values: Iterable[Money]) -> Money:
-    total = Money(0)
-    for value in values:
-        total = total + value
-    return total
-
-
-def _sum_optional(values: Iterable[Money | None]) -> Money | None:
-    present = [value for value in values if value is not None]
-    return _sum_money(present) if present else None
 
 
 def _period_start(when: date, period: ReportingPeriod) -> date:
@@ -638,7 +626,7 @@ def _index_for(periods: list[PeriodActivity], when: date) -> PeriodActivity | No
 
 
 def _gross(splits: tuple[PlannedSplit, ...]) -> Money:
-    return _sum_money(split.amount for split in splits if split.amount > 0)
+    return money_sum(split.amount for split in splits if split.amount > 0)
 
 
 def split_totals(

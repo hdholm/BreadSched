@@ -215,42 +215,6 @@ def test_goal_account_cannot_be_deleted_from_under_a_goal(db, book):
     assert db.get_account(book.savings) is not None
 
 
-def test_cli_adds_funds_lists_and_closes_goals(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-
-    path = str(tmp_path / "goals.breadsched")
-    assert main(["sample", path, "--as-of", "2026-09-15"]) == 0
-    capsys.readouterr()
-    assert main(["accounts", path, "--json"]) == 0
-    accounts = json.loads(capsys.readouterr().out)
-    bank = next(item for item in accounts if item.get("type", item.get("atype")) == "BANK")
-    add = ["goals", path, "--add", "Vacation", "--account", bank["handle"], "--target", "1200"]
-    assert main([*add, "--by", "2027-06-30", "--start", "2026-07-01"]) == 0
-    capsys.readouterr()
-    assert (
-        main(["goals", path, "--allocate", "Vacation", "--amount", "100", "--on", "2026-08-01"])
-        == 0
-    )
-    capsys.readouterr()
-    assert main(["goals", path, "--as-of", "2026-09-15", "--json"]) == 0
-    report = json.loads(capsys.readouterr().out)
-    [goal] = report["goals"]
-    assert goal["name"] == "Vacation" and Money(goal["allocated"]) == Money(100)
-    assert Money(goal["set_aside"]) + Money(goal["remaining"]) == Money(1200)
-    assert Money(report["held"]) == Money(goal["set_aside"])
-    assert main(["goals", path, "--as-of", "2026-09-15"]) == 0
-    assert "In goal jars" in capsys.readouterr().out
-    assert main(["dashboard", path, "--as-of", "2026-09-15"]) == 0
-    assert "In goal jars" in capsys.readouterr().out
-    assert main(["goals", path, "--close", "Vacation", "--on", "2026-09-16"]) == 0
-    capsys.readouterr()
-    assert main(["goals", path, "--as-of", "2026-09-20"]) == 0
-    assert "No savings goals." in capsys.readouterr().out
-    assert main(["goals", path, "--allocate", "Nope", "--amount", "5"]) != 0
-
-
 def test_dashboard_printout_shows_what_goals_set_aside(db, book):
     from breadsched.gen.engine import dashboard
     from breadsched.plugins.export.html_report import dashboard_report
@@ -273,7 +237,7 @@ def test_cli_migrate_brings_an_older_book_to_the_current_schema(tmp_path, capsys
     path = make_oldest_book(tmp_path / "old.breadsched")
     # A read-only command cannot migrate, and says how to.
     assert main(["verify", str(path)]) != 0
-    assert main(["accounts", str(path)]) != 0
+    assert main(["export", str(path), str(tmp_path / "out.csv")]) != 0
     assert "breadsched migrate" in capsys.readouterr().err
     assert main(["migrate", str(path), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
@@ -459,59 +423,6 @@ def test_transfers_into_a_goal_account_are_not_projected_as_expenses(db, book):
     result = projection.project(db, Scenario(name="Base", start=date(2026, 7, 1), years=1))
     assert all(row.expense == Money(0) for row in result.rows)
     assert result.rows[0].goals_set_aside == Money(700)
-
-
-def test_cli_overrides_a_goal_in_a_scenario_and_projects_its_milestone(tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-
-    path = str(tmp_path / "plan.breadsched")
-    assert main(["sample", path, "--as-of", "2026-09-15"]) == 0
-    capsys.readouterr()
-    assert main(["accounts", path, "--json"]) == 0
-    accounts = json.loads(capsys.readouterr().out)
-    bank = next(item for item in accounts if item.get("type", item.get("atype")) == "BANK")
-    assert (
-        main(
-            [
-                "goals",
-                path,
-                "--add",
-                "Car",
-                "--account",
-                bank["handle"],
-                "--target",
-                "6000",
-                "--by",
-                "2027-06-30",
-                "--start",
-                "2026-09-01",
-            ]
-        )
-        == 0
-    )
-    assert main(["scenario", path, "save", "--name", "Lean", "--start", "2026-09-01"]) == 0
-    capsys.readouterr()
-    name = "Lean"
-    assert (
-        main(["goals", path, "--override", "Car", "--scenario", name, "--target", "8000", "--json"])
-        == 0
-    )
-    result = json.loads(capsys.readouterr().out)
-    assert result["override"]["excluded"] is False
-    assert main(["project", path, "--scenario", name, "--years", "1", "--json"]) == 0
-    projected = json.loads(capsys.readouterr().out)
-    [milestone] = projected["goal_milestones"]
-    assert milestone["name"] == "Car" and milestone["overridden"] is True
-    assert Money(milestone["target"]) == Money(8000)
-    assert "goals_set_aside" in projected["rows"][0]
-    assert main(["project", path, "--scenario", name, "--years", "1"]) == 0
-    assert "Goal Car: 8,000.00 by 2027-06-30 (changed in this scenario)" in (
-        capsys.readouterr().out
-    )
-    assert main(["goals", path, "--override", "Car", "--scenario", name]) == 0
-    assert "follows the goal unchanged" in capsys.readouterr().out
 
 
 def test_projection_outputs_carry_goal_milestones(db, book, tmp_path):

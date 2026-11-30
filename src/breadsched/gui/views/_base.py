@@ -140,6 +140,14 @@ class BaseView(Gtk.Box):
         book_path = getattr(self.manager.get_application(), "book_path", None)
         return Path(book_path).name if book_path else ""
 
+    def open_report(self, key: str) -> None:
+        """Open report ``key`` in the Reports window, over this view's window."""
+        if self.db is None:
+            return
+        from ..reports_window import open_report
+
+        open_report(self.get_root(), self.db, key)
+
     def set_db(self, db: OpenBook | None) -> None:
         """Attach to ``db``, or detach when ``None`` is supplied.
 

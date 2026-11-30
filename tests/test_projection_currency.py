@@ -114,38 +114,3 @@ def test_foreign_opening_balance_needs_a_quote(db, euro_book):
     _quote(db, euro, "1.10")
     converted = projection.project(db, _scenario())
     assert converted.rows[0].cash_open - usd_only == Money("1100.00")
-
-
-def test_cli_projection_prints_currency_warning(tmp_path, capsys):
-    from breadsched.cli.main import main
-    from breadsched.gen.db.sqlite import DbSQLite
-    from breadsched.gen.sample_book import create_sample_book
-
-    path = tmp_path / "fx.breadsched"
-    create_sample_book(path, as_of=date(2026, 9, 15))
-    db = DbSQLite()
-    db.load(str(path))
-    try:
-        euro = Commodity(namespace="CURRENCY", mnemonic="EUR", fullname="Euro")
-        accounts = [item for item in db.iter_accounts() if not item.placeholder]
-        cash = next(item for item in accounts if item.is_spendable_cash)
-        expense = next(item for item in accounts if item.account_class.value == "expense")
-        flat = ScheduledTransaction(
-            name="Flat in Lyon",
-            recurrence=Recurrence(PeriodType.ONCE, start=date(2026, 10, 3)),
-            splits=[
-                ScheduledSplit(expense.handle, Money(500)),
-                ScheduledSplit(cash.handle, Money(-500)),
-            ],
-        )
-        flat.currency = euro.handle
-        with db.transaction("EUR schedule") as txn:
-            db.add_commodity(euro, txn)
-            db.add_scheduled(flat, txn)
-    finally:
-        db.close()
-
-    assert main(["project", str(path), "--start", "2026-10-01", "--years", "1"]) == 0
-    out = capsys.readouterr().out
-    assert "warning: Not included in totals" in out
-    assert "Flat in Lyon 500.00 EUR" in out

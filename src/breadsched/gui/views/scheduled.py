@@ -26,7 +26,7 @@ from ...api.local import book_server
 from ...gen.engine import schedule
 from ...gen.engine.schedule import AccountPaymentDefinition
 from ...gen.lib import ScheduledTransaction
-from ...gen.lib.money import Money
+from ...gen.lib.schedule_versions import ResolvedLeg
 from ...gen.services import (
     DueDecision,
     DuplicateSchedule,
@@ -58,29 +58,35 @@ __all__ = ["ScheduledView", "ScheduleSplitRow"]
 
 
 class ScheduleSplitRow:
-    """One leg of a scheduled transaction, shown beneath its definition."""
+    """One leg of a scheduled transaction, shown beneath its definition.
 
-    __slots__ = ("split", "schedule", "names", "when")
+    The leg is the occurrence the list shows (``schedule.listed_date``), with its
+    versions and formulas applied (``legs_at``), so it adds up to the amount beside
+    the schedule's name.
+    """
 
-    def __init__(self, split, schedule_object, names: dict[str, str], when: date) -> None:
-        self.split = split
-        self.schedule = schedule_object
+    __slots__ = ("leg", "names")
+
+    def __init__(self, leg: ResolvedLeg, names: dict[str, str]) -> None:
+        self.leg = leg
         #: Every account's full name, as the book server listed them.
         self.names = names
-        #: The date the list shows for its schedule, whose formulas it resolves at.
-        self.when = when
+
+    @property
+    def split(self):
+        return self.leg.split
 
     @property
     def account_name(self) -> str:
-        return self.names.get(self.split.account, "(unknown account)")
+        return self.names.get(self.leg.account, "(unknown account)")
 
     def amount_text(self) -> str:
-        if self.split.formula:
+        shown = self.leg.value.format(parens_negative=True)
+        if self.leg.split.formula:
             # A loan leg is a formula. Showing the resolved figure alongside the
             # expression explains why next month's number will not match this one.
-            resolved = self.split.resolve(self.schedule.context(self.when))
-            return f"{resolved.format(parens_negative=True)}  ={self.split.formula}"
-        return (self.split.amount or Money(0)).format(parens_negative=True)
+            return f"{shown}  ={self.leg.split.formula}"
+        return shown
 
 
 def _is_split(item) -> bool:
@@ -452,11 +458,14 @@ class ScheduledView(BaseView):
         ):
             return None
         store = Gio.ListStore.new(Row)
-        for split in payload.splits:
-            store.append(
-                Row(ScheduleSplitRow(split, payload, self._names(), self._listed_date(payload)))
-            )
+        for row in self._leg_rows(payload):
+            store.append(Row(row))
         return store
+
+    def _leg_rows(self, sched) -> list[ScheduleSplitRow]:
+        """The legs of the occurrence the list shows for ``sched``."""
+        names = self._names()
+        return [ScheduleSplitRow(leg, names) for leg in sched.legs_at(self._listed_date(sched))]
 
     def _names(self) -> dict[str, str]:
         if self._page is None and self.db is not None:
@@ -479,9 +488,7 @@ class ScheduledView(BaseView):
         next date, or, for one with none left, its last occurrence."""
         if isinstance(sched, AccountPaymentDefinition):
             return sched.next_due
-        return (
-            self._next_date(sched) or sched.recurrence.last_occurrence() or sched.recurrence.start
-        )
+        return schedule.listed_date(sched, self._next_date(sched))
 
     def _amount_of(self, item) -> str:
         if _is_split(item):
@@ -499,14 +506,12 @@ class ScheduledView(BaseView):
         return following.isoformat() if following else "~finished"
 
     def _splits_summary(self, sched) -> str:
-        """Every leg as text. Kept for the web and CLI views, and for tests."""
+        """Every leg of the listed occurrence as text, one line."""
         if self.db is None or not sched.splits:
             return "(no splits)"
-        parts = []
-        for split in sched.splits:
-            row = ScheduleSplitRow(split, sched, self._names(), self._listed_date(sched))
-            parts.append(f"{row.account_name} {row.amount_text()}")
-        return "  |  ".join(parts)
+        return "  |  ".join(
+            f"{row.account_name} {row.amount_text()}" for row in self._leg_rows(sched)
+        )
 
     # ----------------------------------------------------------------- actions
 

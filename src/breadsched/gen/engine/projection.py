@@ -20,7 +20,7 @@ from typing import Literal
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
 from ..lib.formula import FormulaError
-from ..lib.money import Money, Rate
+from ..lib.money import Money, Rate, money_sum
 from ..lib.recurrence import add_months
 from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
@@ -271,20 +271,20 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
         income=row.income,
         expense=row.expense,
         holdings_open=ledger.holdings_open,
-        holding_movements=_sum(ledger.holding_movements.values()),
-        holding_contributions=_sum(ledger.holding_contributions.values()),
-        holding_withdrawals=_sum(ledger.holding_withdrawals.values()),
-        retirement_distributions=_sum(ledger.retirement_distributions.values()),
-        investment_income=_sum(ledger.investment_income.values()),
-        investment_fees=_sum(ledger.investment_fees.values()),
-        holding_rollovers=_sum(
+        holding_movements=money_sum(ledger.holding_movements.values()),
+        holding_contributions=money_sum(ledger.holding_contributions.values()),
+        holding_withdrawals=money_sum(ledger.holding_withdrawals.values()),
+        retirement_distributions=money_sum(ledger.retirement_distributions.values()),
+        investment_income=money_sum(ledger.investment_income.values()),
+        investment_fees=money_sum(ledger.investment_fees.values()),
+        holding_rollovers=money_sum(
             amount for amount in ledger.holding_rollovers.values() if amount > 0
         ),
-        investment_growth=_sum(ledger.investment_growth.values()),
+        investment_growth=money_sum(ledger.investment_growth.values()),
         holdings_close=ledger.holdings_close,
         liabilities_open=ledger.liabilities_open,
-        liability_movements=_sum(item.movement for item in liabilities),
-        liability_interest=_sum(ledger.liability_interest.values()),
+        liability_movements=money_sum(item.movement for item in liabilities),
+        liability_interest=money_sum(ledger.liability_interest.values()),
         liabilities_close=ledger.liabilities_close,
         net_worth=row.net_worth,
         assumptions=assumptions,
@@ -991,7 +991,7 @@ def _project_events(
             planning.EventSource.SCENARIO_SCHEDULE,
         ):
             continue
-        residual = _sum(split.amount for split in event.expected_splits)
+        residual = money_sum(split.amount for split in event.expected_splits)
         if residual.quantize(fraction):
             _warn_once(
                 result,
@@ -1234,19 +1234,21 @@ def _project_events(
                 cash_open=cash_open,
                 income=flows.income,
                 expense=flows.expense,
-                contributions=_sum(flows.holding_contributions.values()),
-                withdrawals=_sum(flows.holding_withdrawals.values()),
-                retirement_distributions=_sum(flows.retirement_distributions.values()),
-                investment_income=_sum(flows.investment_income.values()),
-                investment_fees=_sum(flows.investment_fees.values()),
-                rollovers=_sum(amount for amount in flows.holding_rollovers.values() if amount > 0),
-                debt_payments=_sum(flows.debt_payments.values()),
+                contributions=money_sum(flows.holding_contributions.values()),
+                withdrawals=money_sum(flows.holding_withdrawals.values()),
+                retirement_distributions=money_sum(flows.retirement_distributions.values()),
+                investment_income=money_sum(flows.investment_income.values()),
+                investment_fees=money_sum(flows.investment_fees.values()),
+                rollovers=money_sum(
+                    amount for amount in flows.holding_rollovers.values() if amount > 0
+                ),
+                debt_payments=money_sum(flows.debt_payments.values()),
                 interest_earned=flows.cash_interest,
-                investment_growth=_sum(flows.investment_growth.values()),
-                interest_charged=_sum(flows.liability_interest.values()),
+                investment_growth=money_sum(flows.investment_growth.values()),
+                interest_charged=money_sum(flows.liability_interest.values()),
                 cash_close=cash,
-                holdings=_sum(holdings.values()),
-                liabilities=_sum(debts.values()),
+                holdings=money_sum(holdings.values()),
+                liabilities=money_sum(debts.values()),
                 ledger=month_ledger,
             )
         )
@@ -1414,12 +1416,5 @@ def _priced_event(
         )
         for leg in legs
     )
-    amount = _sum(split.amount for split in splits if split.amount > 0)
+    amount = money_sum(split.amount for split in splits if split.amount > 0)
     return replace(event, expected_splits=splits, expected_amount=amount)
-
-
-def _sum(values) -> Money:
-    total = Money(0)
-    for value in values:
-        total = total + value
-    return total

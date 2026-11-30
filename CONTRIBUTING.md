@@ -39,10 +39,15 @@ Never put user financial data or credentials in a commit message or pull request
   the open book. Parse controls several adapters share once, in `web.controls` or
   `web.schedule_controls`. Moving a handler should preserve the full response, saved
   controls, scenario comparison, and error contract in route-level tests.
-- Add a command-line subcommand to the `cli/*_commands.py` module for its area,
-  with its parser in that module's `register(add)` and its handler beside it;
-  `cli/main.py` only builds the parser and dispatches. Shared helpers belong in
-  `cli.common`.
+- A book is used in the desktop and the browser. The command line starts them and
+  keeps only work that has no window or that a script runs: creating, checking,
+  migrating, backing up, and restoring a book; the server's users, tokens, and
+  sharing; GnuCash and file import, export, and write-back; online quotes; document
+  folders; and reports. Do not add a command that repeats what a window does. Add a
+  kept subcommand to the `cli/*_commands.py` module for its area, with its parser in
+  that module's `register(add)` and its handler beside it; `cli/main.py` only builds
+  the parser and dispatches. Shared helpers belong in `cli.common`; document
+  each command in the User Guide overview's **Command line** section.
 - For web financial writes, presentation adapters may assemble typed service inputs,
   but the shared service must own financial validation and the entire transaction.
   Cover a rejected request with a before/after persistence assertion.
@@ -99,8 +104,9 @@ Never put user financial data or credentials in a commit message or pull request
     `scripts/site_screenshots.py` when an interface changes enough that its
     pictures would mislead;
   - `src/breadsched/USER_GUIDE.md` is the packaged user guide's interface-neutral
-    overview, and `src/breadsched/guide/desktop.md`, `guide/web.md`, and
-    `guide/cli.md` give each interface's steps. Put what a feature does and its
+    overview, with the `breadsched` command in its **Command line** section, and
+    `src/breadsched/guide/desktop.md` and `guide/web.md` give each interface's
+    steps. Put what a feature does and its
     rules in the overview and the steps in the matching part, and link between
     them;
   - `DESIGN.md` and its parts under `docs/design/` record the implemented
@@ -251,7 +257,7 @@ records a **disposition** for each one in the pull-request description:
 
 - `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `DESIGN.md` (with its parts under
   `docs/design/`), `ROADMAP.md`, `CHANGELOG.md`, `src/breadsched/USER_GUIDE.md`,
-  and each part in `src/breadsched/guide/` (`desktop.md`, `web.md`, `cli.md`).
+  and each part in `src/breadsched/guide/` (`desktop.md`, `web.md`).
 
 A disposition is one of:
 
@@ -273,8 +279,7 @@ exemption, and the documents must be accurate when the pull request merges.
 Examples:
 
 - **Runtime feature** (for example a new Dashboard card): User Guide overview and
-  the desktop and web parts updated; the command-line part "reviewed; no change
-  needed — no command-line behavior changed"; `DESIGN.md` updated if it adds or
+  the desktop and web parts updated; `DESIGN.md` updated if it adds or
   changes architecture; `CHANGELOG.md` updated;
   `ROADMAP.md` updated if it delivers a listed outcome; `README.md` "reviewed; no
   change needed" unless it changes what the README promises.
@@ -363,7 +368,7 @@ than expanding the patch unpredictably.
 
 The full CI matrix takes roughly half an hour on every pull request and again on
 `main`, so prefer fewer, larger pull requests: a pull request should carry a
-complete feature across its interfaces (service, CLI, GTK, web, and print) as
+complete feature across its interfaces (service, GTK, web, and print) as
 separate reviewable commits, rather than one pull request per layer. Keep each
 commit coherent so the review can still follow it step by step.
 

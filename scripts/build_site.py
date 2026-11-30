@@ -44,7 +44,6 @@ GUIDE_PAGES = (
     Page(GUIDE / "USER_GUIDE.md", "guide/overview.html", "Overview"),
     Page(GUIDE / "guide" / "desktop.md", "guide/desktop.html", "Desktop"),
     Page(GUIDE / "guide" / "web.md", "guide/web.html", "Browser"),
-    Page(GUIDE / "guide" / "cli.md", "guide/cli.html", "Command line"),
     Page(ROOT / "CHANGELOG.md", "guide/changelog.html", "What's new"),
     Page(ROOT / "ROADMAP.md", "guide/roadmap.html", "Roadmap"),
 )

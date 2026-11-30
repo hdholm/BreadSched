@@ -62,6 +62,7 @@ from .protocol import Change
 
 __all__ = [
     "advance_days_from_json",
+    "budget_jars_data",
     "advance_days_json",
     "change_from_json",
     "change_json",
@@ -916,3 +917,71 @@ def paid_card_statement_from_json(payload: dict[str, Any]) -> PaidCardStatement:
         Money(payload["remaining"]),
         Money(minimum) if minimum is not None else None,
     )
+
+
+def budget_jars_data(view: Any) -> dict[str, Any]:
+    """A budget jars report (``JarsView``) as the browser and the command line show
+    it: each account's jars, their periods and dated fills and draws, and the totals
+    by currency. Each surface adds only its own framing (the browser its charts and
+    month range)."""
+    from ..gen.engine.budget_jars import jar_kind_label
+
+    report = view.report
+    labels = view.labels()
+
+    def period(item: Any) -> dict[str, Any]:
+        return {
+            "start": item.start,
+            "end": item.end,
+            "label": item.label,
+            "filled": item.filled,
+            "planned": item.planned,
+            "actual": item.actual,
+            "variance": item.variance,
+            "lapsed": item.lapsed,
+            "level": item.level,
+        }
+
+    return {
+        "start": report.start,
+        "end": report.end,
+        "period": report.period.value,
+        "labels": [label for _first, _last, label in report.labels],
+        "accounts": [
+            {
+                "account": bundle.account,
+                "name": bundle.account_name,
+                "currency": labels.get(bundle.currency, ""),
+                "periods": [period(item) for item in bundle.periods],
+                "jars": [
+                    {
+                        "key": jar.key,
+                        "kind": jar.kind,
+                        "kind_label": jar_kind_label(jar.kind),
+                        "name": jar.name,
+                        "opening": jar.opening,
+                        "periods": [period(item) for item in jar.periods],
+                        "events": [
+                            {
+                                "when": event.when,
+                                "kind": event.kind,
+                                "amount": event.amount,
+                                "transaction": event.transaction,
+                            }
+                            for event in jar.events
+                        ],
+                    }
+                    for jar in bundle.jars
+                ],
+            }
+            for bundle in report.accounts
+        ],
+        "totals": [
+            {
+                "currency": labels.get(total.currency, ""),
+                "periods": [period(item) for item in total.periods],
+            }
+            for total in report.totals
+        ],
+        "problems": list(report.problems),
+    }

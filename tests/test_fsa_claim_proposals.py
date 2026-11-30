@@ -126,27 +126,6 @@ def test_a_book_without_an_fsa_has_no_proposals(db, book):
     assert propose_claim_links(db) == []
 
 
-def test_the_command_line_lists_and_links_proposals(db, book, fsa, tmp_path, capsys):
-    import json
-
-    from breadsched.cli.main import main
-
-    account, medical = fsa
-    clinic = _claim(db, account, date(2026, 3, 5), "Clinic", "80")
-    _post(db, date(2026, 3, 6), "Clinic card", medical, account, "80.00")
-    path = tmp_path / "proposals.breadsched"
-    db.backup_to(str(path))
-
-    assert main(["claims", str(path), "--proposals"]) == 0
-    out = capsys.readouterr().out
-    assert "2026-03-05 Clinic" in out and "Paid from the FSA card" in out
-    assert main(["claims", str(path), "--link-proposals", "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["linked"] == 1 and payload["proposals"][0]["claim"] == clinic.handle
-    assert main(["claims", str(path), "--proposals"]) == 0
-    assert "No proposed claim links." in capsys.readouterr().out
-
-
 def test_only_movements_near_an_fsa_year_are_proposed(db, book, fsa):
     """The FSA Dashboard proposed lines from years before any FSA year was set up,
     matched to this year's claims by amount alone. A movement is proposed only

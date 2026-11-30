@@ -835,19 +835,21 @@ def test_the_guide_page_switches_parts_and_follows_links(page):
     page.wait_for_selector("text=Pending bills")
     _nav(page, "Guide")
     page.wait_for_selector("article.guide h2:has-text('BreadSched User Guide')")
-    page.get_by_role("tab", name="Command line").click()
-    page.wait_for_selector("article.guide h2:has-text('Command-line guide')")
-    assert page.locator("article.guide pre code").count() > 5
+    # The command line is a section of the overview, not a part of its own.
+    assert page.get_by_role("tab", name="Command line").count() == 0
+    page.get_by_role("tab", name="Browser").click()
+    page.wait_for_selector("article.guide h2:has-text('Browser guide')")
     # A link into the overview opens it at that heading.
-    page.locator("article.guide a", has_text="Reimbursable expenses").first.click()
+    page.locator("article.guide a", has_text="Command line").first.click()
     page.wait_for_selector("article.guide h2:has-text('BreadSched User Guide')")
-    heading = page.locator("#guide-reimbursable-expenses")
+    heading = page.locator("#guide-command-line")
     assert heading.count() == 1
     # Scrolling to a heading can leave it a fraction of a pixel above the top.
     page.wait_for_function(
-        "() => { const r = document.getElementById('guide-reimbursable-expenses')"
+        "() => { const r = document.getElementById('guide-command-line')"
         ".getBoundingClientRect(); return r.top > -1 && r.top < window.innerHeight; }"
     )
+    assert page.locator("article.guide pre code").count() > 5
     assert page.get_by_role("tab", name="Overview").get_attribute("aria-selected") == "true"
 
 

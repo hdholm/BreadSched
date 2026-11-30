@@ -16,12 +16,13 @@ interface you use. Three companion parts give the steps for each interface:
 - [Desktop guide](guide/desktop.md): the GTK desktop application, its menus,
   toolbar, dialogs, and keyboard entry.
 - [Browser guide](guide/web.md): the loopback web interface and its pages.
-- [Command-line guide](guide/cli.md): the `breadsched` commands, their options, and
-  their JSON output.
 
-Every interface can show all four parts: **Help → User Guide** (`F1`) in the
+The `breadsched` command, which starts both and does the work that has no window,
+is covered in this overview under [Command line](#command-line).
+
+Every interface can show all three parts: **Help → User Guide** (`F1`) in the
 desktop application, the **Guide** page in the browser, and `breadsched guide`
-(`overview`, `desktop`, `web`, or `cli`) on the command line. Windows and pages for
+(`overview`, `desktop`, or `web`) on the command line. Windows and pages for
 longer workflows, such as imports, reconciliation, schedules, paychecks, rules,
 reimbursables, and goals, also have a **Help** button that opens their
 section of the desktop or browser part. The interfaces share one book and one set
@@ -74,7 +75,7 @@ runtime (not yet code-signed, so Windows may warn before running it; check it ag
 For a new household book:
 
 1. Create the book ([desktop](guide/desktop.md#start-the-desktop-application),
-   [command line](guide/cli.md#create-and-inspect-books)).
+   [command line](#create-check-and-recover-a-book)).
 2. Create the accounts that hold money, obligations, income, and expenses.
 3. Record opening balances as balanced transactions. Equity is normally the other
    side of an opening-balance transaction.
@@ -90,7 +91,7 @@ same records. See [Import and GnuCash interoperability](#import-and-gnucash-inte
 ### Synthetic sample book
 
 BreadSched can create a separate learning book
-([command line](guide/cli.md#synthetic-sample-book)). Every account, transaction,
+([command line](#create-check-and-recover-a-book)). Every account, transaction,
 amount, and name in it is invented, and it is never added to an open household
 book. The prior month has opening balances and dated wages, rent, groceries, and
 utilities. The following month has recurring wages, rent, and utilities plus a
@@ -101,10 +102,8 @@ not financial advice or a template whose amounts should be copied into a real bo
 
 ### Walkthrough: set up a household
 
-This walkthrough builds a working household book from nothing. The
-[command line](guide/cli.md#walkthrough-set-up-a-household) has the same steps as
-commands you can run as written; in the desktop application or the browser, use the
-screens linked from each step. Use your own names and amounts; the walkthrough's are
+This walkthrough builds a working household book from nothing. In the desktop
+application or the browser, use the screens linked from each step. Use your own names and amounts; the walkthrough's are
 invented.
 
 1. **Create the book.** A new book starts with Assets, Liabilities, Equity,
@@ -139,8 +138,7 @@ and the Plan compares it with what was expected.
 
 ### Walkthrough: compare scenarios
 
-Scenarios answer "what if" without changing the book
-([command line](guide/cli.md#walkthrough-compare-scenarios)):
+Scenarios answer "what if" without changing the book:
 
 1. Save a new scenario under Base, changing only what differs: here lower
    investment returns and higher inflation
@@ -162,7 +160,7 @@ application, commands, and browsers on this computer all use it through that ser
 and each sees the others' changes as they are saved. To reach it from a phone or
 tablet, put a TLS reverse proxy in front of the server; the phone-sized **Quick
 entry** page enters one transaction at a time
-([command line](guide/cli.md#share-a-book-with-a-running-server),
+([command line](#share-a-book-with-a-running-server),
 [browser](guide/web.md#quick-entry-from-a-phone)).
 
 Used alone, nothing changes: there is no sign-in and no password. To let someone
@@ -171,8 +169,267 @@ and changes it, a *viewer* who only reads, or an *entry* user who only adds
 transactions. They sign in with their own password, and optionally a code from an
 authenticator app. The Plan's controls and the Dashboard's arrangement are each
 person's own; the book holds everything else
-([command line](guide/cli.md#users-and-devices),
+([command line](#users-and-devices),
 [desktop](guide/desktop.md#preferences)).
+
+## Command line
+
+A book is used in the desktop application or the browser. The `breadsched` command
+starts them, and does the work that has no window or that a script runs: creating,
+checking, migrating, backing up, and restoring a book; the server's users, devices,
+and sharing; GnuCash and file imports, export, and write-back; fetching online
+quotes; and printing a report.
+
+### Run a command
+
+Every command but `guide`, `gnucash`, `restore`, `gui`, `users`, `password`,
+`two-step`, and `token` takes the book path first. Every command takes `--json` for
+structured output, and `-v` (or `-vv`) logs progress and warnings to stderr;
+`--log-file PATH` also writes a complete debug log. `breadsched --help` lists the
+commands in your installed release, and `breadsched COMMAND --help` gives one
+command's options. The command line works without GTK; if the desktop application
+will not start, see
+[Start the desktop application](guide/desktop.md#start-the-desktop-application).
+
+On Windows, the installer puts `breadsched.cmd` in its installation folder. Run it
+from there, or choose **Add the breadsched command to PATH** when installing (see
+[Install on Windows](guide/desktop.md#install-on-windows)) to type `breadsched`
+anywhere.
+
+```bash
+breadsched guide              # this overview
+breadsched guide desktop      # or web
+breadsched guide --list       # the parts and their titles
+```
+
+`guide` prints the guide packaged with this release, so it matches the installed
+BreadSched version. It needs no book.
+
+### Create, check, and recover a book
+
+```bash
+breadsched init household.breadsched
+breadsched sample sample.breadsched --as-of 2026-09-15
+breadsched verify household.breadsched
+breadsched migrate household.breadsched
+breadsched backup household.breadsched household.backup
+breadsched restore household.backup restored-household.breadsched
+breadsched --version
+```
+
+`init` creates a book with the five top-level accounts. `sample` creates the
+[synthetic sample book](#synthetic-sample-book); it refuses an existing path, and
+`--as-of YYYY-MM-DD` chooses a repeatable reference month. `backup` and `restore`
+refuse to replace an existing file unless given `--overwrite`; `restore` keeps a
+backup of the book it replaces.
+
+`breadsched --version` shows the application version and the native schema version.
+After upgrading to a version with a newer schema, read-only commands such as
+`verify` refuse an older book instead of changing it; run `breadsched migrate` once
+(or open the book in the desktop application or the browser) to bring it to the
+current schema. It first writes a verified backup next to the book, named
+`<book>.pre-migration-v<old schema>.bak` (in the Flatpak, for a book reached only
+through the file chooser, under
+`~/.var/app/org.breadsched.BreadSched/data/breadsched/beside-documents/`), and
+prints where; `--json` reports it as `backup`. See
+[Protect and recover a book](#protect-and-recover-a-book).
+
+### Open the desktop or the browser
+
+```bash
+breadsched gui household.breadsched           # the desktop application
+breadsched web household.breadsched --open    # the browser, on this computer
+breadsched serve household.breadsched         # hold the book for everyone
+```
+
+`web` serves the browser interface on this computer (`--port`, 8765 by default;
+`--read-only` opens the book only for reading) and prints its address; `--open`
+opens a browser window there. See the [Desktop guide](guide/desktop.md) and the
+[Browser guide](guide/web.md).
+
+### Share a book with a running server
+
+While `breadsched serve` (or `breadsched web` without `--read-only`) holds a book,
+every command for that book works through that server instead of stopping because
+the book is already open for writing. Only `migrate` and `restore` need the file to
+themselves; `backup`, `verify`, and `export` read it beside the server. The server
+records its address in a file only you can read, in your runtime folder, and
+removes it when it stops; your commands prove they are yours with a private token
+BreadSched keeps in your settings folder. `--server URL` names a server explicitly;
+its token comes from `--token-file PATH` or the `BREADSCHED_SERVER_TOKEN`
+environment variable.
+
+One server can hold several books on one address: `breadsched serve home.breadsched
+rental.breadsched` prints each book's id. While it runs, `breadsched serve
+cabin.breadsched` adds that book to the same server rather than starting another,
+until you press Ctrl+C there. Commands on this computer still find each book by its
+file. A `--server` command for a server holding several books names one with
+`--book-id ID`; a browser asks which of the books shared with you to open. The
+desktop application can share the book it has open the same way
+(**Edit → Preferences… → Sharing**). The other way round, opening a book in the
+desktop application while `breadsched serve` holds it uses it through that server,
+as you.
+
+To reach the book from another device, put a TLS reverse proxy such as nginx in
+front of the server on the same machine; the server itself only listens on this
+machine. `--trusted-origin https://books.example.lan` lets pages from the proxy's
+address use the book, and `--token-file PATH` keeps the token in a private file
+instead of printing it. Another machine's commands then use
+`--server https://books.example.lan` with `--token-file` (a plain `http://` address
+is refused for anything but this machine, since the token would cross the network
+unencrypted), and `--ca-file`, `--client-cert`, and `--client-key` when the proxy
+uses its own certificate authority or asks for a client certificate. See the design
+notes for a complete nginx configuration and the checks the proxy must keep.
+
+An `import` on another machine uploads the file it names, and the server imports
+its own copy (kept beside the book in `<book>.uploads`). Only commands on the
+server's own computer, which read its record, may name files there or change the
+book's [document folders](#document-folders).
+
+### Users and devices
+
+Used alone on one computer, BreadSched needs no user name or password. The people who
+may use this computer's books, and the devices they use, are managed with:
+
+```bash
+breadsched users list
+breadsched users add alice --display-name "Alice"   # asks for a temporary password
+breadsched users reset-password alice
+breadsched users remove alice
+breadsched password                                 # your own, to sign in elsewhere
+breadsched two-step on --setup-file ~/two-step.txt  # also ask for an authenticator code
+breadsched two-step off
+breadsched users reset-two-step alice               # for a lost phone
+breadsched token create "Backup script"             # shown once; keep it in a private file
+breadsched token list
+breadsched token revoke TOKEN-ID
+breadsched share household.breadsched                     # who may use this book
+breadsched share household.breadsched alice --role viewer # owner, editor, viewer, entry
+breadsched share household.breadsched alice --remove
+```
+
+`two-step on` writes a secret (and an `otpauth://` link) for an authenticator app
+to the new file `--setup-file` names, readable only by you, asks for the code the app
+shows, and adds ten recovery codes to that file, each good for one sign-in without
+the app. Neither is printed; keep the codes somewhere safe and delete the file. From
+then on signing in from another device asks for a code after the password. Anyone
+can turn theirs on from the browser's **Account** view too.
+
+Your computer account owns every book it serves. Anyone else may use a book only in
+the role it gives them: an *editor* reads and changes it (and may undo anyone's
+change), a *viewer* only reads, an *entry* user only adds transactions (quick entry
+from a phone, say) and sees nothing but the accounts to choose from, and another
+*owner* may also change where documents are kept and write back to GnuCash.
+
+A new user, or one whose password was reset, chooses their own password the first
+time they sign in. Passwords are typed (or read with `--password-stdin`), never given
+as arguments. Your computer account is the administrator and can always reset a
+password, its own included, from this computer.
+
+### Import, export, and GnuCash
+
+```bash
+breadsched import household.breadsched accounts.gnucash
+breadsched import household.breadsched statement.qfx
+breadsched import household.breadsched accounts.gnucash --since all
+breadsched import household.breadsched accounts.gnucash --since 2026-10-01 --until 2026-10-31
+breadsched import household.breadsched accounts.gnucash --account "Assets:Checking"
+```
+
+`import` reads GnuCash, QIF, and OFX/QFX files, detected from their contents;
+`--format` chooses the importer when detection cannot. A file imported before starts
+at the day it was last imported; `--since all` compares every date, and
+`--since DATE` and `--until DATE` give a range. `--account` (repeatable) takes only
+transactions in that account or one below it (see
+[Import a date range or chosen accounts](#import-a-date-range-or-chosen-accounts)).
+QIF and OFX/QFX decimal and date conventions are inferred from the whole file; when
+a file is too ambiguous for that, import it from the
+[desktop](guide/desktop.md#import-files) or [browser](guide/web.md#import-files),
+which offer explicit choices; a [CSV statement](#import-a-csv-statement) is imported
+there too. QIF and OFX rows held
+back as possible duplicates are imported with `--include-duplicates`. After the
+import, the command lists the loan, asset, and card settings it could infer;
+`--infer-apply` applies the confident ones, and `--no-infer` skips looking. GnuCash
+changes to reconciled transactions are held for review in the desktop or browser
+([Review GnuCash changes to reconciled transactions](#review-gnucash-changes-to-reconciled-transactions)).
+JSON output includes `limited_to`, `transactions_outside`, how many reimbursement proposals are
+waiting, `problems` (each skip reason with its `count` and up to three `examples`),
+`notices` (warnings not about one skipped record), and `possible_duplicates`.
+
+```bash
+breadsched gnucash info accounts.gnucash
+breadsched gnucash transactions accounts.gnucash --start 2026-01-01 --end 2026-03-31
+breadsched export household.breadsched october.csv --account "Assets:Checking" \
+    --start 2026-10-01 --end 2026-10-31
+```
+
+`gnucash` reads a GnuCash book (`info`, `accounts`, or `transactions`, with
+`--account GUID`) without importing it or needing GnuCash installed. `export` writes
+a book's transactions as CSV, optionally for one account and a date range.
+
+To write your changes back to the imported GnuCash book, close it in GnuCash first,
+then preview and write chosen transactions or all:
+
+```bash
+breadsched gnucash-writeback household.breadsched
+breadsched gnucash-writeback household.breadsched --apply 1a2b3c4d
+breadsched gnucash-writeback household.breadsched --all
+```
+
+Choose how many backups to keep with `--keep-backups N` (10 by default). See
+[Write changes back to a GnuCash book](#write-changes-back-to-a-gnucash-book).
+
+### Document folders
+
+```bash
+breadsched attachment-folders household.breadsched --folder Documents
+breadsched attachment-folders household.breadsched --gnucash-folder ~/GnuCash
+```
+
+`--folder DIR` moves the book's attachment folder, where copied documents are kept
+and relative ones are looked up (a relative folder is taken from the book's folder;
+`--folder ""` restores the default beside the book). `--gnucash-folder DIR` sets
+where relative GnuCash linked documents live, matching GnuCash's *Path head for
+linked files* (`""` restores your home folder). Only the book's owner may change
+them, and only from the server's own computer (see
+[Tags and linked documents](#tags-and-linked-documents)).
+
+### Fetch online quotes
+
+Choose each commodity's quote source in the
+[desktop](guide/desktop.md#online-quotes) or the
+[browser](guide/web.md#online-quotes); `quotes` then fetches them, so a scheduled
+job can keep prices current:
+
+```bash
+breadsched quotes household.breadsched --list      # what would be fetched
+breadsched quotes household.breadsched --dry-run   # fetch, show, store nothing
+breadsched quotes household.breadsched             # fetch and store
+```
+
+`--list` also says whether Finance::Quote is installed (outside the Flatpak) and
+lists every source you can use. Set the Alpha Vantage key as `alphavantage_api_key`
+in the `[quotes]` section of `settings.ini`, or in `ALPHAVANTAGE_API_KEY`. `quotes`
+exits with status 1 when every source failed. See [Online quotes](#online-quotes)
+for the rules.
+
+### Run a report
+
+Reports, Dashboard items, importers, and exporters are all *breadlets*. `breadlets`
+lists them with the options each report takes; `report` runs one on a book:
+
+```bash
+breadsched breadlets --kind report
+breadsched report household.breadsched spending-by-category \
+    --option start=2026-01-01 --option end=2026-03-31 --html spending.html
+```
+
+Each `--option KEY=VALUE` sets one option; the rest take their defaults, counted
+from today or `--as-of`. The report prints as text, as `--json` (the same document
+the browser draws: headings, notes, charts with their exact values, and tables), and
+with `--html FILE` also as a printable page with its charts. `--kind dashboard` runs
+a Dashboard breadlet. An add-on breadlet package that failed to load is named at the
+end of `breadlets`. See [Reports and breadlets](#reports-and-breadlets).
 
 ## Understand the model
 
@@ -371,8 +628,7 @@ The desktop application and the browser offer the same work areas:
 Categorization rules, reimbursable expenses, imports, and this guide have their own
 screens. How to reach each one is in the
 [Desktop guide](guide/desktop.md#find-your-way-around) and the
-[Browser guide](guide/web.md#find-your-way-around); the command line has a
-command for most of them ([Command-line guide](guide/cli.md)).
+[Browser guide](guide/web.md#find-your-way-around).
 
 ## Accounts
 
@@ -415,7 +671,7 @@ out of the way: it remains visible where old records refer to them but is omitte
 from new-entry choices, until **View → Show Hidden Accounts** is on. Then a hidden
 account is listed, marked **(hidden)**, and usable everywhere an account is chosen,
 its own register included. A hidden account is never refused: typing its name in
-the browser or on the command line uses it too.
+the browser uses it too.
 
 An account imported from GnuCash is yours to change like any other: its name,
 parent, code, description, commodity, placeholder and hidden state, and the other
@@ -433,8 +689,8 @@ inversion (**inverse rate**); a missing quote keeps the original ledger amount a
 names its currency. Do not interpret a missing-quote fallback as a converted
 balance. Account chart rollups and cash/net-worth summaries require a direct or
 inverse pair quote for each nonzero foreign balance. If one is absent, the total
-reads **Missing reporting-currency quote**, and the browser and command-line data
-list the affected accounts. Once quotes exist, exact converted amounts are summed
+reads **Missing reporting-currency quote**, and the browser and its data list the
+affected accounts. Once quotes exist, exact converted amounts are summed
 before display. Other reports follow the policies in
 [Complete, partial, and unavailable values](#complete-partial-and-unavailable-values).
 
@@ -449,8 +705,7 @@ currencies when estimating net worth.
 
 A manual exchange rate is entered as target units per one source unit, for currencies
 already in the book ([desktop](guide/desktop.md#exchange-rates-and-security-prices),
-[browser](guide/web.md#exchange-rates-and-security-prices),
-[command line](guide/cli.md#exchange-rates)). A repeated manual entry for the same
+[browser](guide/web.md#exchange-rates-and-security-prices)). A repeated manual entry for the same
 pair and date updates that manual quote without replacing imported evidence.
 Entering a rate never creates a currency or alters ledger transactions. Imported
 exchange quotes remain available offline. When an OFX card or bank statement shows a
@@ -489,8 +744,7 @@ Each report applies one policy:
 
 A partial or unavailable value comes with a list of what it leaves out. The browser
 shows the list when you expand the label, the desktop application shows it in the
-tooltip or note, and printed reports, `--json` output, and the command-line notes
-include it. Each entry gives the account or event, its unconverted amount and
+tooltip or note, and printed reports include it. Each entry gives the account or event, its unconverted amount and
 currency, the date, and whether an exchange rate or a security price is missing,
 followed by the fix: for example, "Add a EUR exchange rate in Accounts to include
 it." A security with no price at all lacks a *price*; one priced only in another
@@ -560,7 +814,7 @@ fails is listed with its reason and changes nothing, so the prices you already
 have stay in use. Quotes are fetched from the
 [desktop](guide/desktop.md#online-quotes), the
 [browser](guide/web.md#online-quotes), and the
-[command line](guide/cli.md#online-quotes). An Alpha Vantage key you enter is kept
+[command line](#fetch-online-quotes). An Alpha Vantage key you enter is kept
 in your own settings, readable only by you, never in the book.
 
 ## Transactions and registers
@@ -685,7 +939,7 @@ overwritten; the copy gets a numbered name. A file can instead be linked where i
 is, and a web address is only linked, never fetched. Removing a document only
 unlinks it: the file is kept. The browser can link only web addresses and files
 inside the attachment folder, so that it cannot be used to read other files on the
-computer; the desktop and command line can link a file anywhere.
+computer; the desktop can link a file anywhere.
 
 A file can go missing: moved, renamed, or on a drive that is not connected. It is
 then marked **missing** wherever documents are shown, and the link is kept so that
@@ -697,7 +951,7 @@ transaction and is shown beside yours. It is kept as a link, never copied, and i
 is refreshed from GnuCash on every re-import, while your own tags and documents
 are kept. A relative GnuCash link is looked up under GnuCash's *Path head for
 linked files*, which is your home folder unless you tell BreadSched otherwise
-([command line](guide/cli.md#tags-and-linked-documents)).
+([command line](#document-folders)).
 
 A **schedule** can carry a number, tags, notes, and documents too, such as a lease
 on the rent schedule; every transaction it posts carries them, and a transaction
@@ -706,9 +960,8 @@ transactions already posted linked to it.
 
 A transaction CSV export includes a **tags** column and a **documents** column. A
 book backup does not include the attachment folder: back it up with your other
-files. See [desktop](guide/desktop.md#tags-and-linked-documents),
-[browser](guide/web.md#tags-and-linked-documents), and
-[command line](guide/cli.md#tags-and-linked-documents).
+files. See [desktop](guide/desktop.md#tags-and-linked-documents) and
+[browser](guide/web.md#tags-and-linked-documents).
 
 ### Reconcile a statement
 
@@ -759,8 +1012,7 @@ state and holds any GnuCash change to them for review. See
 
 A register's filter searches one account. **Find transactions** searches every
 register ([desktop](guide/desktop.md#find-transactions),
-[browser](guide/web.md#find-transactions),
-[command line](guide/cli.md#find-transactions)), and is the basis for simple
+[browser](guide/web.md#find-transactions)), and is the basis for simple
 reports: every split in an account over a period, sorted and totalled, or every
 split matching other choices, with subtotals.
 
@@ -857,8 +1109,7 @@ numbers must balance; one with formulas must balance on its first occurrence. Ea
 version names its date or month once, a dated version starts on or after the
 schedule, and a one-date version is on an occurrence that is not also skipped. Edit
 versions in the schedule editors' **Future changes** ([desktop](guide/desktop.md#scheduled-activity),
-[browser](guide/web.md#scheduled-activity)), or with
-[`breadsched scheduled-versions`](guide/cli.md#versions-of-a-schedule).
+[browser](guide/web.md#scheduled-activity)).
 
 Books from before schema 16 kept narrower changes: an amount from a date, each leg's
 amount from a date, a month's amount, and one date's amount. Opening such a book
@@ -890,8 +1141,7 @@ altering the imported evidence.
 
 Nothing scheduled is posted until you decide
 ([desktop](guide/desktop.md#review-due-transactions),
-[browser](guide/web.md#review-due-transactions),
-[command line](guide/cli.md#review-due-transactions)). Due and missed dates are
+[browser](guide/web.md#review-due-transactions)). Due and missed dates are
 grouped by schedule with a count and total, and each date has its own choice:
 
 - **Post now** writes that date's transaction;
@@ -900,21 +1150,19 @@ grouped by schedule with a count and total, and each date has its own choice:
 
 A schedule with several dates also offers a choice that sets all of them at once.
 Applying re-checks every chosen date first: if one was already posted or skipped
-elsewhere (another window, the browser, or the command line), nothing is written
+elsewhere (another window or the browser), nothing is written
 and the review says so instead of posting it twice. The whole batch is one undo
 step. Plan-only estimates are never offered for posting.
 
 A schedule can also be reviewed before its date, as in GnuCash
 ([desktop](guide/desktop.md#enter-or-skip-the-next-occurrence),
-[browser](guide/web.md#enter-or-skip-the-next-occurrence),
-[command line](guide/cli.md#enter-or-skip-the-next-occurrence)):
+[browser](guide/web.md#enter-or-skip-the-next-occurrence)):
 
 - **Enter in advance** (days) lists each occurrence that many days before its
   date, marked *in advance*. A schedule set to post automatically posts it then,
   dated on its own date, as GnuCash's *create in advance* does.
 - **Remind in advance** (days) lists each occurrence that many days before its
-  date as a *reminder*. A reminder is never posted automatically, and **Post all**
-  on the command line leaves it for you to choose.
+  date as a *reminder*. A reminder is never posted automatically.
 - **Enter Next** and **Skip Next** in Scheduled enter or skip a schedule's next
   occurrence now, however far ahead it is. The transaction keeps the occurrence's
   date, the schedule moves on to the following one, and either can be undone.
@@ -993,8 +1241,7 @@ remains ([desktop](guide/desktop.md#reconcile-a-statement),
 A paycheck is an ordinary schedule whose gross pay goes into an income account and
 whose net reaches a bank or cash account; every other line takes money out of the
 gross. **Payroll** ([desktop](guide/desktop.md#paychecks-and-pay-changes),
-[browser](guide/web.md#paychecks-and-pay-changes),
-[command line](guide/cli.md#paychecks-and-pay-changes)) reads each such schedule as
+[browser](guide/web.md#paychecks-and-pay-changes)) reads each such schedule as
 of a date and groups its lines:
 
 - **Taxes**: an expense account with “tax” anywhere in its full name, such as
@@ -1132,9 +1379,8 @@ last), which items show (the summary figures, the cash-flow chart, account group
 columns. All of it is each person's own: when a book is shared with other people,
 each arranges the Dashboard as it makes sense to them, starting from the book's
 arrangement, and an account's **Dashboard group** set while editing the account is
-your own too. The columns are kept in each browser. The command
-line's `breadsched dashboard` and the printed Dashboard show the sections chosen
-there.
+your own too. The columns are kept in each browser. The printed Dashboard shows the sections
+chosen there.
 
 **Arrange** places and sizes the items
 ([desktop](guide/desktop.md#arrange-the-dashboard),
@@ -1180,8 +1426,7 @@ debts under one **Liabilities** account), its subaccounts are the groups instead
 such as **Assets:Current Assets** and **Assets:Investments**. The seven largest
 groups are named and the rest combined as **Other**. Each point also lists the
 value of each group. Hover over a chart for exact amounts. Open it from the Dashboard
-([desktop](guide/desktop.md#net-worth-history), [browser](guide/web.md#net-worth-history),
-[command line](guide/cli.md#net-worth-history)).
+([desktop](guide/desktop.md#net-worth-history), [browser](guide/web.md#net-worth-history)).
 
 To see why net worth moved, choose a period's change. The drill-down values net
 worth at the end of the day before the period and at its end (or today), and lists
@@ -1233,7 +1478,7 @@ add the whole-payment row to its components.
 ### Budget jars
 
 **Budget jars** (**Actions → Budget Jars…** in the desktop Plan, **Budget jars…**
-in the browser Plan, or `breadsched jars` on the command line) shows every jar in
+in the browser Plan) shows every jar in
 the Plan's range, bundled by account: the expense account of a scheduled payment or
 estimate (or, for a payment with no expense, the loan or asset it pays into), and
 the account of a savings goal. For each period it lists what was **Filled** from
@@ -1260,7 +1505,7 @@ the report from either interface. See
 
 ### Reporting terms
 
-Plan, Expense Explorer, `breadsched activity`, and printed or exported reports use
+Plan, Expense Explorer, and printed or exported reports use
 these terms with one meaning each. The **as-of date** defaults to today.
 
 | Measure | Time window | Operands and sign | Dated after the as-of date | Shown as **—** or not applicable |
@@ -1417,8 +1662,8 @@ An add-on breadlet is a Python package installed beside BreadSched that register
 its breadlets under the `breadsched.breadlets` entry point. BreadSched never loads a
 breadlet from a data folder or a downloaded file. How to reach Reports is in the
 [Desktop guide](guide/desktop.md#reports-and-breadlets), the
-[Browser guide](guide/web.md#reports-and-breadlets) and the
-[Command-line guide](guide/cli.md#reports-and-breadlets).
+[Browser guide](guide/web.md#reports-and-breadlets), and
+[Run a report](#run-a-report) on the command line.
 
 ## Projection and scenarios
 
@@ -1474,8 +1719,8 @@ parent. Each list names where an inherited item comes from. Changing an item in 
 child makes the child's own copy, which replaces the parent's there only; removing
 or clearing one leaves it out of the child only (a cleared goal change means the
 goal unchanged in the child). **Inherited items…** in the desktop scenario manager,
-the **Left out of this scenario** lists in the browser, and `breadsched scenario …
-inherited` bring a left-out item back. Review each effective assumption's source
+and the **Left out of this scenario** lists in the browser bring a left-out item
+back. Review each effective assumption's source
 after changing a parent to see which values a child still inherits.
 
 The Plan and the Projection count
@@ -1514,8 +1759,7 @@ before then. It also gives the lowest projected cash and when, and the month any
 [retirement drawdown](#retirement-drawdown) empties its account. When you compare
 two scenarios, BreadSched says which one's cash lasts longer and by how many months.
 The desktop shows this in the notes under the Projection chart, the browser under
-**Cash runway**, the printed Projection in its own section, and the command line
-after `project` and `compare`.
+**Cash runway**, and the printed Projection in its own section.
 
 ### Retirement drawdown
 
@@ -1544,16 +1788,14 @@ versions ignore a scenario's drawdowns and drop them if they save that scenario.
 
 Set drawdowns up from a saved scenario in the
 [desktop](guide/desktop.md#plan-and-projection) or
-[browser](guide/web.md#plan-and-projection) scenario manager, or with
-[`breadsched drawdown`](guide/cli.md#projection-and-scenarios).
+[browser](guide/web.md#plan-and-projection) scenario manager.
 
 ### How a projection reconciles
 
 Every projected balance is explained, not estimated from a total. For each month,
 and across the whole projection, BreadSched shows four bridges
 ([desktop](guide/desktop.md#plan-and-projection),
-[browser](guide/web.md#plan-and-projection),
-[command line](guide/cli.md#projection-and-scenarios)):
+[browser](guide/web.md#plan-and-projection)):
 
 - **Cash**: opening cash, plus the planned events into and out of cash, plus cash
   interest, equals closing cash.
@@ -1621,8 +1863,7 @@ in), with the same values in the table. A sale takes the oldest shares first ("f
 out") unless the account is set to **Average cost**, where each share sold costs the
 average of every share held and each lot gives up the same fraction of itself.
 Choose the method in the account's settings (**Cost of shares sold** in the desktop
-account editor, **Cost of shares sold** in the browser's Accounts settings, or
-`breadsched account BOOK edit --name ACCOUNT --cost-basis average`); changing it
+account editor, **Cost of shares sold** in the browser's Accounts settings); changing it
 recalculates every past sale.
 
 Moving shares between your own Investment or Retirement accounts is not a sale:
@@ -1650,8 +1891,8 @@ held to split) count at zero cost and are named; shares moved out beyond what th
 account's history bought reach the other account with no cost and are named; shares sold beyond the recorded purchases have no known
 cost; and without a price, or with a price in another currency than the cost, there
 is no unrealized gain. Open it from **Actions → Holdings and Cost Basis…** in the
-desktop Accounts view, **Holdings and cost basis…** in the browser's Accounts page,
-or `breadsched holdings` (with `--lots` for the detail).
+desktop Accounts view, or **Holdings and cost basis…** in the browser's Accounts
+page.
 
 ### Specific lots and realized gains
 
@@ -1672,11 +1913,9 @@ cost (each with its purchase date), the gain, and whether it sold named lots or
 used the account's method, with totals by year. Amounts in different currencies are
 totalled separately. Choose a year to see only that year's sales, and print the
 report. On the desktop use **Choose lots…** and **Realized gains…** in
-[Holdings and Cost Basis](guide/desktop.md#choose-the-lots-a-sale-sells), in the
+[Holdings and Cost Basis](guide/desktop.md#choose-the-lots-a-sale-sells), and in the
 browser the same buttons in
-[Holdings and cost basis](guide/web.md#choose-the-lots-a-sale-sells), and on the
-command line `breadsched sale-lots` and `breadsched realized-gains`
-([Command line](guide/cli.md)).
+[Holdings and cost basis](guide/web.md#choose-the-lots-a-sale-sells).
 
 ### Tax year
 
@@ -1701,9 +1940,8 @@ is a summary of your records, not tax advice or a tax form.
   total.
 
 Amounts in different currencies are totalled separately. Open it from **Actions →
-Tax Year…** in the desktop [Accounts view](guide/desktop.md#tax-year), **Tax year…**
-in the [browser](guide/web.md#tax-year), or `breadsched tax-year` and
-`breadsched tax-marks` on the [command line](guide/cli.md).
+Tax Year…** in the desktop [Accounts view](guide/desktop.md#tax-year), or **Tax year…**
+in the [browser](guide/web.md#tax-year).
 
 ### Escrow
 
@@ -1796,8 +2034,7 @@ repays the FSA.
 
 **Track as FSA Claim** starts a new claim from a transaction you already recorded,
 much as **Track as Reimbursable** starts a reimbursable expense
-([desktop](guide/desktop.md#fsa-claims), [browser](guide/web.md#fsa-claims),
-[command line](guide/cli.md#fsa-claims)). The claim editor opens with the
+([desktop](guide/desktop.md#fsa-claims), [browser](guide/web.md#fsa-claims)). The claim editor opens with the
 transaction's date as the service date, its description as the provider, and its
 spending on expense accounts as the healthcare payment; nothing is saved until you
 save the claim. The FSA account and funding year are worked out from the
@@ -1849,15 +2086,14 @@ back; it is never counted as payroll funding. A higher EOB reopens a reimbursed
 claim for the rest. **Close claim** stops pursuing what is left (the claim shows
 **Closed** and what it gave up, and needs no more attention), and **Reopen** takes
 it up again; both are kept in the history. See
-the [desktop](guide/desktop.md#reimbursable-expenses),
-[browser](guide/web.md#reimbursable-expenses), and
-[command-line](guide/cli.md#fsa-claims) guides.
+the [desktop](guide/desktop.md#reimbursable-expenses) and
+[browser](guide/web.md#reimbursable-expenses) guides.
 
 ### Savings goals
 
 A savings goal is money you want set aside by a date, such as a new roof or a
 holiday ([desktop](guide/desktop.md#savings-goals),
-[browser](guide/web.md#savings-goals), [command line](guide/cli.md#savings-goals)).
+[browser](guide/web.md#savings-goals)).
 A goal names the account that holds (or will hold) its
 money, a target amount, a start date, and a target date.
 
@@ -1925,8 +2161,7 @@ A reimbursable expense tracks what you paid out of pocket and what an insurer,
 employer, or other payer is expected to send back, without ever rewriting the
 expense or counting the reimbursement as new income
 ([desktop](guide/desktop.md#reimbursable-expenses),
-[browser](guide/web.md#reimbursable-expenses),
-[command line](guide/cli.md#reimbursable-expenses)).
+[browser](guide/web.md#reimbursable-expenses)).
 
 #### Two ways to record a reimbursable cost
 
@@ -2052,8 +2287,7 @@ expected. A write-off stays part of the net cost; when one falls in a later rang
 than the expense, that range's line says so. Opening a Plan cell shows the same gross
 and net cost for that period, and the printed Plan includes the list
 ([desktop](guide/desktop.md#reimbursable-expenses),
-[browser](guide/web.md#reimbursable-expenses),
-[command line](guide/cli.md#reimbursable-expenses)).
+[browser](guide/web.md#reimbursable-expenses)).
 
 A projection scenario can ask "what if the payer pays less, nothing, or later?" for
 any reimbursement still expected: it can expect a smaller amount (or nothing) and
@@ -2066,9 +2300,7 @@ the gross cost, anything already reimbursed or written off, what the scenario
 expects back and when, and the net household cost. Change a scenario's
 expectation from the reimbursable expense's **In scenario** row in the
 [desktop](guide/desktop.md#reimbursable-expenses) or
-[browser](guide/web.md#reimbursable-expenses), or with
-`receivables --scenario NAME --expect RECEIVABLE` on the
-[command line](guide/cli.md#reimbursable-expenses).
+[browser](guide/web.md#reimbursable-expenses).
 
 ## Import and GnuCash interoperability
 
@@ -2081,7 +2313,7 @@ import and re-import. If a price refers only to an ambiguous mnemonic, inspect i
 import warning and resolve the source identifier before relying on that quote.
 Imports run as one atomic undo step; a cancelled import writes nothing
 ([desktop](guide/desktop.md#import-files), [browser](guide/web.md#import-files),
-[command line](guide/cli.md#import-files)). On the desktop, undoing a large step
+[command line](#import-export-and-gnucash)). On the desktop, undoing a large step
 such as an import first says what it undoes (the step's name and how many
 transactions, accounts, and other records it removes or puts back) and asks, then
 shows its progress.
@@ -2195,7 +2427,7 @@ BreadSched can write your changes back to the GnuCash book you imported, whether
 is saved as SQLite or as XML (GnuCash's default, compressed or not)
 ([desktop](guide/desktop.md#write-changes-back-to-gnucash),
 [browser](guide/web.md#write-changes-back-to-gnucash),
-[command line](guide/cli.md#write-changes-back-to-gnucash)). Close the book in
+[command line](#import-export-and-gnucash)). Close the book in
 GnuCash first. The preview lists, for each transaction, exactly what would be
 written:
 
@@ -2226,9 +2458,9 @@ tested by opening written books in GnuCash itself.
 ### Review GnuCash changes to reconciled transactions
 
 When re-import holds GnuCash changes, the import summary reports how many, and each
-interface offers the review ([desktop](guide/desktop.md#review-held-gnucash-changes),
-[browser](guide/web.md#review-held-gnucash-changes),
-[command line](guide/cli.md#review-held-gnucash-changes)). Each row lists the
+desktop and the browser offer the review
+([desktop](guide/desktop.md#review-held-gnucash-changes),
+[browser](guide/web.md#review-held-gnucash-changes)). Each row lists the
 transaction and what GnuCash changed:
 
 - **Keep BreadSched version** leaves the transaction as reconciled. That GnuCash
@@ -2314,8 +2546,7 @@ imported as usual.
 Most banks and card issuers can export a statement as CSV, but every layout
 differs, so BreadSched asks which columns hold which facts rather than guessing
 ([desktop](guide/desktop.md#import-a-csv-statement),
-[browser](guide/web.md#import-a-csv-statement),
-[command line](guide/cli.md#import-a-csv-statement)). Choose the account the
+[browser](guide/web.md#import-a-csv-statement)). Choose the account the
 statement belongs to, then map the date column and either one signed amount column
 (negative for money out, or for a card charge) or separate debit and credit
 columns. A description and memo column are optional.
@@ -2385,8 +2616,7 @@ Import `statement.csv` as a [CSV statement](#import-a-csv-statement) into the
 matching account, choosing the **date** column for the date, **value_value** for
 the amount, **remoteName** for the description, and **purpose** for the memo. The
 preview and duplicate review work as for any CSV statement, so downloading
-overlapping days again adds nothing twice
-([command line](guide/cli.md#import-a-csv-statement)).
+overlapping days again adds nothing twice.
 
 ### Categorization rules
 
@@ -2395,8 +2625,7 @@ categorization rule proposes a category for them, matched by description: case,
 punctuation, and any word containing a digit are ignored, so "CORNER GROCER #1234"
 and "Corner Grocer 0987" both match a rule made from either, and matching is exact
 after that, never a guess ([desktop](guide/desktop.md#categorization-rules),
-[browser](guide/web.md#categorization-rules),
-[command line](guide/cli.md#categorization-rules)). Rules are ordered: the first rule
+[browser](guide/web.md#categorization-rules)). Rules are ordered: the first rule
 that matches decides, and proposals name any later rule that would have chosen
 differently so you can reorder them. Only transactions still on those placeholders
 are ever proposed, so a category you chose yourself is never replaced, and a
@@ -2445,7 +2674,7 @@ the notice, one window at a time. Read-only commands never migrate; they ask you
 instead.
 
 See [desktop](guide/desktop.md#protect-and-recover-a-book) and
-[command line](guide/cli.md#protect-and-recover-a-book).
+[command line](#create-check-and-recover-a-book).
 
 A writable book has a sidecar lock. A second process may open it read-only but
 cannot become a competing writer. A stale same-host lock is reclaimed when its

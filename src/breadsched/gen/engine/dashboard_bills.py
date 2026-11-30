@@ -272,14 +272,6 @@ def _emergency_outflow(db: DbSQLite, sched: ScheduledTransaction, when: date) ->
     return total
 
 
-def _next_unskipped(sched: ScheduledTransaction, after: date) -> date | None:
-    """First occurrence after a date, respecting per-date skips."""
-    candidate = sched.recurrence.next_after(after)
-    while candidate is not None and candidate in sched.skipped:
-        candidate = sched.recurrence.next_after(candidate)
-    return candidate
-
-
 def _cycle_start(recurrence: Recurrence, due: date, cycle_length: Decimal) -> date:
     """Previous firing for a bill cycle, or an inferred first-cycle boundary."""
     lookback = timedelta(days=int(cycle_length) + 15)
@@ -328,9 +320,10 @@ def _reserve_bill(
             bill.held = bill.amount
             bill.reserve_for = bill.next_due
             return
-        next_due = _next_unskipped(bill.schedule, today)
-        if next_due is None:
+        following = schedule.first_pending(db, bill.schedule, today, after=today)
+        if following is None:
             return
+        next_due = following.when
         _income, next_amount = _flow_amounts(db, bill.schedule, next_due)
         if next_amount <= 0:
             return
@@ -393,6 +386,7 @@ def pending_cash_flow(
     horizon = today + timedelta(days=horizon_days)
     schedules = [sched for sched in db.iter_scheduled() if sched.enabled and sched.usable]
     due_by_schedule: dict[str, list[date]] = {}
+    ledger = schedule.payments_ledger(db)
     for occurrence in schedule.due_occurrences(db, as_of=today, horizon_days=0):
         due_by_schedule.setdefault(occurrence.schedule.handle, []).append(occurrence.when)
 
@@ -406,7 +400,10 @@ def pending_cash_flow(
 
     for sched in schedules:
         unresolved = due_by_schedule.get(sched.handle, [])
-        next_due = _next_unskipped(sched, today)
+        # The next occurrence still to come, as the due review counts it: one
+        # entered early (or matched, or skipped) is behind it (#479).
+        following = schedule.first_pending(db, sched, today, after=today, ledger=ledger)
+        next_due = following.when if following is not None else None
         dates = unresolved or ([next_due] if next_due is not None else [])
         representative = (dates[-1] if dates else None) or sched.recurrence.last_occurrence()
         if representative is None:
@@ -439,15 +436,16 @@ def pending_cash_flow(
                     fraction=fraction,
                 )
                 (estimates if sched.placeholder else pending).append(row)
-            for occurrence_date in sched.recurrence.occurrences(horizon, since=today):
-                if sched.placeholder:
-                    continue
-                if occurrence_date in sched.skipped:
-                    continue
-                if occurrence_date <= today and schedule.already_posted(
-                    db, sched.handle, occurrence_date
-                ):
-                    continue
+            # Income still to arrive from today on: one already entered (early, or
+            # matched) is in the balance, so it is not counted again.
+            for occurrence in (
+                ()
+                if sched.placeholder
+                else schedule.pending_occurrences(
+                    db, sched, horizon, after=today - timedelta(days=1), ledger=ledger
+                )
+            ):
+                occurrence_date = occurrence.when
                 event_income, event_outflow = _flow_amounts(db, sched, occurrence_date)
                 if event_income > 0 and event_income >= event_outflow:
                     income_events.append((occurrence_date, event_income))

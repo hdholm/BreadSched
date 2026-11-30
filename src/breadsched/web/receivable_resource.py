@@ -14,6 +14,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..api.contract import ApiError
+from ..api.fields import date_field, optional_date, optional_text, text_field
 from ..gen.services.receivables import RecordWriteOff, SaveReceivable
 from ..gen.services.scenarios import SetReimbursementOverride
 from ..presentation import (
@@ -44,25 +45,6 @@ def shared_cost_json(shared: SharedCost) -> dict[str, object]:
         "over_allocated": shared.over_allocated,
         "text": shared_cost_text(shared),
     }
-
-
-def _text(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> str | None:
-    value = payload.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
-def _date(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> date | None:
-    text = (_text(payload, key, optional=optional) or "").strip()
-    if not text and optional:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"{key} must be YYYY-MM-DD") from None
 
 
 def _linked(links) -> list[dict[str, object]]:
@@ -167,13 +149,13 @@ def receivable_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     raw_expected = payload.get("expected_amount")
     expected = input_money(dict(payload), raw_expected) if raw_expected not in (None, "") else None
     request = SaveReceivable(
-        incurred_date=_date(payload, "incurred_date") or date.today(),
-        payer=_text(payload, "payer") or "",
-        description=_text(payload, "description", optional=True) or "",
+        incurred_date=date_field(payload, "incurred_date") or date.today(),
+        payer=text_field(payload, "payer") or "",
+        description=optional_text(payload, "description") or "",
         expected_amount=expected,
-        expected_cash_date=_date(payload, "expected_cash_date", optional=True),
-        handle=_text(payload, "handle", optional=True) or None,
-        account=_text(payload, "account", optional=True) or None,
+        expected_cash_date=optional_date(payload, "expected_cash_date"),
+        handle=optional_text(payload, "handle") or None,
+        account=optional_text(payload, "account") or None,
     )
     saved = api.book.save_receivable(request)
     response: dict[str, object] = {"handle": saved.handle, "payer": saved.payer}
@@ -182,8 +164,8 @@ def receivable_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
         try:
             api.book.link_receivable_split(
                 saved.handle,
-                _text(expense, "transaction") or "",
-                _text(expense, "split") or "",
+                text_field(expense, "transaction") or "",
+                text_field(expense, "split") or "",
                 "expense",
             )
             response["linked"] = True
@@ -193,13 +175,13 @@ def receivable_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
 
 
 def receivable_link(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    role = _text(payload, "role")
+    role = text_field(payload, "role")
     if role not in {"expense", "reimbursement"}:
         raise ValueError("role must be expense or reimbursement")
     saved = api.book.link_receivable_split(
-        _text(payload, "receivable") or "",
-        _text(payload, "transaction") or "",
-        _text(payload, "split") or "",
+        text_field(payload, "receivable") or "",
+        text_field(payload, "transaction") or "",
+        text_field(payload, "split") or "",
         role,
     )
     return {"handle": saved.handle}
@@ -207,36 +189,36 @@ def receivable_link(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
 
 def receivable_unlink(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     saved = api.book.detach_receivable_split(
-        _text(payload, "receivable") or "",
-        _text(payload, "transaction") or "",
-        _text(payload, "split") or "",
+        text_field(payload, "receivable") or "",
+        text_field(payload, "transaction") or "",
+        text_field(payload, "split") or "",
     )
     return {"handle": saved.handle}
 
 
 def receivable_dispute(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    handle = _text(payload, "handle") or ""
+    handle = text_field(payload, "handle") or ""
     if payload.get("clear") is True:
         saved = api.book.clear_dispute(handle)
     else:
         saved = api.book.mark_disputed(
             handle,
-            _date(payload, "disputed_on") or date.today(),
-            _text(payload, "note", optional=True) or "",
+            date_field(payload, "disputed_on") or date.today(),
+            optional_text(payload, "note") or "",
         )
     return {"handle": saved.handle}
 
 
 def receivable_scenario(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Change what one scenario expects back for a receivable; blank fields clear it."""
-    raw_amount = (_text(payload, "amount", optional=True) or "").strip()
-    receivable = _text(payload, "receivable") or ""
+    raw_amount = (optional_text(payload, "amount") or "").strip()
+    receivable = text_field(payload, "receivable") or ""
     scenario = api.book.set_reimbursement_override(
         SetReimbursementOverride(
-            _text(payload, "scenario") or "",
+            text_field(payload, "scenario") or "",
             receivable,
             input_money(dict(payload), raw_amount) if raw_amount else None,
-            _date(payload, "on", optional=True),
+            optional_date(payload, "on"),
         )
     )
     override = scenario.effective_reimbursement_overrides.get(receivable)
@@ -256,11 +238,11 @@ def receivable_write_off(api: Api, payload: Mapping[str, Any]) -> dict[str, obje
         raise ValueError("amount must be text")
     saved = api.book.record_write_off(
         RecordWriteOff(
-            _text(payload, "receivable") or "",
+            text_field(payload, "receivable") or "",
             input_money(dict(payload), raw_amount),
-            _date(payload, "written_off_on") or date.today(),
-            _text(payload, "reason", optional=True) or "",
-            _text(payload, "account", optional=True) or None,
+            date_field(payload, "written_off_on") or date.today(),
+            optional_text(payload, "reason") or "",
+            optional_text(payload, "account") or None,
         )
     )
     return {"handle": saved.handle}
@@ -279,4 +261,4 @@ def receivable_accept(api: Api, payload: Mapping[str, Any]) -> dict[str, object]
 
 
 def receivable_delete(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    return {"handle": api.book.delete_receivable(_text(payload, "handle") or "")}
+    return {"handle": api.book.delete_receivable(text_field(payload, "handle") or "")}

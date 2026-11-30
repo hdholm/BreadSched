@@ -17,6 +17,7 @@ from ...gen.services.gnucash_writeback import (
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import show_status
 from ..widgets.date_entry import shown_date
 
 __all__ = ["GnuCashWritebackDialog"]
@@ -115,12 +116,8 @@ class GnuCashWritebackDialog(BoundedWindow):
 
     # -------------------------------------------------------------------- write
 
-    def _message(self, text: str, error: bool) -> None:
-        self.status.set_text(text)
-        if error:
-            self.status.add_css_class("negative")
-        else:
-            self.status.remove_css_class("negative")
+    def _message(self, text: str, error: bool = False) -> None:
+        show_status(self.status, text, error)
 
     def _on_keep_changed(self, spin: Gtk.SpinButton) -> None:
         try:

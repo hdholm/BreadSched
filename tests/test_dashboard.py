@@ -763,6 +763,42 @@ class TestLiquidityAndEmergencyFund:
         )
         return dashboard.build(db, config, as_of=date(2026, 3, 15))
 
+    def test_pay_entered_early_is_not_counted_again(self, db, book):
+        """Field report: pay on the 1st, entered four days ahead, still showed as
+        the next pay and was counted as income still to come, though it was
+        already in the balance. The Dashboard reads what is still to come from the
+        same function as the due review (``schedule.pending_occurrences``)."""
+        from breadsched.gen.engine import schedule as schedule_engine
+
+        today = date(2026, 11, 28)
+        with db.transaction("Early pay") as txn:
+            db.add_transaction(
+                Transaction.simple(date(2026, 1, 1), "Open", book.checking, book.opening, "5000"),
+                txn,
+            )
+            pay = ScheduledTransaction(
+                name="Salary",
+                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
+                splits=[
+                    ScheduledSplit(book.checking, Money("2000")),
+                    ScheduledSplit(book.salary, Money("-2000")),
+                ],
+                advance_days=4,
+            )
+            pay.auto_create = True
+            pay.last_posted = date(2026, 11, 1)
+            db.add_scheduled(pay, txn)
+        posted = schedule_engine.post_due(db, as_of=today)
+        assert [item.post_date for item in posted] == [date(2026, 12, 1)]
+        config = dashboard.DashboardConfig(
+            groups=[dashboard.GroupConfig("Cash", [book.checking], "liquid")]
+        )
+        board = dashboard.build(db, config, as_of=today)
+        [salary] = [item for item in board.pending if item.name == "Salary"]
+        assert salary.next_due == date(2027, 1, 1)
+        # December's pay is in the balance; within 30 days, none is still to come.
+        assert board.income_within(30) == Money(0)
+
     def test_pay_in_the_period_never_frees_what_is_already_in_a_jar(self, db, book):
         """Field report: Needed seemed to count only what the bills need beyond
         their jars, and Available not to take out what is already in them. Half of
@@ -1009,87 +1045,6 @@ class TestConfiguration:
             db.commit_account(brokerage, txn)
 
         assert dashboard.build(db, as_of=TODAY).groups == []
-
-
-class TestCli:
-    def test_the_dashboard_command_reports_the_headline(self, db, household, capsys, tmp_path):
-        from breadsched.cli.main import main as cli
-
-        path = tmp_path / "dash.breadsched"
-        db_path = path
-        # Reuse the in-memory book by writing an equivalent one through the CLI.
-        cli(["init", str(db_path)])
-        capsys.readouterr()
-        assert cli(["dashboard", str(db_path)]) == 0
-        out = capsys.readouterr().out
-        assert "Net worth" in out and "Emergency fund" in out
-
-    def test_json_output_carries_groups_and_bills(self, tmp_path, capsys):
-        import json
-
-        from breadsched.cli.main import main as cli
-
-        path = tmp_path / "dash.breadsched"
-        cli(["init", str(path)])
-        capsys.readouterr()
-        cli(["dashboard", str(path), "--json"])
-        payload = json.loads(capsys.readouterr().out)
-        assert set(payload) == {
-            "summary",
-            "groups",
-            "bills",
-            "income",
-            "missed_bills",
-            "missed_income",
-            "reimbursables",
-            "sections",
-            "missing_quotes",
-            "liquid_missing_quotes",
-            "completeness",
-            "liquid_completeness",
-            "coverage_notes",
-            "unavailable_reasons",
-        }
-
-    def test_the_horizons_can_be_overridden(self, tmp_path, capsys):
-        import json
-
-        from breadsched.cli.main import main as cli
-
-        path = tmp_path / "dash.breadsched"
-        cli(["init", str(path)])
-        capsys.readouterr()
-        cli(["dashboard", str(path), "--emergency-months", "12", "--json"])
-        payload = json.loads(capsys.readouterr().out)
-        assert payload["summary"]["emergency_fund"] is None
-        assert payload["unavailable_reasons"]["emergency_fund"] == "No committed outgoings"
-
-    def test_the_text_output_follows_the_chosen_sections(self, tmp_path, capsys):
-        """The command line shows the sections Configure Dashboard chose (#381)."""
-        import json
-
-        from breadsched.cli.main import main as cli
-        from breadsched.gen.db.sqlite import DbSQLite
-        from breadsched.gen.sample_book import create_sample_book
-        from breadsched.gen.services import SaveDashboardConfig, save_dashboard_config
-
-        path = tmp_path / "dash.breadsched"
-        create_sample_book(path, as_of=date.today())
-        cli(["dashboard", str(path)])
-        assert "Pending bills" in capsys.readouterr().out
-        db = DbSQLite()
-        db.load(str(path))
-        try:
-            assert save_dashboard_config(db, SaveDashboardConfig(sections={"bills": False})).ok
-        finally:
-            db.close()
-        cli(["dashboard", str(path)])
-        assert "Pending bills" not in capsys.readouterr().out
-        cli(["dashboard", str(path), "--json"])
-        payload = json.loads(capsys.readouterr().out)
-        assert payload["sections"]["bills"] is False
-        assert payload["bills"]  # JSON always carries every section's rows
-        assert payload["reimbursables"] == []
 
 
 class TestLoansPairWithTheirAssets:
@@ -2013,30 +1968,6 @@ def test_single_overdue_and_current_rows_stay_ungrouped(missed_sample):
     # Rent (6th) and wages (5th) have one missed date each; utilities are current.
     assert all(isinstance(item, dashboard.BillRow) for item in board.display_bills)
     assert [item.name for item in board.display_bills] == ["Sample rent", "Sample utilities"]
-
-
-def test_cli_dashboard_groups_missed_rows_and_names_the_frequency(missed_sample, capsys):
-    import json
-
-    from breadsched.cli.main import main as cli
-
-    db, path = missed_sample
-    db.close()
-    assert cli(["dashboard", str(path), "--as-of", MISSED_AS_OF.isoformat()]) == 0
-    text = capsys.readouterr().out
-    assert "6 missed, 2026-04-06 to 2026-09-06 (174 days overdue)" in text
-    assert "every month" in text
-    assert "1.0000" not in text
-    assert text.count("Sample rent") == 1
-
-    assert cli(["dashboard", str(path), "--as-of", MISSED_AS_OF.isoformat(), "--json"]) == 0
-    payload = json.loads(capsys.readouterr().out)
-    rent = next(item for item in payload["missed_bills"] if item["name"] == "Sample rent")
-    assert rent["missed"] == 6
-    assert rent["total"] == "8700.00"
-    assert rent["occurrences"][0] == {"date": "2026-04-06", "amount": "1450.00"}
-    assert payload["bills"][0]["frequency"] == "every month"
-    assert [item["name"] for item in payload["missed_income"]] == ["Sample wages"]
 
 
 def test_group_row_hides_inferred_subaccounts_and_lists_members(db, book):

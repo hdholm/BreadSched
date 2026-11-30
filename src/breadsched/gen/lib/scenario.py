@@ -21,13 +21,13 @@ from typing import Any
 from .base import PrimaryObject, create_handle
 from .money import Money, Rate
 from .recurrence import Recurrence
-from .schedule_versions import ResolvedLeg, ScheduledVersion, layered_legs, sorted_versions
+from .schedule_versions import ScheduledVersion, sorted_versions
 from .scheduled import (
     ScheduledSplit,
     ScheduledTransaction,
     ScheduleGrowthPolicy,
+    ScheduleLegs,
     ShareValues,
-    uses_share_names,
     versions_of,
 )
 
@@ -266,7 +266,7 @@ class ReimbursementOverride:
         return isinstance(other, ReimbursementOverride) and self.serialize() == other.serialize()
 
 
-class ScenarioSchedule:
+class ScenarioSchedule(ScheduleLegs):
     """A recurring transaction estimate that belongs to one scenario.
 
     ``source_schedule`` identifies a book-level schedule this entry replaces.
@@ -332,40 +332,6 @@ class ScenarioSchedule:
             skipped=list(schedule.skipped),
             estimate_evidence=schedule.estimate_evidence,
         )
-
-    def context(self, when: date, variables: dict[str, Any] | None = None) -> dict[str, Any]:
-        context: dict[str, Any] = dict(self.variables)
-        if self.share_values is not None and uses_share_names(self.splits, self.versions):
-            context.update(self.share_values(when))
-        if self.has_formulas():
-            try:
-                index = self.recurrence.index_of(when)
-            except ValueError:
-                # Only the template's formulas need the period, on occurrences.
-                if any(split.formula for split in self.splits):
-                    raise
-                context.update(variables or {})
-                return context
-            context["period"] = index
-            context.setdefault("i", index)
-        context.update(variables or {})
-        return context
-
-    def has_formulas(self) -> bool:
-        return any(split.formula for split in self.splits) or any(
-            split.formula for version in self.versions for split in version.splits
-        )
-
-    def legs_at(self, when: date, variables: dict[str, Any] | None = None) -> list[ResolvedLeg]:
-        """The occurrence's legs, versions layered on the template."""
-        return layered_legs(self.splits, self.versions, self.context(when, variables), when)
-
-    def resolved_splits(self, when: date) -> list[tuple[str, Money]]:
-        return [(leg.account, leg.value) for leg in self.legs_at(when)]
-
-    def resolved_split_sources(self, when: date) -> list[str]:
-        """Where each resolved leg's amount comes from, in the same order."""
-        return [leg.source for leg in self.legs_at(when)]
 
     def occurrence_key(self, scenario_handle: str, when: date) -> str:
         return f"scenario:{scenario_handle}:{self.handle}:{when.isoformat()}"

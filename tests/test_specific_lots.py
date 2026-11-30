@@ -353,62 +353,6 @@ class TestRealizedGainsReport:
         )
 
 
-def test_the_command_line_reports_gains_and_names_lots(tmp_path, capsys):
-    import json
-    from types import SimpleNamespace
-
-    from breadsched.cli.main import main as cli
-    from breadsched.gen.db.sqlite import DbSQLite
-
-    path = tmp_path / "lots.breadsched"
-    assert cli(["init", str(path)]) == 0
-    db = DbSQLite()
-    db.load(str(path))
-    try:
-        assets = next(a for a in db.iter_accounts() if a.name == "Assets")
-        checking = Account(name="Brokerage cash", atype=AccountType.BANK, parent=assets.handle)
-        with db.transaction("Cash") as txn:
-            db.add_account(checking, txn)
-        holder = SimpleNamespace(assets=assets.handle, checking=checking.handle)
-        account, _fund_commodity, usd = _fund(db, holder)
-        first = _trade(db, account, usd, checking.handle, date(2023, 1, 10), "10", "1000")
-        newer = _trade(db, account, usd, checking.handle, date(2024, 1, 10), "10", "1500")
-        sale = _trade(db, account, usd, checking.handle, date(2026, 2, 1), "-5", "-1000")
-    finally:
-        db.close()
-    capsys.readouterr()
-
-    assert cli(["realized-gains", str(path), "--json"]) == 0
-    report = json.loads(capsys.readouterr().out)
-    [sold] = report["sales"]
-    assert (sold["gain"], sold["specific"], sold["lots"][0]["lot"]) == (
-        "500.00",
-        False,
-        first.handle,
-    )
-
-    assert cli(["sale-lots", str(path), sale.handle[:10], "--lot", f"{newer.handle[:10]}=5"]) == 0
-    capsys.readouterr()
-    assert cli(["realized-gains", str(path), "--year", "2026"]) == 0
-    text = capsys.readouterr().out
-    assert "named lots" in text and "bought 2024-01-10: 5 shares, cost 750.00" in text
-    assert "2026" in text and "250.00" in text
-
-    assert cli(["sale-lots", str(path), sale.handle, "--json"]) == 0
-    shown = json.loads(capsys.readouterr().out)
-    assert [lot["lot"] for lot in shown["offered"]] == [first.handle, newer.handle]
-    assert shown["picks"] == [{"lot": newer.handle, "quantity": "5"}]
-
-    assert cli(["sale-lots", str(path), sale.handle, "--lot", f"{first.handle}=50"]) == 2
-    assert "more shares than it holds" in capsys.readouterr().err
-    assert cli(["sale-lots", str(path), first.handle]) == 2
-    assert "sells no shares" in capsys.readouterr().err
-    assert cli(["sale-lots", str(path), sale.handle, "--clear"]) == 0
-    capsys.readouterr()
-    assert cli(["realized-gains", str(path), "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["sales"][0]["specific"] is False
-
-
 def test_a_lot_choice_is_not_a_change_for_gnucash(db, book):
     """Write-back and re-import compare GnuCash's facts; the lots chosen are not among them."""
     account, usd, first, second, third = _three_lots(db, book)

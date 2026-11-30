@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from ..api.fields import optional_date, stripped_text
 from ..gen.lib.fsa_claim import FsaClaimEvent
 from ..gen.services import (
     ClaimAllocationInput,
@@ -183,20 +184,6 @@ def _candidates(candidates: ClaimCandidates) -> dict[str, object]:
     }
 
 
-def _text(payload: Mapping[str, Any], key: str) -> str:
-    return str(payload.get(key) or "").strip()
-
-
-def _date(payload: Mapping[str, Any], key: str) -> date | None:
-    text = _text(payload, key)
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"{key} must be YYYY-MM-DD") from None
-
-
 def _link(item: Mapping[str, Any]) -> ClaimLinkInput:
     return ClaimLinkInput(str(item["transaction"]), str(item["split"]))
 
@@ -204,15 +191,15 @@ def _link(item: Mapping[str, Any]) -> ClaimLinkInput:
 def fsa_claim_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Create or replace one claim; a changed EOB is recorded with ``eob_note``."""
     body = dict(payload)
-    eob = _text(payload, "eob_responsibility")
+    eob = stripped_text(payload, "eob_responsibility")
 
     def money(raw: object):
         return input_money(body, raw)
 
     definition = ClaimInput(
         service_date=date.fromisoformat(str(payload["service_date"])),
-        provider=_text(payload, "provider"),
-        description=_text(payload, "description"),
+        provider=stripped_text(payload, "provider"),
+        description=stripped_text(payload, "description"),
         eob_responsibility=money(eob) if eob else None,
         payments=tuple(_link(item) for item in payload.get("payments", [])),
         refunds=tuple(_link(item) for item in payload.get("refunds", [])),
@@ -234,11 +221,11 @@ def fsa_claim_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
             )
             for item in payload.get("allocations", [])
         ),
-        receivable=_text(payload, "receivable") or None,
-        eob_note=_text(payload, "eob_note"),
+        receivable=stripped_text(payload, "receivable") or None,
+        eob_note=stripped_text(payload, "eob_note"),
     )
     saved = api.book.save_fsa_claim(
-        SaveClaim(definition, existing_handle=_text(payload, "handle") or None)
+        SaveClaim(definition, existing_handle=stripped_text(payload, "handle") or None)
     )
     return {"handle": saved.handle}
 
@@ -252,9 +239,9 @@ def fsa_claim_delete(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
 def fsa_claim_close(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Stop pursuing what is left to reimburse on a claim."""
     request = CloseClaim(
-        _text(payload, "handle"),
-        _date(payload, "on") or date.today(),
-        _text(payload, "reason"),
+        stripped_text(payload, "handle"),
+        optional_date(payload, "on") or date.today(),
+        stripped_text(payload, "reason"),
     )
     saved = api.book.close_fsa_claim(request)
     return {"handle": saved.handle}
@@ -263,9 +250,9 @@ def fsa_claim_close(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
 def fsa_claim_reopen(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """Pursue a closed claim again."""
     request = ReopenClaim(
-        _text(payload, "handle"),
-        _date(payload, "on") or date.today(),
-        _text(payload, "note"),
+        stripped_text(payload, "handle"),
+        optional_date(payload, "on") or date.today(),
+        stripped_text(payload, "note"),
     )
     saved = api.book.reopen_fsa_claim(request)
     return {"handle": saved.handle}

@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from ..api.fields import date_field, optional_date, optional_text, text_field
 from ..gen.engine.savings_goals import goals_chart
 from ..gen.services.savings_goals import (
     AllocateToGoal,
@@ -25,25 +26,6 @@ if TYPE_CHECKING:
     from ..gen.engine.savings_goals import GoalProgress
     from .context import Api
     from .resources import QueryParams
-
-
-def _text(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> str | None:
-    value = payload.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
-def _date(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> date | None:
-    text = (_text(payload, key, optional=optional) or "").strip()
-    if not text and optional:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"{key} must be YYYY-MM-DD") from None
 
 
 def goal_json(item: GoalProgress) -> dict[str, object]:
@@ -111,13 +93,13 @@ def savings_goals(api: Api, query: QueryParams) -> dict[str, object]:
 
 def savings_goal_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     request = SaveSavingsGoal(
-        name=_text(payload, "name") or "",
-        account=_text(payload, "account") or "",
+        name=text_field(payload, "name") or "",
+        account=text_field(payload, "account") or "",
         target_amount=input_money(dict(payload), payload.get("target_amount")),
-        target_date=_date(payload, "target_date") or date.today(),
-        start_date=_date(payload, "start_date", optional=True) or date.today(),
-        description=_text(payload, "description", optional=True) or "",
-        handle=_text(payload, "handle", optional=True) or None,
+        target_date=date_field(payload, "target_date") or date.today(),
+        start_date=optional_date(payload, "start_date") or date.today(),
+        description=optional_text(payload, "description") or "",
+        handle=optional_text(payload, "handle") or None,
     )
     goal = api.book.save_savings_goal(request)
     return {"handle": goal.handle, "name": goal.name}
@@ -125,29 +107,29 @@ def savings_goal_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]
 
 def savings_goal_allocate(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     request = AllocateToGoal(
-        goal=_text(payload, "handle") or "",
+        goal=text_field(payload, "handle") or "",
         amount=input_money(dict(payload), payload.get("amount")),
-        allocated_on=_date(payload, "date", optional=True) or date.today(),
-        memo=_text(payload, "memo", optional=True) or "",
+        allocated_on=optional_date(payload, "date") or date.today(),
+        memo=optional_text(payload, "memo") or "",
     )
     goal = api.book.allocate_to_goal(request)
     return {"handle": goal.handle, "allocated": goal.allocated(date.max)}
 
 
 def savings_goal_close(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    handle = _text(payload, "handle") or ""
-    on = _date(payload, "date", optional=True) or date.today()
+    handle = text_field(payload, "handle") or ""
+    on = optional_date(payload, "date") or date.today()
     goal = api.book.close_savings_goal(handle, on)
     return {"handle": goal.handle, "closed_on": goal.closed_on}
 
 
 def savings_goal_reopen(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    goal = api.book.reopen_savings_goal(_text(payload, "handle") or "")
+    goal = api.book.reopen_savings_goal(text_field(payload, "handle") or "")
     return {"handle": goal.handle}
 
 
 def savings_goal_delete(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    return {"deleted": api.book.delete_savings_goal(_text(payload, "handle") or "")}
+    return {"deleted": api.book.delete_savings_goal(text_field(payload, "handle") or "")}
 
 
 def savings_goal_override(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
@@ -157,15 +139,15 @@ def savings_goal_override(api: Api, payload: Mapping[str, Any]) -> dict[str, obj
     if not isinstance(excluded, bool):
         raise ValueError("excluded must be true or false")
     request = SetGoalOverride(
-        scenario=_text(payload, "scenario") or "",
-        goal=_text(payload, "handle") or "",
+        scenario=text_field(payload, "scenario") or "",
+        goal=text_field(payload, "handle") or "",
         target_amount=(
             input_money(dict(payload), raw_target) if raw_target not in (None, "") else None
         ),
-        target_date=_date(payload, "target_date", optional=True),
+        target_date=optional_date(payload, "target_date"),
         excluded=excluded,
-        purchase_on=_date(payload, "purchase_on", optional=True),
-        purchase_account=_text(payload, "purchase_account", optional=True) or None,
+        purchase_on=optional_date(payload, "purchase_on"),
+        purchase_account=optional_text(payload, "purchase_account") or None,
     )
     scenario = api.book.set_goal_override(request)
     override = scenario.effective_goal_overrides.get(request.goal)

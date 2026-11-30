@@ -8,6 +8,38 @@ GitHub releases.
 
 ## Unreleased
 
+- **The command line keeps only what has no window.** The desktop and the browser
+  are where a book is used; `breadsched` now starts them (`gui`, `web`, `serve`) and
+  keeps the work that has no window or that a script runs: `init`, `sample`,
+  `verify`, `migrate`, `backup`, `restore`, `guide`, `export`, `gnucash`, `import`,
+  `gnucash-writeback`, `quotes`, `breadlets`, `report`, `attachment-folders` (the
+  attachment and GnuCash document folders, formerly `attachments --folder` and
+  `--gnucash-folder`), and the server's `users`, `password`, `two-step`, `token`, and
+  `share`. The ledger, Plan, schedule, projection, claim, goal, rule, tag, CSV
+  import, held-change review, and rate commands are gone; everything they did is in
+  the desktop and the browser, and scripts can still use the `/api/v1` book API. The
+  command-line guide is gone too: the overview's new **Command line** section
+  describes every command that is left, and `breadsched guide` offers `overview`,
+  `desktop`, and `web`.
+- **The legs under a schedule match its amount.** In the desktop Scheduled list, a
+  schedule with a change taking effect by its next date showed the changed amount,
+  but the legs listed beneath it when expanded were still the original ones. They are
+  now that next occurrence's legs, versions and formulas applied. The browser's
+  Schedules list showed the original amount; it now shows the next occurrence's too.
+- **Date shortcut keys work in every desktop date field.** `+`, `-`, `[`, `]`, `t`,
+  and the other register shortcuts did nothing in date fields outside the register,
+  such as a schedule's first date, and typed the character instead: the key reached
+  the field's text before the shortcut could read it. They now change the date as
+  in the register, which applies them through the same code.
+- **A loan changed in a scenario computes its first payment.** A scenario's copy of a
+  formula schedule (a loan's) whose first date the weekend rule moves could not work
+  out that payment, and it numbered payments on its own; it now resolves each
+  payment as the book's schedule does.
+- **The Dashboard no longer counts pay or a bill entered early as still to come.** Its
+  bills and expected income took each schedule's next date from the calendar, so pay
+  entered four days ahead (already in the balance) was counted again as income to
+  arrive, and a bill paid early was still listed as due. They now read what is still
+  to come from the one function the due review uses.
 - **Jump to the other account's register.** A register's **Jump** opens the register
   of a transaction's other account (a split line's account, or the transaction's one
   other account) with the cursor on the same transaction, as GnuCash's Jump does. In

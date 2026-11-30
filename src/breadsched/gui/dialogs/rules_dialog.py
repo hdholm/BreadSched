@@ -21,6 +21,7 @@ from ...gen.services.categorization import (
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import clear_children, show_status
 from ..widgets.choice import bounded_dropdown
 from ..widgets.confirm import delete_button
 from ..widgets.date_entry import shown_date
@@ -101,7 +102,7 @@ class RulesDialog(BoundedWindow):
         """Reload the rules and the current proposals."""
         view = self.book.categorization_rules()
         rules = view.rules
-        _clear(self.rule_rows)
+        clear_children(self.rule_rows)
         for column, heading in enumerate(("Rule", "Matches", "Category")):
             label = Gtk.Label(label=heading, xalign=0)
             label.add_css_class("dim")
@@ -130,7 +131,7 @@ class RulesDialog(BoundedWindow):
 
         proposals = view.proposals
         self.proposal_checks = {}
-        _clear(self.proposal_rows)
+        clear_children(self.proposal_rows)
         headings = ("Accept", "Date", "Description", "Amount", "Category", "Rule", "Also")
         for column, heading in enumerate(headings):
             label = Gtk.Label(label=heading, xalign=1 if heading in {"Amount", "Rule"} else 0)
@@ -227,17 +228,5 @@ class RulesDialog(BoundedWindow):
         )
         return applied
 
-    def _message(self, text: str, error: bool) -> None:
-        self.status.set_text(text)
-        if error:
-            self.status.add_css_class("negative")
-        else:
-            self.status.remove_css_class("negative")
-
-
-def _clear(grid: Gtk.Grid) -> None:
-    child = grid.get_first_child()
-    while child is not None:
-        following = child.get_next_sibling()
-        grid.remove(child)
-        child = following
+    def _message(self, text: str, error: bool = False) -> None:
+        show_status(self.status, text, error)

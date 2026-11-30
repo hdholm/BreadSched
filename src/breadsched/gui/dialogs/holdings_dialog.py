@@ -11,17 +11,11 @@ from ...presentation import holding_cost_text, lot_move_text, lot_text, sale_tex
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import text_cell
 from ..widgets.date_entry import shown_date, shown_text
 from ..widgets.model_chart import ModelChartView
 
 __all__ = ["HoldingsDialog"]
-
-
-def _cell(text: str, *, numeric: bool = False) -> Gtk.Label:
-    label = Gtk.Label(label=text, xalign=1 if numeric else 0)
-    if numeric:
-        label.add_css_class("numeric")
-    return label
 
 
 def _money(value: Money | None) -> str:
@@ -95,11 +89,11 @@ class HoldingsDialog(BoundedWindow):
         self.body.append(self.summary)
         headings = ("Holding", "Shares", "Cost", "Market value", "Unrealized")
         for column, heading in enumerate(headings):
-            label = _cell(heading, numeric=column > 0)
+            label = text_cell(heading, numeric=column > 0)
             label.add_css_class("dim")
             self.summary.attach(label, column, 0, 1, 1)
         if not self.holdings:
-            self.summary.attach(_cell("No security holdings."), 0, 1, 5, 1)
+            self.summary.attach(text_cell("No security holdings."), 0, 1, 5, 1)
         for row, item in enumerate(self.holdings, start=1):
             for column, text in enumerate(
                 (
@@ -110,7 +104,7 @@ class HoldingsDialog(BoundedWindow):
                     _money(item.unrealized_gain),
                 )
             ):
-                self.summary.attach(_cell(text, numeric=column > 0), column, row, 1, 1)
+                self.summary.attach(text_cell(text, numeric=column > 0), column, row, 1, 1)
 
         self.details: list[Gtk.Expander] = []
         self.choose_buttons: list[Gtk.Button] = []
@@ -124,10 +118,10 @@ class HoldingsDialog(BoundedWindow):
             box.set_margin_start(18)
             expander.set_child(box)
             for lot in item.lots:
-                box.append(_cell(_capital(shown_text(lot_text(lot)))))
+                box.append(text_cell(_capital(shown_text(lot_text(lot)))))
             for sale in item.sales:
                 line = Gtk.Box(spacing=8)
-                line.append(_cell(_capital(shown_text(sale_text(sale)))))
+                line.append(text_cell(_capital(shown_text(sale_text(sale)))))
                 choose = Gtk.Button(label="Choose lots…")
                 choose.update_property(
                     [Gtk.AccessibleProperty.LABEL],
@@ -142,9 +136,9 @@ class HoldingsDialog(BoundedWindow):
                 self.choose_buttons.append(choose)
             for move in item.moves:
                 text = shown_text(lot_move_text(move, view.other_name(move.other_account)))
-                box.append(_cell(_capital(text)))
+                box.append(text_cell(_capital(text)))
             for problem in item.problems:
-                warning = _cell(problem)
+                warning = text_cell(problem)
                 warning.set_wrap(True)
                 warning.add_css_class("negative")
                 box.append(warning)

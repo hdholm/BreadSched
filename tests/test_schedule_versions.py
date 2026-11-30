@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from breadsched.cli.main import main
 from breadsched.gen.db.sqlite import SCHEMA_VERSION, DbSQLite
 from breadsched.gen.lib import (
     Account,
@@ -377,69 +376,48 @@ class TestSchema16:
         assert not {"amount_changes", "seasonal_amounts"} & set(json.loads(blob))
 
 
-def test_the_command_line_lists_adds_and_removes_versions(tmp_path, capsys):
-    path = tmp_path / "book.breadsched"
-    assert main(["init", str(path)]) == 0
-    db = DbSQLite()
-    db.load(str(path))
-    accounts = {db.full_name(a): a.handle for a in db.iter_accounts()}
-    with db.transaction("Rent") as txn:
-        db.add_scheduled(
-            ScheduledTransaction(
-                name="Rent",
-                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
-                splits=[
-                    ScheduledSplit(accounts["Expenses"], Money("1800")),
-                    ScheduledSplit(accounts["Assets"], Money("-1800")),
-                ],
-            ),
-            txn,
-        )
-    db.close()
-    capsys.readouterr()
+class TestTheListedOccurrence:
+    """A list shows each schedule as its next occurrence, a future change included."""
 
-    def run(*argv) -> dict:
-        assert main(["scheduled-versions", str(path), "Rent", *argv, "--json"]) == 0
-        return json.loads(capsys.readouterr().out)
+    def test_the_amount_and_every_leg_come_from_the_next_date(self, db, book):
+        from datetime import timedelta
 
-    assert run()["versions"] == []
-    # Without legs, a month's version starts as every leg base * 1.0.
-    december = run("--add", "month:dec")["versions"]
-    assert [(leg["formula"], leg.get("direction", 1)) for leg in december[0]["splits"]] == [
-        ("base * 1.0", 1),
-        ("base * 1.0", -1),
-    ]
-    added = run(
-        "--add",
-        "from:2027-01-01",
-        "--leg",
-        "Expenses=base * 1.1",
-        "--leg",
-        "Assets=-base * 1.1",
-    )["versions"]
-    assert [item["label"] for item in added] == ["from 2027-01-01", "every December"]
-    assert added[0]["account_names"] == ["Expenses", "Assets"]
-    assert run("--remove", "month:12")["versions"][0]["label"] == "from 2027-01-01"
-    assert main(["scheduled-versions", str(path), "Rent"]) == 0
-    text = capsys.readouterr().out
-    assert "from 2027-01-01" in text and "base * 1.1  (decrease)" in text
-    # Refusals: an unbalanced version, a missing version, and legs without --add.
-    assert (
-        main(
-            [
-                "scheduled-versions",
-                str(path),
-                "Rent",
-                "--add",
-                "once:2026-03-01",
-                "--leg",
-                "Expenses=10",
-                "--leg",
-                "Assets=-20",
-            ]
-        )
-        != 0
-    )
-    assert main(["scheduled-versions", str(path), "Rent", "--remove", "once:2026-03-01"]) != 0
-    assert main(["scheduled-versions", str(path), "Rent", "--leg", "Expenses=1"]) != 0
-    assert main(["scheduled-versions", str(path), "Rent", "--add", "weekly:3"]) != 0
+        from breadsched.gen.engine import schedule as schedule_engine
+
+        start = date.today() + timedelta(days=10)
+        rent = _rent(book, start=start)
+        rent.versions = [
+            _fixed("from", [(book.rent, "2000"), (book.checking, "-2000")], start=start)
+        ]
+        with db.transaction("Rent") as txn:
+            db.add_scheduled(rent, txn)
+        next_date = schedule_engine.next_dates(db, [rent])[rent.handle]
+        listed = schedule_engine.listed_date(rent, next_date)
+        assert listed == start
+        # The template says 1,800; the change in force by the next date says 2,000,
+        # and the legs a list shows beneath the amount agree with it.
+        assert rent.amount(when=listed) == Money("2000")
+        assert _values(rent, listed) == [Money("2000"), Money("-2000")]
+        # A schedule with no date left is shown as its last occurrence.
+        rent.recurrence = Recurrence(PeriodType.MONTH, start=date(2025, 1, 1), count=3)
+        assert schedule_engine.listed_date(rent, None) == date(2025, 3, 1)
+
+    def test_the_desktop_and_browser_lists_read_one_next_date(self, db, book):
+        """``schedules_view`` (the browser) and ``scheduled_page`` (the desktop)
+        carry the same ``schedule.next_dates``, estimates included."""
+        from datetime import timedelta
+
+        from breadsched.gen.services.schedule_editing import scheduled_page, schedules_view
+
+        posting = _rent(book, start=date.today() + timedelta(days=3))
+        estimate = _rent(book, start=date.today() - timedelta(days=90))
+        estimate.name, estimate.placeholder = "Groceries", True
+        with db.transaction("Schedules") as txn:
+            db.add_scheduled(posting, txn)
+            db.add_scheduled(estimate, txn)
+        browser = schedules_view(db).value
+        desktop = scheduled_page(db).value
+        assert browser is not None and desktop is not None
+        assert dict(browser.next_dates) == dict(desktop.next_dates)
+        assert browser.next_dates[estimate.handle] is not None
+        assert browser.next_dates[estimate.handle] >= date.today()

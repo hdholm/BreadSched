@@ -886,37 +886,26 @@ class RegisterView(BaseView):
         window.present()
         return window
 
-    def _refuse_matching(self, text: str) -> None:
+    def _refuse(self, title: str, text: str) -> None:
+        """A command that cannot act says why on the status line and in an alert:
+        it was chosen from a menu, and a line under the register is easy to miss."""
         self.set_entry_status(text, error=True)
         root = self.get_root()
-        Gtk.AlertDialog(message="Not matched to the plan", detail=text).show(
+        Gtk.AlertDialog(message=title, detail=text).show(
             root if isinstance(root, Gtk.Window) else None
         )
-        return None
+
+    def _refuse_matching(self, text: str) -> None:
+        self._refuse("Not matched to the plan", text)
 
     def _refuse_scheduling(self, text: str) -> None:
-        self.set_entry_status(text, error=True)
-        root = self.get_root()
-        Gtk.AlertDialog(message="No scheduled transaction made", detail=text).show(
-            root if isinstance(root, Gtk.Window) else None
-        )
-        return None
+        self._refuse("No scheduled transaction made", text)
 
     def _refuse_claim(self, text: str) -> None:
-        self.set_entry_status(text, error=True)
-        root = self.get_root()
-        Gtk.AlertDialog(message="Not tracked as an FSA claim", detail=text).show(
-            root if isinstance(root, Gtk.Window) else None
-        )
-        return None
+        self._refuse("Not tracked as an FSA claim", text)
 
     def _refuse_tracking(self, text: str) -> None:
-        self.set_entry_status(text, error=True)
-        root = self.get_root()
-        Gtk.AlertDialog(message="Not tracked as reimbursable", detail=text).show(
-            root if isinstance(root, Gtk.Window) else None
-        )
-        return None
+        self._refuse("Not tracked as reimbursable", text)
 
     def open_in_new_tab(self) -> None:
         """Open another register tab beside this one (#228)."""
