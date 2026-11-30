@@ -19,18 +19,18 @@ from __future__ import annotations
 import csv
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Literal
-from uuid import NAMESPACE_URL, uuid5
 
 from ...gen.db.sqlite import DbSQLite
 from ...gen.lib.money import Money
 from ...gen.utils.amount_input import (
     NumberFormat,
     detect_number_format,
-    parse_decimal_amount,
 )
 from ...gen.utils.logs import get_logger
+from .common import numeric_date, parse_amount, stable_handle
 from .duplicates import DuplicateGuard
 from .gnucash_common import ImportResult, ImportSink
 from .quotes import record_security_quote
@@ -62,11 +62,6 @@ def sniff(path: str | Path) -> bool:
     return any(line.startswith(("!Type:", "!Account")) for line in head.splitlines())
 
 
-def _stable_handle(kind: str, *parts: object) -> str:
-    text = "|".join(str(part) for part in parts)
-    return uuid5(NAMESPACE_URL, f"breadsched:qif:{kind}:{text}").hex
-
-
 def _date_parts(raw: str) -> tuple[str, str, str]:
     text = raw.strip().replace("'", "/").replace("-", "/")
     parts = [part.strip() for part in text.split("/") if part.strip()]
@@ -96,24 +91,9 @@ def _detect_date_format(values: list[str]) -> QifDateFormat | None:
 
 def _parse_date(raw: str, date_format: QifDateFormat) -> date:
     first, second, third = _date_parts(raw)
-    if len(first) == 4:
-        year, month, day = int(first), int(second), int(third)
-    else:
-        if date_format == "month-first":
-            month, day = int(first), int(second)
-        else:
-            day, month = int(first), int(second)
-        year = int(third)
-        if year < 100:
-            year += 2000 if year < 70 else 1900
-    return date(year, month, day)
-
-
-def _parse_amount(raw: str, number_format: NumberFormat) -> Money:
-    try:
-        return Money(parse_decimal_amount(raw, number_format))
-    except ValueError as exc:
-        raise ValueError(f"unrecognised QIF amount {raw!r}") from exc
+    return numeric_date(
+        first, second, third, day_first=date_format != "month-first", raw=raw, label="QIF date"
+    )
 
 
 def _date_texts(records: list[list[str]]) -> list[str]:
@@ -192,7 +172,7 @@ def _ensure_path(
     for index, piece in enumerate(pieces):
         leaf = index == len(pieces) - 1
         item_type = atype if leaf else ("EXPENSE" if atype == "EXPENSE" else "INCOME")
-        guid = _stable_handle("account", namespace, ":".join(pieces[: index + 1]), item_type)
+        guid = stable_handle("qif", "account", namespace, ":".join(pieces[: index + 1]), item_type)
         account = sink.account(guid, piece, item_type, current)
         current = account.handle
     if current is None:
@@ -209,7 +189,7 @@ def _ensure_source_account(
     atype = _QIF_TYPES.get(qif_type.casefold(), "BANK")
     parent_name = "Liabilities" if atype == "CREDIT" else "Assets"
     parent = _top_level(db, parent_name)
-    guid = _stable_handle("account", "source", name, atype)
+    guid = stable_handle("qif", "account", "source", name, atype)
     return sink.account(guid, name, atype, parent).handle
 
 
@@ -282,7 +262,7 @@ def _import_prices(
             continue
         symbol, raw_price, raw_date = (item.strip() for item in row[:3])
         try:
-            value = _parse_amount(raw_price, number_format)
+            value = parse_amount(raw_price, number_format, "QIF amount")
             quote_date = _parse_date(raw_date, date_format)
         except ValueError:
             sink.result.skip(
@@ -321,7 +301,9 @@ def _investment_transfer_key(
         return None
     try:
         post_date = _parse_date(fields.get("D", ""), date_format)
-        moved = abs(_parse_amount(fields.get("$") or fields.get("T") or "", number_format))
+        moved = abs(
+            parse_amount(fields.get("$") or fields.get("T") or "", number_format, "QIF amount")
+        )
     except ValueError:
         return None
     # Money entering the brokerage left the other account, and vice versa.
@@ -423,9 +405,9 @@ def import_book(
         investments = QifInvestments(
             sink,
             db,
-            handle=_stable_handle,
+            handle=partial(stable_handle, "qif"),
             category=category,
-            parse_amount=lambda raw: _parse_amount(raw, detected_format),
+            parse_amount=lambda raw: parse_amount(raw, detected_format, "QIF amount"),
             parse_date=lambda raw: _parse_date(raw, detected_date_format),
         )
         for record in securities:
@@ -469,12 +451,12 @@ def import_book(
             fields, split_rows = _transaction_fields(record)
             try:
                 post_date = _parse_date(fields.get("D", ""), detected_date_format)
-                amount = _parse_amount(fields.get("T", ""), detected_format)
+                amount = parse_amount(fields.get("T", ""), detected_format, "QIF amount")
             except ValueError as exc:
                 result.skip(
                     str(exc),
                     fields.get("P", fields.get("M", "transaction")),
-                    identity=_stable_handle("skipped", *record),
+                    identity=stable_handle("qif", "skipped", *record),
                     kind="transaction",
                 )
                 continue
@@ -503,12 +485,14 @@ def import_book(
             if split_rows:
                 for item in split_rows:
                     try:
-                        split_amount = _parse_amount(item.get("amount", ""), detected_format)
+                        split_amount = parse_amount(
+                            item.get("amount", ""), detected_format, "QIF amount"
+                        )
                     except ValueError as exc:
                         result.skip(
                             str(exc),
                             fields.get("P", "transaction"),
-                            identity=_stable_handle("skipped", *record),
+                            identity=stable_handle("qif", "skipped", *record),
                             kind="transaction",
                         )
                         raw_splits = []
@@ -540,7 +524,7 @@ def import_book(
             )
             occurrence = identity_counts.get(identity, 0) + 1
             identity_counts[identity] = occurrence
-            handle = _stable_handle("transaction", *identity, occurrence)
+            handle = stable_handle("qif", "transaction", *identity, occurrence)
             family.add(handle)
             kept = sink.keep_local_categories(handle, source_account, raw_splits)
             if kept is None:
