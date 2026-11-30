@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from .projection_result import MonthLedger, Projection
 
 __all__ = [
@@ -109,13 +109,6 @@ class StockBridge:
         }
 
 
-def _total(values) -> Money:
-    total = Money(0)
-    for value in values:
-        total = total + value
-    return total
-
-
 def _liability_movement(ledger: MonthLedger) -> Money:
     handles = set(ledger.opening_liabilities) | set(ledger.closing_liabilities)
     handles |= set(ledger.liability_movements) | set(ledger.debt_payments)
@@ -133,14 +126,14 @@ def range_bridges(ledgers: Sequence[MonthLedger]) -> tuple[StockBridge, ...]:
     if not ledgers:
         raise ValueError("a bridge needs at least one month")
     first, last = ledgers[0], ledgers[-1]
-    cash_flow = _total(item.cash_flow for item in ledgers)
-    cash_interest = _total(item.cash_interest for item in ledgers)
-    holding_flow = _total(_total(item.holding_movements.values()) for item in ledgers)
-    growth = _total(_total(item.investment_growth.values()) for item in ledgers)
-    contributions = _total(_total(item.holding_contributions.values()) for item in ledgers)
-    withdrawals = _total(_total(item.holding_withdrawals.values()) for item in ledgers)
-    debt_movement = _total(_liability_movement(item) for item in ledgers)
-    debt_interest = _total(_total(item.liability_interest.values()) for item in ledgers)
+    cash_flow = money_sum(item.cash_flow for item in ledgers)
+    cash_interest = money_sum(item.cash_interest for item in ledgers)
+    holding_flow = money_sum(money_sum(item.holding_movements.values()) for item in ledgers)
+    growth = money_sum(money_sum(item.investment_growth.values()) for item in ledgers)
+    contributions = money_sum(money_sum(item.holding_contributions.values()) for item in ledgers)
+    withdrawals = money_sum(money_sum(item.holding_withdrawals.values()) for item in ledgers)
+    debt_movement = money_sum(_liability_movement(item) for item in ledgers)
+    debt_interest = money_sum(money_sum(item.liability_interest.values()) for item in ledgers)
     open_worth = first.opening_cash + first.holdings_open - first.liabilities_open
     close_worth = last.closing_cash + last.holdings_close - last.liabilities_close
     cash = StockBridge(

@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import TypedDict
 
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from ..lib.recurrence import add_months
 from ..lib.scenario import Assumptions, Scenario
 from . import planning
@@ -92,19 +92,19 @@ class MonthLedger:
 
     @property
     def holdings_open(self) -> Money:
-        return _sum(self.opening_holdings.values())
+        return money_sum(self.opening_holdings.values())
 
     @property
     def holdings_close(self) -> Money:
-        return _sum(self.closing_holdings.values())
+        return money_sum(self.closing_holdings.values())
 
     @property
     def liabilities_open(self) -> Money:
-        return _sum(self.opening_liabilities.values())
+        return money_sum(self.opening_liabilities.values())
 
     @property
     def liabilities_close(self) -> Money:
-        return _sum(self.closing_liabilities.values())
+        return money_sum(self.closing_liabilities.values())
 
     def as_dict(self) -> dict[str, object]:
         """Structured representation suitable for CLI JSON and future UI detail."""
@@ -451,13 +451,6 @@ class Projection:
             ),
             "warnings": list(self.warnings),
         }
-
-
-def _sum(values) -> Money:
-    total = Money(0)
-    for value in values:
-        total = total + value
-    return total
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,6 +13,7 @@ and refuses ``float`` deliberately.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from functools import total_ordering
@@ -20,7 +21,7 @@ from math import gcd
 from numbers import Integral
 from typing import Any, overload
 
-__all__ = ["Money", "Rate", "ZERO"]
+__all__ = ["Money", "Rate", "ZERO", "money_sum", "optional_money_sum"]
 
 _US_GROUPED = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 
@@ -489,3 +490,18 @@ class Money:
 
 
 ZERO = Money(0)
+
+
+def money_sum(values: Iterable[Money]) -> Money:
+    """The total of ``values``: zero for none (``sum`` would start from the int 0)."""
+    total = Money(0)
+    for value in values:
+        total = total + value
+    return total
+
+
+def optional_money_sum(values: Iterable[Money | None]) -> Money | None:
+    """The total of the values present, or None when there are none (a column of
+    "not applicable" cells totals "not applicable", not zero)."""
+    present = [value for value in values if value is not None]
+    return money_sum(present) if present else None

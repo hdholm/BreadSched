@@ -220,14 +220,6 @@ class ReviewDetail:
     splits: tuple[ReviewSplit, ...] = ()
 
 
-def _gross(transaction: Transaction) -> Money:
-    total = Money(0)
-    for split in transaction.splits:
-        if split.value > 0:
-            total = total + split.value
-    return total
-
-
 def _pending(
     db: DbSQLite, transaction: Transaction, class_of: ClassOf | None = None
 ) -> PendingActual:
@@ -245,7 +237,7 @@ def _pending(
         transaction.handle,
         transaction.post_date,
         transaction.description,
-        _gross(transaction),
+        transaction.gross(),
         names(True),
         names(False),
         transaction.notes,

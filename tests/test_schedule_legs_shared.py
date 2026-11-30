@@ -47,7 +47,11 @@ def test_a_scenario_copy_of_a_loan_computes_its_first_payment_as_the_original():
     book = _loan()
     copy = ScenarioSchedule.from_scheduled(book)
     assert book.context(START)["period"] == copy.context(START)["period"] == 1
-    assert copy.resolved_splits(START) == book.resolved_splits(START) == [
-        ("expense", Money("101")),
-        ("checking", Money("-101")),
-    ]
+    assert (
+        copy.resolved_splits(START)
+        == book.resolved_splits(START)
+        == [
+            ("expense", Money("101")),
+            ("checking", Money("-101")),
+        ]
+    )

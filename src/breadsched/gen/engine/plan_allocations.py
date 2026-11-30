@@ -137,14 +137,6 @@ def allocate_posted(transaction: Transaction, class_of: ClassOf) -> Transaction:
     )
 
 
-def _gross(transaction: Transaction) -> Money:
-    total = Money(0)
-    for split in transaction.splits:
-        if split.value > 0:
-            total = total + split.value
-    return total
-
-
 def _parts(transaction: Transaction, class_of: ClassOf) -> Iterable[tuple[str, OccurrenceActual]]:
     allocated: dict[str, Money] = defaultdict(lambda: Money(0))
     snapshot: dict[str, PlanAllocation] = {}
@@ -154,7 +146,7 @@ def _parts(transaction: Transaction, class_of: ClassOf) -> Iterable[tuple[str, O
             allocated[item.occurrence] += abs(item.amount)
             snapshot.setdefault(item.occurrence, item)
             by_account[item.occurrence][split.account] += item.amount
-    gross = _gross(transaction)
+    gross = transaction.gross()
     whole_key = linked_key(transaction)
     if not allocated:
         if whole_key is not None:
