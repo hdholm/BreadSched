@@ -138,6 +138,9 @@ class SchedulesView:
     accounts: tuple[AccountChoice, ...]
     #: Full names of the accounts the definitions use, by handle.
     names: Mapping[str, str] = field(default_factory=dict)
+    #: Each saved definition's next date, by handle, as :class:`ScheduledPage` has it
+    #: (``schedule.next_dates``); a list prices the schedule there.
+    next_dates: Mapping[str, date | None] = field(default_factory=dict)
 
 
 def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]:
@@ -183,6 +186,7 @@ def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]
         SchedulesView(
             definitions=definitions,
             next={item.handle: next_occurrence(db, item.handle) for item in saved},
+            next_dates=schedule_engine.next_dates(db, saved),
             payments=payments,
             upcoming=upcoming,
             accounts=accounts,

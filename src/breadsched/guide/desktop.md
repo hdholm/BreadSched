@@ -721,8 +721,9 @@ heading counts what is overdue and what is to be entered or reminded in advance.
 **Commitments and account payments** and **Estimates** list the definitions: what
 recurs, how often, and its next date and amount (for one that posts, the next
 occurrence still to enter or skip, so one already entered ahead, or matched to a
-transaction, is behind it). Selecting a definition opens its
-splits beneath it. Upcoming used to be a view of its own; a book that had it in a
+transaction, is behind it). The amount is that occurrence's, with any change in
+force by then, and selecting a definition opens that occurrence's splits beneath it,
+so they add up to the amount shown. Upcoming used to be a view of its own; a book that had it in a
 tab reopens Scheduled there.
 
 One row is selected across the three tables, and the toolbar, the Actions menu, and

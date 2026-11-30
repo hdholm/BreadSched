@@ -1129,6 +1129,46 @@ class TestItServes:
         assert payload["code"] == "loan.name.required"
         assert payload["fields"] == ["name"]
 
+    def test_the_list_prices_a_schedule_at_its_next_date_with_its_changes(self, client):
+        """A change in force by the next date is the amount listed, as on the desktop."""
+        from breadsched.gen.lib import ScheduledVersion
+
+        db = client.database
+        rent = db.get_account_by_name("Expenses:Rent")
+        checking = next(a for a in db.iter_accounts() if a.name.endswith("Checking"))
+        assert rent is not None and checking is not None
+        start = date.today() + timedelta(days=10)
+        lease = ScheduledTransaction(
+            name="Lease with a raise",
+            recurrence=Recurrence(PeriodType.MONTH, start=start),
+            splits=[
+                ScheduledSplit(rent.handle, Money("1800")),
+                ScheduledSplit(checking.handle, Money("-1800")),
+            ],
+            versions=[
+                ScheduledVersion(
+                    "from",
+                    [
+                        ScheduledSplit(rent.handle, Money("2000")),
+                        ScheduledSplit(checking.handle, Money("-2000")),
+                    ],
+                    start=start,
+                )
+            ],
+        )
+        with db.transaction("Lease") as txn:
+            db.add_scheduled(lease, txn)
+        before = db.get_scheduled(lease.handle).versions
+        _status, data = client.get("/api/scheduled")
+        listed = next(item for item in data["definitions"] if item["handle"] == lease.handle)
+        assert Money(listed["listed_amount"]) == Money("2000")
+        # The editor is given the template's own amount, which a save keeps.
+        assert Money(listed["amount"]) == Money("1800")
+        assert listed["next"]["date"] == start.isoformat()
+        assert Money(listed["next"]["amount"]) == Money("2000")
+        # Reading the list changes nothing stored.
+        assert db.get_scheduled(lease.handle).versions == before
+
     def test_a_schedules_number_tags_and_notes_are_edited_and_listed(self, client):
         """Schema 15: what every posting carries is part of the schedule editor."""
         db = client.database
@@ -1618,6 +1658,8 @@ class TestItServes:
         item = next(row for row in refreshed["definitions"] if row["handle"] == handle)
         assert item["name"] == "Internet service"
         assert Money(item["amount"]) == Money("110.00")
+        # Its six dates are past, so the list shows its last (July's, at 140).
+        assert Money(item["listed_amount"]) == Money("140.00")
         assert item["placeholder"] is True
         assert item["auto"] is False
         assert item["growth_policy"] == "none"

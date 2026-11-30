@@ -124,7 +124,7 @@ async function showScheduled() {
             `Read-only: ${s.unsupported_reason}`)
         : null),
     el("td", { class: "muted" }, s.frequency),
-    el("td", { class: "num" }, money(s.amount)),
+    el("td", { class: "num" }, money(s.listed_amount)),
     el("td", { class: "muted" }, s.account_linked ? "account" :
       (s.placeholder ? "estimate" : (s.auto ? "automatic" : "manual"))),
     el("td", { class: "muted" }, s.enabled ? "enabled" : "disabled"),

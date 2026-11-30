@@ -324,7 +324,8 @@ on a balanced statement; it can now. See
 
 ## Scheduled activity
 
-In **Scheduled**, enter a name, category, funding account, amount, and recurrence to
+**Scheduled** lists each definition with how often it recurs and the amount of its
+next occurrence, with any change in force by then. In **Scheduled**, enter a name, category, funding account, amount, and recurrence to
 create a fixed schedule. **Repeats** is **Every** a number and a unit (days, weeks,
 months, months on the same weekday or last weekday, or years), or twice a month or
 once; the first due date sets the day, and an amount may be a calculation such as

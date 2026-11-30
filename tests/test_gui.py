@@ -4013,6 +4013,41 @@ class TestScheduledDetail:
         # Each amount beside its account.
         assert "1,800.00" in summary
 
+    def test_the_legs_beneath_a_schedule_are_its_next_occurrence(self, app, window, populated_book):
+        """A change in force by the next date shows in the amount and in every leg
+        beneath it, not the template's figures."""
+        from datetime import timedelta
+
+        from breadsched.gen.lib import ScheduledVersion
+
+        app.open_book(populated_book)
+        rent = app.db.get_account_by_name("Expenses:Rent")
+        bank = app.db.get_account_by_name("Assets:Checking Account")
+        assert rent is not None and bank is not None
+        start = date.today() + timedelta(days=10)
+        lease = ScheduledTransaction(
+            name="Lease with a raise",
+            recurrence=Recurrence(PeriodType.MONTH, start=start),
+            splits=[ScheduledSplit(rent.handle, Money("1800")),
+                    ScheduledSplit(bank.handle, Money("-1800"))],
+            versions=[ScheduledVersion(
+                "from",
+                [ScheduledSplit(rent.handle, Money("2000")),
+                 ScheduledSplit(bank.handle, Money("-2000"))],
+                start=start,
+            )],
+        )  # fmt: skip
+        with app.db.transaction("Lease") as txn:
+            app.db.add_scheduled(lease, txn)
+        window.show_category("scheduled")
+        view = window._views["scheduled"]
+        view.refresh()
+        assert view._amount_of(lease) == "2,000.00"
+        store = view._split_children(lease)
+        legs = [store.get_item(i).payload.amount_text() for i in range(store.get_n_items())]
+        assert legs == ["2,000.00", "(2,000.00)"]
+        assert "1,800.00" not in view._splits_summary(lease)
+
     def test_a_schedule_without_splits_says_so(self, app, window, populated_book):
         from breadsched.gen.lib import ScheduledTransaction
 
@@ -4955,7 +4990,7 @@ class TestScheduleEntry:
         window.show_category("scheduled")
         view = window._views["scheduled"]
         assert Money(view._amount_of(source).replace(",", "")) > 0
-        split_row = ScheduleSplitRow(source.splits[0], source, {}, view._listed_date(source))
+        split_row = ScheduleSplitRow(source.legs_at(view._listed_date(source))[0], {})
         assert "=ppmt(" in split_row.amount_text()
         assert "unusable formula" not in caplog.text
 

@@ -302,7 +302,12 @@ schedule's occurrences up to its `advance_days` ahead, never a reminder. The sch
 refuses either day count outside 0–999. `resolve_next` enters or skips the one
 occurrence `schedule.next_pending` returns (the first after `last_posted` not
 already skipped or posted, however far ahead), refusing a stale date, a deferral,
-or a schedule with nothing left, through the same write as `resolve_due`. A decision names only a schedule handle, a date, and post, skip, or
+or a schedule with nothing left, through the same write as `resolve_due`. A list of
+schedules (the desktop's Scheduled, the browser's Schedules) shows each at
+`schedule.listed_date`: its next date from `schedule.next_dates` (which both
+`ScheduledPage` and `SchedulesView` carry), or its last occurrence when none is
+left; its amount and the legs listed beneath it are that occurrence's `legs_at`,
+versions and formulas applied. A decision names only a schedule handle, a date, and post, skip, or
 defer. `resolve_due` recomputes the currently due set immediately before writing
 and refuses a whole batch that names a date no longer due, a missing schedule, or
 the same date twice, so a stale GTK window, browser page, or script cannot post an

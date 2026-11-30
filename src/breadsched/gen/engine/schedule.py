@@ -22,6 +22,7 @@ from ..lib.commodity import CommodityPrice
 from ..lib.formula import FormulaError, evaluate
 from ..lib.money import Money
 from ..lib.recurrence import PeriodType, Recurrence, add_months
+from ..lib.schedule_versions import ResolvedLeg
 from ..lib.scheduled import ScheduledSplit, ScheduledTransaction
 from ..lib.transaction import Split, Transaction
 from . import card_payment
@@ -33,6 +34,7 @@ __all__ = [
     "payments_ledger",
     "first_pending",
     "next_dates",
+    "listed_date",
     "pending_occurrences",
     "AccountPaymentDefinition",
     "AccountPaymentOccurrence",
@@ -551,6 +553,12 @@ class AccountPaymentDefinition:
 
     def amount(self, *_args, **_kwargs) -> Money:
         return self.amount_due
+
+    def legs_at(self, when: date | None = None) -> list[ResolvedLeg]:
+        """The payment's two legs, as a saved schedule's :meth:`legs_at` gives its own."""
+        return [
+            ResolvedLeg(split, split.amount or Money(0), "card balance") for split in self.splits
+        ]
 
 
 @dataclass(slots=True)
@@ -1122,6 +1130,17 @@ def next_dates(
         pending = first_pending(db, schedule, today, after=after, ledger=ledger)
         found[schedule.handle] = pending.when if pending is not None else None
     return found
+
+
+def listed_date(schedule: ScheduledTransaction, next_date: date | None) -> date:
+    """The date a list of schedules prices ``schedule`` at, and shows its legs as of:
+    its next date (:func:`next_dates`), or, with none left, its last occurrence.
+
+    The amount and every leg come from that one occurrence, versions and formulas
+    applied (``schedule.legs_at``), so a change taking effect by the next date shows in
+    both, in the desktop and the browser alike.
+    """
+    return next_date or schedule.recurrence.last_occurrence() or schedule.recurrence.start
 
 
 def post_due(

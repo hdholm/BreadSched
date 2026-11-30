@@ -21,6 +21,11 @@ GitHub releases.
   command-line guide is gone too: the overview's new **Command line** section
   describes every command that is left, and `breadsched guide` offers `overview`,
   `desktop`, and `web`.
+- **The legs under a schedule match its amount.** In the desktop Scheduled list, a
+  schedule with a change taking effect by its next date showed the changed amount,
+  but the legs listed beneath it when expanded were still the original ones. They are
+  now that next occurrence's legs, versions and formulas applied. The browser's
+  Schedules list showed the original amount; it now shows the next occurrence's too.
 - **A loan changed in a scenario computes its first payment.** A scenario's copy of a
   formula schedule (a loan's) whose first date the weekend rule moves could not work
   out that payment, and it numbered payments on its own; it now resolves each
