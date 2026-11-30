@@ -59,8 +59,24 @@ echo "new book in sandbox: $new_doc"
 
 # Save: a new book created through the portal is the real file on the host.
 run sample "$new_doc" --as-of 2026-09-15
-run add "$new_doc" --description "Through the portal" \
-  --from Checking --to Groceries --amount 1.25 --date 2026-09-15
+# A write through the portal: import a one-transaction statement written in the
+# sandbox, with the same command a user runs.
+flatpak run --user --unshare=network --command=python3 "$app" - "$new_doc" <<'PY'
+import sys
+import tempfile
+from pathlib import Path
+
+from breadsched.cli.main import main
+
+with tempfile.TemporaryDirectory() as folder:
+    statement = Path(folder) / "statement.qif"
+    statement.write_text(
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD09/15/2026\nT-1.25\n"
+        "PThrough the portal\nLGroceries\n^\n",
+        encoding="utf-8",
+    )
+    sys.exit(main(["import", sys.argv[1], str(statement), "--no-infer"]))
+PY
 run verify "$new_doc"
 test -s "$new_book"
 
