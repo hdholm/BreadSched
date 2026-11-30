@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.11.30.1
+
+The fourteenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.30.0 still opens a book this version has used.
+
 - **A scenario estimate with formulas saves its edits.** In the desktop, Save on a
   scenario's own estimate whose amounts are formulas (a share sale priced by
   `price`, say) did nothing: it expected a baseline schedule the estimate replaced.
