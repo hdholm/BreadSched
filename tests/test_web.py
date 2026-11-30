@@ -5331,6 +5331,9 @@ class TestScenarioManagementPage:
         _status, body, _headers = page_scripts(client)
         page = body.decode()
         assert '"Manage scenarios…"' in page
+        # Projection links to the same scenario list as Plan.
+        projection = page[page.index("async function showProjection") :]
+        assert 'switchTo("Scenarios")' in projection[: projection.index("assumptionInputs(")]
         assert "async function showScenarios" in page
         assert "Inherit assumptions from" in page
         assert "inherits everything from its parent" in page

@@ -6071,6 +6071,27 @@ class TestDerivedPlanView:
         assert reloaded.assumption_sources()["income_growth"] == "Inherited future"
         assert reloaded.effective_assumptions().income_growth == Decimal("0.0125")
 
+    def test_projection_actions_open_the_scenario_manager(self, app, window, populated_book):
+        """Manage Scenarios… is in Projection's Actions menu as well as Plan's."""
+        from breadsched.gui.dialogs.scenario_manager_dialog import ScenarioManagerDialog
+
+        app.open_book(populated_book)
+        window.show_category("projection")
+        labels = _menu_labels(app.get_menubar())
+        assert labels["win.projection-manage-scenarios"] == "_Manage Scenarios…"
+        before = list(Gtk.Window.list_toplevels())
+        window.lookup_action("projection-manage-scenarios").activate(None)
+        opened = [
+            w
+            for w in Gtk.Window.list_toplevels()
+            if isinstance(w, ScenarioManagerDialog) and all(w is not old for old in before)
+        ]
+        try:
+            assert len(opened) == 1
+        finally:
+            for dialog in opened:
+                dialog.destroy()
+
     def test_holdings_show_cost_basis_lots_and_gains(self, app, window, populated_book):
         from breadsched.gen.lib import Account, AccountType, Commodity, Split, Transaction
         from breadsched.gui.dialogs.holdings_dialog import HoldingsDialog

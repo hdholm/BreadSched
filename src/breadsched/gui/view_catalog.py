@@ -521,6 +521,9 @@ VIEW_ACTIONS: dict[str, tuple[ViewAction, ...]] = {
             True,
             caption="Save Scenario",
         ),
+        # The Plan's scenario list, also here; in the menu only, so the toolbar
+        # stays as narrow as a small screen needs.
+        ViewAction("manage-scenarios", "_Manage Scenarios…", "_on_manage_scenarios"),
         ViewAction(
             "export",
             "E_xport Projection…",

@@ -996,6 +996,26 @@ def test_a_scenario_projection_opens_in_its_own_browser_tab(page, served):
     assert other.evaluate(picked) == "Sabbatical"
 
 
+def test_projection_opens_manage_scenarios_on_its_scenario(page, served):
+    from breadsched.gen.lib import Scenario
+
+    db, httpd = served
+    scenario = Scenario(name="Sabbatical year", start=date.today().replace(day=1), years=3)
+    with db.transaction("Scenario") as txn:
+        db.add_scenario(scenario, txn)
+    page.goto(f"http://127.0.0.1:{httpd.server_port}/?view=Projection#token={httpd.token}")
+    page.wait_for_selector("summary:has-text('How the projection reconciles')")
+    page.locator("select[name=scenario]").select_option(label="Sabbatical year")
+    page.wait_for_function(
+        f"() => document.querySelector('select[name=scenario]')?.value === '{scenario.handle}'"
+    )
+    page.get_by_role("button", name="Manage scenarios…").click()
+    page.wait_for_selector("h2:has-text('Manage scenarios')")
+    # The list opens on the scenario the Projection showed.
+    chosen = page.locator(".toolbar select").first
+    assert chosen.evaluate("(select) => select.selectedOptions[0].text") == "Sabbatical year"
+
+
 def test_projection_shows_how_each_balance_reconciles(page, served):
     _db, httpd = served
     page.goto(f"http://127.0.0.1:{httpd.server_port}/?view=Projection#token={httpd.token}")

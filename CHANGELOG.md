@@ -8,6 +8,10 @@ GitHub releases.
 
 ## Unreleased
 
+- **Manage scenarios from the Projection.** The desktop Projection's Actions menu
+  and the browser's Projection now have **Manage Scenarios…**, which opens the same
+  scenario manager as the Plan's.
+
 ## 2026.11.30.0
 
 The thirteenth beta, published as a GitHub pre-release; its Windows installer and Linux

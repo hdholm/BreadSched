@@ -871,6 +871,8 @@ scenario's cash lasts longer.
 
 Projection runs longer calculations in the background and lets you cancel them.
 Use **New Scenario** and **Scenarios** in Plan, and **Compare** in Projection.
+Projection's **Actions → Manage Scenarios…** opens the same scenario manager as
+**Scenarios** in Plan.
 **Save Scenario** in Projection keeps the assumptions shown: in the scenario shown,
 or, for the Base scenario, as a new scenario you name. In Plan, **Add Estimate**,
 **Alter**, and **Suppress** (toolbar icons, or **Actions → Add Scenario Estimate…**,

@@ -714,6 +714,14 @@ class ProjectionView(BaseView):
         dialog.actions(box, dismiss="Cancel", primary=apply_button)
         dialog.present()
 
+    def _on_manage_scenarios(self, _button) -> None:
+        """The Plan's Manage Scenarios window; this view redraws as it saves."""
+        if self.db is None:
+            return
+        from ..dialogs.scenario_manager_dialog import ScenarioManagerDialog
+
+        ScenarioManagerDialog(self.get_root(), self.db, self.manager).present()
+
     def _on_save_clicked(self, _button) -> None:
         if self.db is None:
             return
