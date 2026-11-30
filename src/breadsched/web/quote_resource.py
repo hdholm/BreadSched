@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ..api.fields import text_field
 from ..gen.services.quotes import SetQuoteSource, StoreQuotes
 from ..gen.utils.settings import Settings
 from ..plugins.quotes import (
@@ -38,13 +39,6 @@ def make_fetcher(key: str) -> Any:
     return OnlineQuotes(alphavantage_key=key or None)
 
 
-def _text(payload: Mapping[str, Any], key: str) -> str:
-    value = payload.get(key, "")
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
 def quotes(api: Api) -> dict[str, object]:
     info = finance_quote_info()
     return {
@@ -68,15 +62,18 @@ def quotes(api: Api) -> dict[str, object]:
 
 def quote_source_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     source = api.book.set_quote_source(
-        SetQuoteSource(_text(payload, "commodity"), _text(payload, "source"))
+        SetQuoteSource(
+            text_field(payload, "commodity", default=""),
+            text_field(payload, "source", default=""),
+        )
     )
     return {"source": source, "warning": quote_source_warning(source, finance_quote_info())}
 
 
 def quote_key_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    if not save_alphavantage_key(settings(), _text(payload, "key")):
+    if not save_alphavantage_key(settings(), text_field(payload, "key", default="")):
         raise ValueError("the Alpha Vantage key could not be saved")
-    return {"alphavantage_key": bool(_text(payload, "key").strip())}
+    return {"alphavantage_key": bool(text_field(payload, "key", default="").strip())}
 
 
 def quotes_update(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:

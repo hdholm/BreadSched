@@ -33,6 +33,7 @@ from ..gen.services import (
     TransactionSplitInput,
 )
 from .contract import to_json
+from .fields import optional_text, text_field
 from .transaction_codec import split_input_from_json, split_input_json
 
 __all__ = [
@@ -145,15 +146,6 @@ def _object(data: Any, name: str) -> Mapping[str, Any]:
     return data
 
 
-def _text(data: Mapping[str, Any], key: str, *, optional: bool = False) -> Any:
-    value = data.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
 def _ledger_splits(data: Mapping[str, Any]) -> tuple[TransactionSplitInput, ...] | None:
     value = data.get("ledger_splits")
     if value is None:
@@ -242,13 +234,13 @@ def _skipped(data: Mapping[str, Any]) -> tuple[date, ...]:
 def _split(raw: Any) -> FixedSplitInput:
     item = _object(raw, "additional split")
     return FixedSplitInput(
-        account=_text(item, "account"),
+        account=text_field(item, "account"),
         amount=_money(item.get("amount"), "amount"),
         planning_flow=_choice(PlanningFlowKind, item.get("planning_flow"), "planning_flow"),
         investment_activity=_choice(
             InvestmentActivityKind, item.get("investment_activity"), "investment_activity"
         ),
-        memo=_text(item, "memo"),
+        memo=text_field(item, "memo"),
         opposite_direction=_flag(item, "opposite_direction"),
     )
 
@@ -264,10 +256,10 @@ def fixed_request_from_json(data: Any) -> SaveFixedSchedule:
     direction = _whole(item, "category_ledger_direction")
     return SaveFixedSchedule(
         FixedScheduleInput(
-            name=_text(item, "name"),
+            name=text_field(item, "name"),
             recurrence=_recurrence(item),
-            category=_text(item, "category"),
-            funding=_text(item, "funding"),
+            category=text_field(item, "category"),
+            funding=text_field(item, "funding"),
             amount=_money(item.get("amount"), "amount"),
             category_planning_flow=_choice(
                 PlanningFlowKind, item.get("category_planning_flow"), "category_planning_flow"
@@ -280,8 +272,8 @@ def fixed_request_from_json(data: Any) -> SaveFixedSchedule:
             ),
             category_ledger_direction=direction,
             additional_splits=_parts(item, "additional_splits", _split),
-            category_memo=_text(item, "category_memo"),
-            funding_memo=_text(item, "funding_memo"),
+            category_memo=text_field(item, "category_memo"),
+            funding_memo=text_field(item, "funding_memo"),
             enabled=_flag(item, "enabled"),
             auto_create=_flag(item, "auto_create"),
             placeholder=_flag(item, "placeholder"),
@@ -291,12 +283,12 @@ def fixed_request_from_json(data: Any) -> SaveFixedSchedule:
             estimate_evidence=evidence,
             advance_days=_whole(item, "advance_days"),
             remind_days=_whole(item, "remind_days"),
-            num=_text(item, "num", optional=True),
-            notes=_text(item, "notes", optional=True),
+            num=optional_text(item, "num"),
+            notes=optional_text(item, "notes"),
             tags=_tags(item),
             ledger_splits=_ledger_splits(item),
         ),
-        existing_handle=_text(outer, "existing_handle", optional=True),
+        existing_handle=optional_text(outer, "existing_handle"),
         source=_source_from(outer),
     )
 
@@ -314,8 +306,8 @@ def formula_request_from_json(data: Any) -> FormulaScheduleInput:
         raise ValueError("each variable is text")
     policy = _choice(ScheduleGrowthPolicy, item.get("growth_policy"), "growth_policy")
     return FormulaScheduleInput(
-        existing_handle=_text(item, "existing_handle", optional=True),
-        name=_text(item, "name"),
+        existing_handle=optional_text(item, "existing_handle"),
+        name=text_field(item, "name"),
         recurrence=_recurrence(item),
         formulas=formulas,
         variables={str(key): str(value) for key, value in variables_raw.items()},
@@ -332,7 +324,7 @@ def formula_request_from_json(data: Any) -> FormulaScheduleInput:
         ),
         advance_days=_whole(item, "advance_days"),
         remind_days=_whole(item, "remind_days"),
-        num=_text(item, "num", optional=True),
-        notes=_text(item, "notes", optional=True),
+        num=optional_text(item, "num"),
+        notes=optional_text(item, "notes"),
         tags=_tags(item),
     )

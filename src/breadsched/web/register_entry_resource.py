@@ -16,6 +16,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..api import ApiError
+from ..api.fields import optional_text, text_field
 from ..gen.engine.cost_basis import shares_text
 from ..gen.lib.amount import Amount
 from ..gen.lib.money import Money
@@ -30,15 +31,6 @@ from .controls import input_money
 
 if TYPE_CHECKING:
     from .context import Api
-
-
-def _text(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> str | None:
-    value = payload.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
 
 
 def _quantity(api: Api, account: str, raw: object, source) -> Amount | None:
@@ -83,9 +75,9 @@ def register_entry_save(api: Api, payload: Mapping[str, Any]) -> dict[str, objec
     an account that holds a security also gives its signed share ``quantity``
     as decimal text (#323); left as the stored split's shares, it keeps them exactly.
     """
-    handle = _text(payload, "handle", optional=True) or None
+    handle = optional_text(payload, "handle") or None
     existing = _stored(api, handle) if handle is not None else None
-    raw_date = _text(payload, "date") or ""
+    raw_date = text_field(payload, "date") or ""
     try:
         when = date.fromisoformat(raw_date.strip())
     except ValueError:
@@ -102,8 +94,8 @@ def register_entry_save(api: Api, payload: Mapping[str, Any]) -> dict[str, objec
     sources = {split.handle: split for split in existing.splits} if existing is not None else {}
     splits: list[TransactionSplitInput] = []
     for item in raw_splits:
-        account = _text(item, "account") or ""
-        split_handle = _text(item, "handle", optional=True) or None
+        account = text_field(item, "account") or ""
+        split_handle = optional_text(item, "handle") or None
         source = sources.get(split_handle or "")
         raw_value = item.get("value")
         if isinstance(raw_value, list):
@@ -125,7 +117,7 @@ def register_entry_save(api: Api, payload: Mapping[str, Any]) -> dict[str, objec
                 account,
                 Amount(value, currency),
                 handle=split_handle if existing is not None else None,
-                memo=(_text(item, "memo", optional=True) or "").strip(),
+                memo=(optional_text(item, "memo") or "").strip(),
                 planning_flow=source.planning_flow if source is not None else None,
                 investment_activity=source.investment_activity if source is not None else None,
                 quantity=quantity,
@@ -134,8 +126,8 @@ def register_entry_save(api: Api, payload: Mapping[str, Any]) -> dict[str, objec
     request = SaveTransaction(
         TransactionInput(
             post_date=when,
-            description=(_text(payload, "description") or "").strip(),
-            num=(_text(payload, "num", optional=True) or "").strip(),
+            description=(text_field(payload, "description") or "").strip(),
+            num=(optional_text(payload, "num") or "").strip(),
             notes=existing.notes if existing is not None else "",
             currency=currency,
             splits=tuple(splits),
@@ -150,7 +142,7 @@ def register_entry_save(api: Api, payload: Mapping[str, Any]) -> dict[str, objec
 def register_cleared_toggle(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """The R column: mark one split cleared or not cleared through the book server."""
     request = ToggleCleared(
-        transaction=_text(payload, "transaction") or "",
-        split=_text(payload, "split") or "",
+        transaction=text_field(payload, "transaction") or "",
+        split=text_field(payload, "split") or "",
     )
     return {"reconcile": api.book.toggle_cleared(request).value}

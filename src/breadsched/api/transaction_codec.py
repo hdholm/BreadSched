@@ -26,6 +26,7 @@ from ..gen.services import (
     TransactionSplitInput,
 )
 from .contract import to_json
+from .fields import optional_text, text_field
 
 __all__ = [
     "save_transaction_from_json",
@@ -98,15 +99,6 @@ def _object(data: Any, name: str) -> Mapping[str, Any]:
     return data
 
 
-def _text(data: Mapping[str, Any], key: str, *, optional: bool = False) -> Any:
-    value = data.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
 def _date(raw: Any, key: str) -> date:
     if not isinstance(raw, str):
         raise ValueError(f"{key} must be a date (YYYY-MM-DD)")
@@ -124,7 +116,7 @@ def _amount_from(raw: Any, key: str, *, optional: bool = False) -> Amount | None
     if not isinstance(value, str):
         raise ValueError(f"{key} value must be a decimal amount in text")
     try:
-        return Amount(Money(value), _text(item, "commodity"))
+        return Amount(Money(value), text_field(item, "commodity"))
     except (ArithmeticError, TypeError, ValueError):
         raise ValueError(f"{key} is not an amount") from None
 
@@ -148,11 +140,11 @@ def _split(raw: Any) -> TransactionSplitInput:
     value = _amount_from(item.get("value"), "value")
     assert value is not None
     return TransactionSplitInput(
-        account=_text(item, "account"),
+        account=text_field(item, "account"),
         value=value,
         quantity=_amount_from(item.get("quantity"), "quantity", optional=True),
-        handle=_text(item, "handle", optional=True),
-        memo=_text(item, "memo"),
+        handle=optional_text(item, "handle"),
+        memo=text_field(item, "memo"),
         planning_flow=_choice(PlanningFlowKind, item.get("planning_flow"), "planning_flow"),
         investment_activity=_choice(
             InvestmentActivityKind, item.get("investment_activity"), "investment_activity"
@@ -173,11 +165,11 @@ def transaction_input_from_json(data: Any) -> TransactionInput:
         raise ValueError("tags must be a list of text")
     return TransactionInput(
         post_date=_date(item.get("post_date"), "post_date"),
-        description=_text(item, "description"),
+        description=text_field(item, "description"),
         splits=tuple(_split(split) for split in splits),
-        num=_text(item, "num"),
-        notes=_text(item, "notes"),
-        currency=_text(item, "currency", optional=True),
+        num=text_field(item, "num"),
+        notes=text_field(item, "notes"),
+        currency=optional_text(item, "currency"),
         investment_activity=_choice(
             InvestmentActivityKind, item.get("investment_activity"), "investment_activity"
         ),
@@ -195,8 +187,8 @@ def save_transaction_from_json(data: Any) -> SaveTransaction:
         claim_item = _object(claim, "claim_attachment")
         start = claim_item.get("funding_year_start")
         attachment = ClaimAttachment(
-            _text(claim_item, "claim"),
-            _text(claim_item, "role"),
+            text_field(claim_item, "claim"),
+            text_field(claim_item, "role"),
             None if start is None else _date(start, "funding_year_start"),
         )
     raw_source = outer.get("source")
@@ -208,7 +200,7 @@ def save_transaction_from_json(data: Any) -> SaveTransaction:
             raise ValueError(f"source is not valid: {exc}") from None
     return SaveTransaction(
         definition,
-        existing_handle=_text(outer, "existing_handle", optional=True),
+        existing_handle=optional_text(outer, "existing_handle"),
         claim_attachment=attachment,
         source=source,
     )

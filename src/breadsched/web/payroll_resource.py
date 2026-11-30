@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from ..api.fields import date_field, optional_text, text_field
 from ..gen.engine.payroll import PayrollError, PayrollLine, PayrollTemplate, parse_percent
 from ..gen.lib.recurrence import PeriodType, Recurrence
 from ..gen.services.contracts import ServiceError
@@ -30,22 +31,6 @@ PAY_PERIODS = {
     "semimonthly": (PeriodType.SEMI_MONTH, 1),
     "monthly": (PeriodType.MONTH, 1),
 }
-
-
-def _text(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> str | None:
-    value = payload.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
-
-
-def _date(payload: Mapping[str, Any], key: str) -> date:
-    try:
-        return date.fromisoformat((_text(payload, key) or "").strip())
-    except ValueError:
-        raise ValueError(f"{key} must be YYYY-MM-DD") from None
 
 
 def template_json(view: PayrollView, template: PayrollTemplate) -> dict[str, object]:
@@ -99,7 +84,7 @@ def _template(api: Api, payload: Mapping[str, Any]) -> PayrollTemplate:
     for index, item in enumerate(raw_lines):
         if not isinstance(item, Mapping):
             raise ValueError("each line must be an object")
-        account = _text(item, "account") or ""
+        account = text_field(item, "account") or ""
         percent = item.get("percent")
         amount = item.get("amount")
         if percent not in (None, ""):
@@ -112,9 +97,9 @@ def _template(api: Api, payload: Mapping[str, Any]) -> PayrollTemplate:
         else:
             raise service_error(ServiceError("payroll.line.amount_or_percent", (f"lines.{index}",)))
     return PayrollTemplate(
-        name=_text(payload, "name") or "",
-        income_account=_text(payload, "income_account") or "",
-        deposit_account=_text(payload, "deposit_account") or "",
+        name=text_field(payload, "name") or "",
+        income_account=text_field(payload, "income_account") or "",
+        deposit_account=text_field(payload, "deposit_account") or "",
         gross=input_money(dict(payload), payload.get("gross")),
         lines=tuple(lines),
     )
@@ -122,30 +107,30 @@ def _template(api: Api, payload: Mapping[str, Any]) -> PayrollTemplate:
 
 def payroll_template_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     template = _template(api, payload)
-    existing = _text(payload, "existing_name", optional=True)
+    existing = optional_text(payload, "existing_name")
     saved = api.book.save_payroll_template(SavePayrollTemplate(template, existing))
     return template_json(api.book.payroll(), saved)
 
 
 def payroll_template_delete(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    removed = api.book.delete_payroll_template(_text(payload, "name") or "")
+    removed = api.book.delete_payroll_template(text_field(payload, "name") or "")
     return {"deleted": removed.name}
 
 
 def payroll_template_from_schedule(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     """A template describing a paycheck; nothing is saved."""
     template = api.book.template_from_schedule(
-        _text(payload, "schedule") or "", _text(payload, "name") or ""
+        text_field(payload, "schedule") or "", text_field(payload, "name") or ""
     )
     return template_json(api.book.payroll(), template)
 
 
 def payroll_create(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    period_key = _text(payload, "period", optional=True) or "biweekly"
+    period_key = optional_text(payload, "period") or "biweekly"
     if period_key not in PAY_PERIODS:
         raise ValueError("period must be one of " + ", ".join(PAY_PERIODS))
     period, interval = PAY_PERIODS[period_key]
-    start = _date(payload, "start")
+    start = date_field(payload, "start")
     recurrence = (
         Recurrence(period, start=start, day_of_month=15, second_day_of_month=-1)
         if period is PeriodType.SEMI_MONTH
@@ -154,8 +139,8 @@ def payroll_create(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     raw_gross = payload.get("gross")
     saved = api.book.create_paycheck(
         CreatePaycheck(
-            template=_text(payload, "template") or "",
-            name=_text(payload, "name") or "",
+            template=text_field(payload, "template") or "",
+            name=text_field(payload, "name") or "",
             recurrence=recurrence,
             gross=input_money(dict(payload), raw_gross) if raw_gross not in (None, "") else None,
         )
@@ -173,8 +158,8 @@ def _change(api: Api, payload: Mapping[str, Any]) -> PayChange:
     if not isinstance(raw_amounts, Mapping):
         raise ValueError("amounts must map account handles to amounts")
     return PayChange(
-        schedule=_text(payload, "schedule") or "",
-        start=_date(payload, "start"),
+        schedule=text_field(payload, "schedule") or "",
+        start=date_field(payload, "start"),
         gross=input_money(dict(payload), payload.get("gross")),
         scaled=frozenset(raw_scaled) if raw_scaled is not None else None,
         amounts={

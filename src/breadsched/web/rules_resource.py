@@ -11,20 +11,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ..api.fields import text_field
 from ..gen.services.categorization import AddRule
 
 if TYPE_CHECKING:
     from .context import Api
     from .resources import QueryParams
-
-
-def _text(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> str | None:
-    value = payload.get(key)
-    if value is None and optional:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{key} must be text")
-    return value
 
 
 def _position(payload: Mapping[str, Any], key: str, *, optional: bool = False) -> int | None:
@@ -76,8 +68,8 @@ def rules(api: Api, query: QueryParams) -> dict[str, object]:
 def rule_add(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     rule = api.book.add_rule(
         AddRule(
-            category=_text(payload, "category") or "",
-            description=_text(payload, "description") or "",
+            category=text_field(payload, "category") or "",
+            description=text_field(payload, "description") or "",
             position=_position(payload, "position", optional=True),
         ),
     )
@@ -85,11 +77,12 @@ def rule_add(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
 
 
 def rule_delete(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    return {"deleted": api.book.delete_rule(_text(payload, "handle") or "").handle}
+    return {"deleted": api.book.delete_rule(text_field(payload, "handle") or "").handle}
 
 
 def rule_move(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
-    moved = api.book.move_rule(_text(payload, "handle") or "", _position(payload, "position") or 0)
+    handle = text_field(payload, "handle")
+    moved = api.book.move_rule(handle, _position(payload, "position") or 0)
     return {"moved": moved.handle}
 
 
