@@ -471,6 +471,19 @@ class DbSQLite(ChangeVerification):
             ),
         )
 
+    def _get(self, table: str, handle: str, cls: type[T]) -> T | None:
+        """The stored object ``handle`` of ``table``, or None."""
+        data = self._read(table, handle)
+        return cls.from_dict(data) if data else None
+
+    def _iter(self, table: str, order_by: str, cls: type[T]) -> Iterator[T]:
+        """Every stored object of ``table`` in ``order_by`` order; a malformed one is
+        recorded and left out when the book tolerates them (``_decode_row``)."""
+        for row in self._require().execute(f"SELECT handle, blob FROM {table} ORDER BY {order_by}"):
+            obj = self._decode_row(table, row["handle"], row["blob"], cls)
+            if obj is not None:
+                yield obj
+
     def _decode_row(self, table: str, handle: str, blob: str, cls: type[T]) -> T | None:
         try:
             return cls.from_dict(json.loads(blob))
@@ -964,8 +977,7 @@ class DbSQLite(ChangeVerification):
         self._delete("txn", handle, txn)
 
     def get_transaction(self, handle: str) -> Transaction | None:
-        data = self._read("txn", handle)
-        return Transaction.from_dict(data) if data else None
+        return self._get("txn", handle, Transaction)
 
     def iter_plan_linked_transactions(self) -> Iterator[Transaction]:
         """Transactions that name a scheduled occurrence or schedule, or have a split
@@ -1111,8 +1123,7 @@ class DbSQLite(ChangeVerification):
         self._delete("commodity", handle, txn)
 
     def get_commodity(self, handle: str) -> Commodity | None:
-        data = self._read("commodity", handle)
-        return Commodity.from_dict(data) if data else None
+        return self._get("commodity", handle, Commodity)
 
     def get_commodity_by_mnemonic(self, mnemonic: str) -> Commodity | None:
         row = (
@@ -1123,10 +1134,7 @@ class DbSQLite(ChangeVerification):
         return Commodity.from_dict(json.loads(row["blob"])) if row else None
 
     def iter_commodities(self) -> Iterator[Commodity]:
-        for row in self._require().execute("SELECT handle, blob FROM commodity ORDER BY mnemonic"):
-            obj = self._decode_row("commodity", row["handle"], row["blob"], Commodity)
-            if obj is not None:
-                yield obj
+        yield from self._iter("commodity", "mnemonic", Commodity)
 
     def add_price(self, price: CommodityPrice, txn: DbTxn) -> str:
         return self._write(price, txn, "price")
@@ -1138,8 +1146,7 @@ class DbSQLite(ChangeVerification):
         self._delete("price", handle, txn)
 
     def get_price(self, handle: str) -> CommodityPrice | None:
-        data = self._read("price", handle)
-        return CommodityPrice.from_dict(data) if data else None
+        return self._get("price", handle, CommodityPrice)
 
     def iter_prices(
         self,
@@ -1213,14 +1220,10 @@ class DbSQLite(ChangeVerification):
         self._delete("scenario", handle, txn)
 
     def _stored_scenario(self, handle: str) -> Scenario | None:
-        data = self._read("scenario", handle)
-        return Scenario.from_dict(data) if data else None
+        return self._get("scenario", handle, Scenario)
 
     def _iter_stored_scenarios(self) -> Iterator[Scenario]:
-        for row in self._require().execute("SELECT handle, blob FROM scenario ORDER BY name"):
-            obj = self._decode_row("scenario", row["handle"], row["blob"], Scenario)
-            if obj is not None:
-                yield obj
+        yield from self._iter("scenario", "name", Scenario)
 
     def _validate_scenario_parent(self, scenario: Scenario) -> None:
         parent_handle = scenario.parent_handle
@@ -1300,20 +1303,10 @@ class DbSQLite(ChangeVerification):
         self._delete("fsa_claim", handle, txn)
 
     def get_fsa_claim(self, handle: str) -> FsaClaim | None:
-        row = (
-            self._require()
-            .execute("SELECT blob FROM fsa_claim WHERE handle=?", (handle,))
-            .fetchone()
-        )
-        return FsaClaim.from_dict(json.loads(row["blob"])) if row else None
+        return self._get("fsa_claim", handle, FsaClaim)
 
     def iter_fsa_claims(self) -> Iterator[FsaClaim]:
-        for row in self._require().execute(
-            "SELECT handle, blob FROM fsa_claim ORDER BY service_date, handle"
-        ):
-            obj = self._decode_row("fsa_claim", row["handle"], row["blob"], FsaClaim)
-            if obj is not None:
-                yield obj
+        yield from self._iter("fsa_claim", "service_date, handle", FsaClaim)
 
     # ---------------------------------------------------------- reconciliation
 
@@ -1324,8 +1317,7 @@ class DbSQLite(ChangeVerification):
         self._write(reconciliation, txn, "reconciliation")
 
     def get_reconciliation(self, handle: str) -> Reconciliation | None:
-        data = self._read("reconciliation", handle)
-        return Reconciliation.from_dict(data) if data else None
+        return self._get("reconciliation", handle, Reconciliation)
 
     def iter_reconciliations(self, account: str | None = None) -> Iterator[Reconciliation]:
         sql = "SELECT handle, blob FROM reconciliation"
@@ -1351,16 +1343,10 @@ class DbSQLite(ChangeVerification):
         self._delete("receivable", handle, txn)
 
     def get_receivable(self, handle: str) -> Receivable | None:
-        data = self._read("receivable", handle)
-        return Receivable.from_dict(data) if data else None
+        return self._get("receivable", handle, Receivable)
 
     def iter_receivables(self) -> Iterator[Receivable]:
-        for row in self._require().execute(
-            "SELECT handle, blob FROM receivable ORDER BY incurred_date, handle"
-        ):
-            obj = self._decode_row("receivable", row["handle"], row["blob"], Receivable)
-            if obj is not None:
-                yield obj
+        yield from self._iter("receivable", "incurred_date, handle", Receivable)
 
     # ----------------------------------------------------------- savings goals
 
@@ -1374,16 +1360,10 @@ class DbSQLite(ChangeVerification):
         self._delete("savings_goal", handle, txn)
 
     def get_savings_goal(self, handle: str) -> SavingsGoal | None:
-        data = self._read("savings_goal", handle)
-        return SavingsGoal.from_dict(data) if data else None
+        return self._get("savings_goal", handle, SavingsGoal)
 
     def iter_savings_goals(self) -> Iterator[SavingsGoal]:
-        for row in self._require().execute(
-            "SELECT handle, blob FROM savings_goal ORDER BY name, handle"
-        ):
-            obj = self._decode_row("savings_goal", row["handle"], row["blob"], SavingsGoal)
-            if obj is not None:
-                yield obj
+        yield from self._iter("savings_goal", "name, handle", SavingsGoal)
 
     # ---------------------------------------------------------------- metadata
 
