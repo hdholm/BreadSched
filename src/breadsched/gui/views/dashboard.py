@@ -617,8 +617,4 @@ class DashboardView(BaseView):
             open_report(self.get_root(), self.db, target)
 
     def _open_net_worth_history(self, _button) -> None:
-        if self.db is None:
-            return
-        from ..reports_window import open_report
-
-        open_report(self.get_root(), self.db, "net-worth")
+        self.open_report("net-worth")

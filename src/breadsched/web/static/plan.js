@@ -641,15 +641,6 @@ async function openBudgetJars(from, through, period) {
       el("td", { class: cls(item.variance) }, money(item.variance)),
       el("td", { class: cls(item.lapsed) }, money(item.lapsed)),
       el("td", { class: cls(item.level) }, money(item.level)))));
-  const printDialog = () => {
-    document.body.classList.add("printing-dialog");
-    const done = () => {
-      document.body.classList.remove("printing-dialog");
-      window.removeEventListener("afterprint", done);
-    };
-    window.addEventListener("afterprint", done);
-    window.print();
-  };
   const sections = data.accounts.map((bundle) => el("section", { class: "jar-account" },
     el("h3", {}, bundle.currency ? `${bundle.name} (${bundle.currency})` : bundle.name),
     el("p", { class: "note" }, "Jars: " + bundle.jars.map((jar) =>

@@ -316,15 +316,6 @@ async function openRealizedGains(year) {
       "aria-label":`Choose the lots sold on ${sale.sold}`,
       onclick:()=>openSaleLots(sale.transaction, sale.split, reopen)
         .catch((error)=>say(error.message, "error")) }, "Choose lots…"))));
-  const printDialog = () => {
-    document.body.classList.add("printing-dialog");
-    const done = () => {
-      document.body.classList.remove("printing-dialog");
-      window.removeEventListener("afterprint", done);
-    };
-    window.addEventListener("afterprint", done);
-    window.print();
-  };
   backdrop.append(el("section", { class:"detail-dialog gains-dialog" },
     helpHeading("Realized gains", "specific-lots"),
     el("p", { class:"note" }, "Each sale's gain is its proceeds less the cost of the lots it "
@@ -387,15 +378,6 @@ async function openTaxYear(year) {
       el("td", {}, "Total"), el("td", {}, total.currency), el("td", {}),
       el("td", { class:cls(total.amount) }, money(total.amount)))),
   ];
-  const printDialog = () => {
-    document.body.classList.add("printing-dialog");
-    const done = () => {
-      document.body.classList.remove("printing-dialog");
-      window.removeEventListener("afterprint", done);
-    };
-    window.addEventListener("afterprint", done);
-    window.print();
-  };
   const num = (label) => ({ label, num:true });
   backdrop.append(el("section", { class:"detail-dialog tax-dialog" },
     helpHeading(`Tax year ${data.year}`, "tax-year"),

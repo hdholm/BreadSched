@@ -478,25 +478,13 @@ class AccountTreeView(BaseView):
         return dialog
 
     def _on_holdings(self, _button) -> None:
-        if self.db is None:
-            return
-        from ..reports_window import open_report
-
-        open_report(self.get_root(), self.db, "holdings")
+        self.open_report("holdings")
 
     def _on_realized_gains(self, _button) -> None:
-        if self.db is None:
-            return
-        from ..reports_window import open_report
-
-        open_report(self.get_root(), self.db, "realized-gains")
+        self.open_report("realized-gains")
 
     def _on_tax_year(self, _button) -> None:
-        if self.db is None:
-            return
-        from ..reports_window import open_report
-
-        open_report(self.get_root(), self.db, "tax-year")
+        self.open_report("tax-year")
 
     def _on_exchange_rate(self, _button) -> None:
         if self.db is None:
