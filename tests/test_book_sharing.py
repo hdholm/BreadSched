@@ -50,7 +50,7 @@ def runtime(tmp_path, monkeypatch):
 @pytest.fixture
 def book_path(tmp_path):
     path = tmp_path / "shared.breadsched"
-    create_sample_book(path, as_of=date(2026, 3, 15))
+    create_sample_book(path, as_of=date(2026, 3, 25))
     return path
 
 

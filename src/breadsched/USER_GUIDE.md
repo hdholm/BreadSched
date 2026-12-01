@@ -94,10 +94,12 @@ BreadSched can create a separate learning book
 ([command line](#create-check-and-recover-a-book)). Every account, transaction,
 amount, and name in it is invented, and it is never added to an open household
 book. The prior month has opening balances and dated wages, rent, groceries, and
-utilities. The following month has recurring wages, rent, and utilities plus a
-groceries Plan estimate. Dashboard Cash and Card debt groups and a two-year Base
-scenario are included. Open it in the desktop application or the browser, inspect
-Dashboard, then select the following month in Plan. The sample is for exploration,
+utilities. Each then recurs monthly from its next date on or after the day the
+sample is made, the groceries as a Plan estimate, so the Dashboard always shows the
+coming pay and bills. Dashboard Cash and Card debt groups and a two-year Base
+scenario starting the following month are included. Open it in the desktop
+application or the browser, inspect Dashboard, then select the following month in
+Plan. The sample is for exploration,
 not financial advice or a template whose amounts should be copied into a real book.
 
 ### Walkthrough: set up a household

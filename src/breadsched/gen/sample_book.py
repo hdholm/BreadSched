@@ -1,4 +1,10 @@
-"""Create an explicitly synthetic household book for learning the workflows."""
+"""Create an explicitly synthetic household book for learning the workflows.
+
+The month before the reference date holds the recorded wages, rent, groceries, and
+utilities. Each recurs monthly from its next date on or after the reference date,
+which is never more than 30 days away, so the Dashboard's window always shows the
+book's pay and bills whatever day it was made.
+"""
 
 from __future__ import annotations
 
@@ -35,6 +41,12 @@ def create_sample_book(path: Path, *, as_of: date) -> None:
     month_start = as_of.replace(day=1)
     previous = (month_start - timedelta(days=1)).replace(day=1)
     next_month = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+    def first_on(day: int) -> date:
+        """The first date on ``day`` of a month that is not before the reference date."""
+        this_month = month_start.replace(day=day)
+        return this_month if this_month >= as_of else next_month.replace(day=day)
+
     db = DbSQLite()
     created = False
     try:
@@ -86,7 +98,7 @@ def create_sample_book(path: Path, *, as_of: date) -> None:
             ):
                 scheduled = ScheduledTransaction(
                     name=label,
-                    recurrence=Recurrence(PeriodType.MONTH, start=next_month.replace(day=day)),
+                    recurrence=Recurrence(PeriodType.MONTH, start=first_on(day)),
                     splits=[
                         ScheduledSplit(debit.handle, Money(amount)),
                         ScheduledSplit(credit.handle, -Money(amount)),

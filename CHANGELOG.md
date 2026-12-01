@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **A sample book shows its bills whatever day it is made.** The synthetic sample's
+  pay and bills recurred from the following month, so one made on the first days of
+  a month had nothing in the Dashboard's next 30 days. Each now recurs from its next
+  date on or after the day the sample is made.
+
 ## 2026.11.30.2
 
 The fifteenth beta, published as a GitHub pre-release; its Windows installer and Linux
