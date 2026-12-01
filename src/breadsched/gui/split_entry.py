@@ -27,6 +27,7 @@ from ..gen.engine.entry_input import (
     is_arithmetic,
     parse_entry_amount,
     quickfill_account,
+    quickfill_text,
     trade_price,
 )
 from ..gen.lib.account import Account
@@ -39,7 +40,7 @@ from ..gen.lib.transaction import (
     Transaction,
 )
 from ..gen.services import TransactionSplitInput
-from ..gen.services.autocomplete import EarlierNotes, complete_note
+from ..gen.services.autocomplete import EntryChoices
 from ..gen.services.entry_input import ReadEntryTrade
 from ..presentation.investments import trade_price_text
 from . import hidden_accounts
@@ -304,7 +305,6 @@ class SplitEntry:
     message: str
     error: bool
     trade_question: TradeQuestion | None
-    _note_choices: tuple[tuple[str, bool], tuple[str, ...]] | None
     #: Whether the lines show (and save) planning purpose and investment activity.
     edits_detail: bool = False
 
@@ -376,27 +376,28 @@ class SplitEntry:
             lines.append(Line())
             self._rebuild()
 
-    def _earlier_notes(self, *, memos: bool) -> tuple[str, ...]:
-        """Notes (or memos) of earlier transactions with the draft's description,
-        read once for each description."""
-        description = self.draft.description.strip()
-        key = (description, memos)
-        cached = self._note_choices
-        if cached is not None and cached[0] == key:
-            return cached[1]
+    def earlier_entries(self, field: str, typed: str) -> tuple[str, list[str]]:
+        """What a description, note, or memo cell shows for ``typed``, and the earlier
+        entries listed under it: ``autocomplete.entry_choices`` through the book
+        server, the same list the transaction editor and the browser show. The cell
+        completes in place only to an entry that begins with what was typed; the
+        list offers those with a word that does, and any containing it, too."""
         source = self.draft.source
         try:
-            found = book_server(self.db).earlier_notes(
-                EarlierNotes(
-                    description=description,
-                    memos=memos,
-                    exclude=source.handle if source is not None else None,
+            choices = list(
+                book_server(self.db).entry_choices(
+                    EntryChoices(
+                        field=field,
+                        text=typed,
+                        account=getattr(self, "account", None) if field == "description" else None,
+                        description=self.draft.description.strip(),
+                        exclude=source.handle if source is not None else None,
+                    )
                 )
             )
         except ApiError:
-            found = ()
-        self._note_choices = (key, found)
-        return found
+            choices = []
+        return quickfill_text(typed, choices) or typed, choices
 
     def _holds_security(self, line: Line) -> bool:
         handle = self.account_names.get(line.account.strip())
@@ -709,15 +710,15 @@ class SplitEntry:
     def _quickfill_line(self, column: str, typed: str) -> tuple[str, list[str]]:
         """What a split line's cell shows for ``typed``, and the choices it may mean.
 
-        The account completes the segment being typed; a memo completes from the
-        memos written for the same description before (#407); planning purpose and
-        investment activity complete from their lists.
+        The account completes the segment being typed; a memo lists the earlier
+        memos that match, those written for the same description first
+        (:meth:`earlier_entries`); planning purpose and investment activity complete
+        from their lists.
         """
         if column == "transfer":
             return quickfill_account(typed, self.account_names)
         if column == "description":
-            found = complete_note(typed, self._earlier_notes(memos=True))
-            return (found, []) if found is not None else (typed, [])
+            return self.earlier_entries("memo", typed)
         if column in CHOICES:
             return choose(typed, CHOICES[column])
         return typed, []

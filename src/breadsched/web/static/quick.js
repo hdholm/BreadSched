@@ -108,11 +108,16 @@ async function showQuick() {
     el("div", { class: "quick-direction", role: "group", "aria-label": "Money" },
       outButton, inButton),
     el("label", { for: "quick-amount" }, "Amount"), amount,
-    el("label", { for: "quick-description" }, "Description"), description,
+    el("label", { for: "quick-description" }, "Description"),
+    // The earlier descriptions that match; picking one fills its category and
+    // amount as typing it out does.
+    earlierEntries(description, entryChoices("description", () => ({ account:fundsSelect.value })),
+      () => description.dispatchEvent(new Event("change"))),
     fundsLabel, fundsSelect,
     el("label", { for: "quick-category" }, "Category"), categorySelect,
     el("label", { for: "quick-date" }, "Date"), when,
-    el("label", { for: "quick-memo" }, "Memo"), memo,
+    el("label", { for: "quick-memo" }, "Memo"),
+    earlierEntries(memo, entryChoices("memo", () => ({ description:description.value }))),
     save);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

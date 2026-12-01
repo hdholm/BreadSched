@@ -81,7 +81,7 @@ from ..gen.services.account_inference import (
 from ..gen.services.activity import ActivityView
 from ..gen.services.assumptions import SaveBaseAssumptions, SaveScenarioAssumptions
 from ..gen.services.attachments import AttachmentReport
-from ..gen.services.autocomplete import EarlierNotes, EntryProposal, SuggestEntry
+from ..gen.services.autocomplete import EarlierNotes, EntryChoices, EntryProposal, SuggestEntry
 from ..gen.services.book_info import BookCounts, BookSummary
 from ..gen.services.budget_jars import JarsView
 from ..gen.services.card_payments import CardPaymentOffer, PaidCardStatement, PayCardStatement
@@ -364,6 +364,11 @@ class BookApi(Protocol):
 
     def earlier_notes(self, request: EarlierNotes) -> tuple[str, ...]:
         """Notes (or memos) of earlier transactions with the same description (#407)."""
+        ...
+
+    def entry_choices(self, request: EntryChoices) -> tuple[str, ...]:
+        """Earlier descriptions, notes, or memos matching what is being typed, most
+        relevant first, for the list under the field; writes nothing."""
         ...
 
     def entry_amount(

@@ -8,6 +8,15 @@ GitHub releases.
 
 ## Unreleased
 
+- **Earlier descriptions, notes, and memos are listed as you type.** As in GnuCash,
+  typing a description, a note, or a memo lists the earlier entries like it under the
+  field, narrowing with each letter: those that begin with what you typed, then those
+  with a word that does, then any that contain it, most recent first. Down and Up
+  choose one and Enter or a click takes it; nothing is chosen until you pick, so what
+  you typed stays. Picking a description proposes from its latest use. In the desktop
+  register and transaction editor, and the browser's register, **Add transaction**
+  form, and quick entry, all from one list. A note or memo no longer completes in
+  place from a word inside it; such matches are listed to pick instead.
 - **Opening a book is quick again.** 2026.11.30.2 took noticeably longer to open a
   book and to come back from the first due review, long enough for the desktop to
   say the window had stopped responding: building the Dashboard read every payment

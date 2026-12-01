@@ -9,9 +9,15 @@ carries the earlier transaction's notes, for an entry whose notes are empty (#36
 but never reconcile state, source identifiers, planning purposes or links,
 investment activity, or FSA claims.
 
-While a note is typed, ``earlier_notes`` offers the notes (or split memos) of
-earlier transactions with the same description, most recent first, so a note can
-be completed from what was written before (#407).
+While a description, note, or memo is typed, ``entry_choices`` lists the earlier
+entries that match it, as GnuCash's register does: those that begin with what was
+typed, then those with a word that does, then any that contain it, most recent first
+in each (``entry_input.matching_entries``). Descriptions come from the transactions
+in the entry's account (every account when none is given); notes and memos come
+first from transactions with the same description, then from any other.
+``earlier_notes`` is the same-description part alone. Every interface lists these
+through the book server, so the desktop register, its transaction editor, the
+browser's entry form and quick entry all offer the same entries.
 
 Candidates are limited to transactions with a split in the entry's account (when
 given), in the entry's currency (the reporting currency when not given), and whose
@@ -20,7 +26,7 @@ accounts are all visible and postable, so a proposal can always be saved as is.
 
 from __future__ import annotations
 
-import re
+import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
@@ -28,17 +34,20 @@ from datetime import date
 from ..db.sqlite import DbSQLite
 from ..engine.currency import reporting_currency_handle
 from ..engine.description_keys import match_key
+from ..engine.entry_input import ENTRY_CHOICES, matching_entries
 from ..lib.money import Money
 from .contracts import ServiceError, ServiceResult
 
 __all__ = [
+    "ENTRY_FIELDS",
     "EarlierNotes",
+    "EntryChoices",
     "EntryProposal",
     "EntrySuggestion",
     "SuggestEntry",
     "SuggestedSplit",
-    "complete_note",
     "earlier_notes",
+    "entry_choices",
     "suggest_entry",
 ]
 
@@ -162,53 +171,126 @@ class EarlierNotes:
 #: At most this many earlier texts are offered.
 NOTE_CHOICES = 50
 
+#: The fields whose earlier entries are listed while one is typed.
+ENTRY_FIELDS = ("description", "notes", "memo")
+
+
+@dataclass(frozen=True, slots=True)
+class EntryChoices:
+    #: ``description``, ``notes`` or ``memo``.
+    field: str = "description"
+    #: What has been typed so far.
+    text: str = ""
+    #: The register account entered into: descriptions come from its transactions.
+    account: str | None = None
+    #: The entry's description: notes and memos written for it are listed first.
+    description: str = ""
+    #: A transaction being edited, whose own text is not offered back.
+    exclude: str | None = None
+    limit: int = ENTRY_CHOICES
+
+
+@dataclass(frozen=True, slots=True)
+class _Entry:
+    handle: str
+    key: str
+    description: str
+    notes: str
+    memos: tuple[str, ...]
+    accounts: frozenset[str]
+
+
+#: Each open book's transactions as the lists read them, most recent first, with the
+#: book file and revision they were read at: typing asks on every key, and one
+#: reading per book state serves them all.
+_ENTRIES: weakref.WeakKeyDictionary[DbSQLite, tuple[tuple[object, int], list[_Entry]]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _entries(db: DbSQLite) -> list[_Entry]:
+    if getattr(db, "_active_txn", None) is None:
+        state = (db.path, db.revision())
+        kept = _ENTRIES.get(db)
+        if kept is not None and kept[0] == state:
+            return kept[1]
+    else:
+        state = None
+    ranked = sorted(
+        db.iter_transactions(),
+        key=lambda t: (t.post_date, t.enter_date, t.handle),
+        reverse=True,
+    )
+    found = [
+        _Entry(
+            t.handle,
+            match_key(t.description),
+            t.description,
+            t.notes or "",
+            tuple(split.memo for split in t.splits),
+            frozenset(split.account for split in t.splits),
+        )
+        for t in ranked
+    ]
+    if state is not None:
+        _ENTRIES[db] = (state, found)
+    return found
+
+
+def _distinct(texts) -> list[str]:
+    seen: set[str] = set()
+    found: list[str] = []
+    for text in texts:
+        if text.strip() and text not in seen:
+            seen.add(text)
+            found.append(text)
+    return found
+
+
+def _texts(entry: _Entry, field: str) -> tuple[str, ...]:
+    return entry.memos if field == "memo" else (entry.notes,)
+
+
+def entry_choices(db: DbSQLite, query: EntryChoices) -> ServiceResult[tuple[str, ...]]:
+    """The earlier entries listed under a field while ``query.text`` is typed.
+
+    Blank text lists no descriptions, and for a note or memo lists those written for
+    the same description (``earlier_notes``).
+    """
+    if query.field not in ENTRY_FIELDS:
+        return ServiceResult.failure(ServiceError("autocomplete.field.invalid", ("field",)))
+    if query.account is not None and db.get_account(query.account) is None:
+        return ServiceResult.failure(ServiceError("autocomplete.account.not_found", ("account",)))
+    limit = max(1, min(query.limit, NOTE_CHOICES))
+    entries = [entry for entry in _entries(db) if entry.handle != query.exclude]
+    if query.field == "description":
+        candidates = _distinct(
+            entry.description
+            for entry in entries
+            if query.account is None or query.account in entry.accounts
+        )
+        return ServiceResult.success(tuple(matching_entries(query.text, candidates, limit)))
+    key = match_key(query.description)
+    same = _distinct(
+        text for entry in entries if key and entry.key == key for text in _texts(entry, query.field)
+    )
+    if not query.text.strip():
+        return ServiceResult.success(tuple(same[:limit]))
+    others = _distinct(text for entry in entries for text in _texts(entry, query.field))
+    return ServiceResult.success(
+        tuple(matching_entries(query.text, _distinct([*same, *others]), limit))
+    )
+
 
 def earlier_notes(db: DbSQLite, query: EarlierNotes) -> ServiceResult[tuple[str, ...]]:
     """The distinct notes (or memos) of transactions with the same description,
     most recent first; empty when the description is blank."""
-    key = match_key(query.description)
-    if not key:
-        return ServiceResult.success(())
-    dated: list[tuple[tuple, str]] = []
-    for transaction in db.iter_transactions():
-        if transaction.handle == query.exclude or match_key(transaction.description) != key:
-            continue
-        rank = (transaction.post_date, transaction.enter_date, transaction.handle)
-        texts = (
-            [split.memo for split in transaction.splits]
-            if query.memos
-            else [transaction.notes or ""]
-        )
-        dated.extend((rank, text) for text in texts if text.strip())
-    dated.sort(key=lambda item: item[0], reverse=True)
-    found: list[str] = []
-    seen: set[str] = set()
-    for _rank, text in dated:
-        if text not in seen:
-            seen.add(text)
-            found.append(text)
-        if len(found) >= NOTE_CHOICES:
-            break
-    return ServiceResult.success(tuple(found))
-
-
-def complete_note(typed: str, choices: tuple[str, ...] | list[str]) -> str | None:
-    """The first earlier note that begins with ``typed``, else the first with a word
-    beginning with it (ignoring case), or ``None``; never one no longer than what
-    was typed.
-
-    A word begins at the start of the note or after whitespace, so ``ch`` finds
-    "Christmas" and "Gifts for Christmas" but never "which".
-    """
-    key = typed.casefold()
-    if not key.strip():
-        return None
-    longer = [text for text in choices if len(text) > len(typed)]
-    for text in longer:
-        if text.casefold().startswith(key):
-            return text
-    word = re.compile(r"(?:^|\s)" + re.escape(key))
-    for text in longer:
-        if word.search(text.casefold()):
-            return text
-    return None
+    return entry_choices(
+        db,
+        EntryChoices(
+            field="memo" if query.memos else "notes",
+            description=query.description,
+            exclude=query.exclude,
+            limit=NOTE_CHOICES,
+        ),
+    )

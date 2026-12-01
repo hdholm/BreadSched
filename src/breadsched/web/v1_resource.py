@@ -160,6 +160,9 @@ Resources so far, all under ``/api/v1``:
   ``GET /book/verification`` – its physical and logical checks.
 * ``GET /entry/notes`` (``description``, ``memos``, ``exclude``) – earlier notes or memos
   of transactions with the same description, most recent first (#407);
+* ``GET /entry/choices`` (``field``: ``description``, ``notes`` or ``memo``; ``text``,
+  ``account``, ``description``, ``exclude``, ``limit``) – the earlier entries matching
+  what is typed, for the list under the field;
 * ``GET /entry/suggestion`` (``description``, ``account``, ``currency``, ``exclude``),
   ``/entry/amount`` (``text``, ``currency``, ``number_format``), ``/entry/trade``
   (``account``, ``shares``, ``price``, ``amount``, ``changed``, ``currency``,
@@ -295,6 +298,7 @@ from ..gen.services.schedules import (
 )
 from ..gen.services.security_prices import SaveSecurityPrice
 from ..gen.services.tax import SetTaxMarks
+from .autocomplete_resource import entry_choices_request
 from .context import Api
 
 if TYPE_CHECKING:
@@ -1882,6 +1886,11 @@ def entry_notes_get(api: Api, _path: Path, query: QueryParams) -> dict:
     )
     query.finish()
     return {"notes": list(api.book.earlier_notes(request))}
+
+
+def entry_choices_get(api: Api, _path: Path, query: QueryParams) -> dict:
+    request = entry_choices_request(query)
+    return {"choices": list(api.book.entry_choices(request))}
 
 
 def entry_amount_get(api: Api, _path: Path, query: QueryParams) -> dict:

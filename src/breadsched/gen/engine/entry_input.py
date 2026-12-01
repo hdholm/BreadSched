@@ -55,7 +55,9 @@ __all__ = [
     "is_arithmetic",
     "parse_entry_amount",
     "quickfill_account",
-    "quickfill_description",
+    "ENTRY_CHOICES",
+    "matching_entries",
+    "quickfill_text",
     "parse_entry_date",
     "step_num",
 ]
@@ -302,18 +304,48 @@ def quickfill_account(text: str, names: Iterable[str]) -> tuple[str, list[str]]:
     return _ACCOUNT_SEPARATOR.join(best[: len(typed)]), matches
 
 
-def quickfill_description(text: str, descriptions: Iterable[str]) -> str | None:
-    """The first of ``descriptions`` (most recent first) that ``text`` begins.
+#: At most this many earlier entries are listed under a field being typed in.
+ENTRY_CHOICES = 30
 
-    Matching ignores case; the result keeps the earlier description's spelling.
-    ``None`` when nothing longer than the text matches.
+
+def matching_entries(typed: str, entries: Iterable[str], limit: int = ENTRY_CHOICES) -> list[str]:
+    """The earlier entries (most recent first) a running search lists for ``typed``:
+    those that begin with it, then those with a word that begins with it, then any
+    that contain it, each group in the order given. Case is ignored and each entry
+    keeps its own spelling; blank ``typed`` lists nothing.
+
+    A word begins at the start or after a space or punctuation, so ``ch`` finds
+    "Christmas" and "Gifts for Christmas" before "which". This is the one search
+    behind every description, note and memo list, on the desktop and in the browser.
     """
-    key = text.casefold()
+    key = typed.casefold().strip()
+    if not key:
+        return []
+    starts: list[str] = []
+    words: list[str] = []
+    within: list[str] = []
+    word = re.compile(r"(?:^|\W)" + re.escape(key))
+    for entry in entries:
+        folded = entry.casefold()
+        if folded.startswith(key):
+            starts.append(entry)
+        elif word.search(folded):
+            words.append(entry)
+        elif key in folded:
+            within.append(entry)
+    return [*starts, *words, *within][:limit]
+
+
+def quickfill_text(typed: str, choices: Iterable[str]) -> str | None:
+    """The first of ``choices`` longer than ``typed`` that begins with it (case
+    ignored, keeping the choice's spelling): the completion a field shows in place
+    while its list (:func:`matching_entries`) offers the rest. ``None`` for none."""
+    key = typed.casefold()
     if not key.strip():
         return None
-    for description in descriptions:
-        if len(description) > len(text) and description.casefold().startswith(key):
-            return description
+    for choice in choices:
+        if len(choice) > len(typed) and choice.casefold().startswith(key):
+            return choice
     return None
 
 

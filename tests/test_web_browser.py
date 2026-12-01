@@ -286,6 +286,45 @@ def test_the_blank_row_posts_on_enter_and_proposes_the_latest_match(page, served
     assert len(list(db.iter_transactions())) == before
 
 
+def test_typing_a_description_lists_earlier_ones_to_pick(page, served):
+    """GnuCash-style running search: typing lists this account's earlier descriptions
+    that begin with, have a word beginning with, or contain what is typed, none chosen;
+    Down and Enter pick one, which proposes from its latest use. Escape closes it."""
+    from breadsched.gen.lib import Transaction
+
+    db, _httpd = served
+    _open_register(page)
+    register = page.locator("select").first.input_value()
+    expense = next(
+        a for a in db.iter_accounts() if a.account_class.value == "expense" and not a.placeholder
+    )
+    with db.transaction("Earlier") as txn:
+        db.add_transaction(
+            Transaction.simple(date(2026, 1, 9), "Corner Bakery", expense.handle, register, "7.25"),
+            txn,
+        )
+    description = _blank(page, "description")
+    description.press_sequentially("kery")  # inside the description
+    listed = page.locator("tr.entry-row ul.earlier-entries li")
+    listed.first.wait_for()
+    assert "Corner Bakery" in listed.all_inner_texts()
+    assert page.locator("tr.entry-row [aria-selected=true]").count() == 0
+    assert description.get_attribute("aria-expanded") == "true"
+    description.press("Escape")
+    assert page.locator("tr.entry-row ul.earlier-entries").is_hidden()
+    assert description.input_value() == "kery"
+    description.press("Backspace")
+    listed.first.wait_for()
+    while page.locator("tr.entry-row li.chosen").count() == 0 or (
+        page.locator("tr.entry-row li.chosen").inner_text() != "Corner Bakery"
+    ):
+        description.press("ArrowDown")
+    description.press("Enter")
+    page.wait_for_selector("text=Proposed from")
+    assert description.input_value() == "Corner Bakery"
+    assert page.locator("tr.entry-row input.num").nth(1).input_value() == "7.25"
+
+
 def test_the_blank_row_reads_shortcuts_arithmetic_and_account_paths(page, served):
     """Register typing goes through the same shared rules as the desktop register."""
     from breadsched.gen.services.entry_input import complete_entry_account

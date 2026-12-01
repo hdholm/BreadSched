@@ -77,7 +77,6 @@ class SplitSheet(SplitEntry):
         self.message = ""
         self.error = False
         self.trade_question: TradeQuestion | None = None
-        self._note_choices = None
         self.cursor = 0
         self.column = "description"
         self.ordinals: list[int] = []

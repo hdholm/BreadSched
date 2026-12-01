@@ -6887,6 +6887,31 @@ class TestEntrySuggestion:
         assert suggestion["transfer_name"] == "Expenses:Rent"
         assert len(list(client.database.iter_transactions())) == before
 
+    def test_earlier_entries_are_listed_as_one_types(self, client):
+        """The browser's description, note and memo lists, from the shared service."""
+        checking = client.database.get_account_by_name("Checking")
+        before = len(list(client.database.iter_transactions()))
+        status, data = client.get(
+            f"/api/entry/choices?field=description&text=re&account={checking.handle}"
+        )
+        assert status == 200 and "Rent" in data["choices"]
+        assert data["choices"] == sorted(
+            data["choices"], key=lambda text: not text.casefold().startswith("re")
+        )
+        status, data = client.get("/api/entry/choices?field=notes&description=Rent")
+        assert status == 200 and isinstance(data["choices"], list)
+        assert client.get("/api/entry/choices?text=")[1] == {"choices": []}
+        assert len(list(client.database.iter_transactions())) == before
+        for query, code in (
+            ("field=amount&text=1", 400),
+            ("text=r&account=missing", 404),
+            ("text=r&limit=0", 400),
+            ("text=r&other=1", 400),
+        ):
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                client.get(f"/api/entry/choices?{query}")
+            assert caught.value.code == code, query
+
     def test_no_match_and_bad_queries(self, client):
         checking = client.database.get_account_by_name("Checking")
         status, data = client.get(

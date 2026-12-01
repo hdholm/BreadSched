@@ -11,12 +11,14 @@ from __future__ import annotations
 from dataclasses import fields
 from datetime import date
 
+from breadsched.gen.engine.entry_input import matching_entries, quickfill_text
 from breadsched.gen.lib import Commodity, Money, ReconcileState, Transaction
 from breadsched.gen.services.autocomplete import (
     EarlierNotes,
+    EntryChoices,
     SuggestEntry,
-    complete_note,
     earlier_notes,
+    entry_choices,
     suggest_entry,
 )
 
@@ -134,23 +136,65 @@ def test_earlier_notes_and_memos_for_the_same_description(db, book):
     )
     assert earlier_notes(db, EarlierNotes(description="")).value == ()
 
-    # Beginning with what is typed comes first, then a word beginning with it.
-    assert complete_note("cle", notes) == "Cleaning, Dr. Ames"
-    assert complete_note("ames", notes) == "Filling, Dr. Ames"
-    assert complete_note("x-ray", notes) is None
-    assert complete_note("", notes) is None
-    assert complete_note("Filling, Dr. Ames", notes) is None
+    # Typing in the note lists those written for this description first, then any
+    # other matching note in the book.
+    typed = entry_choices(db, EntryChoices(field="notes", text="fill", description="Dentist")).value
+    assert typed == ("Filling, Dr. Ames", "Filling a prescription")
 
 
-def test_a_note_completes_only_from_the_start_of_a_word():
-    """Typing ``ch`` finds "Christmas", at the start of the note or of any word in
-    it, but never "which", where it starts inside a word."""
-    notes = ("Pick up which ever is ready", "Gifts for Christmas")
-    assert complete_note("ch", notes) == "Gifts for Christmas"
-    assert complete_note("CHRI", notes) == "Gifts for Christmas"
-    assert complete_note("hich", notes) is None
-    assert complete_note("ich", notes) is None
-    # Whitespace of any kind begins a word, a line break included.
-    assert complete_note("re", ("Pick up\nready on Friday",)) == "Pick up\nready on Friday"
-    # Beginning the note still comes first.
-    assert complete_note("gi", notes) == "Gifts for Christmas"
+def test_the_running_search_lists_starts_then_words_then_anything_containing_it():
+    """GnuCash-style: the list narrows with each key and keeps the most recent first
+    within each kind of match; the field completes in place only to one that begins
+    with what was typed."""
+    recent_first = [
+        "Pick up which ever is ready",
+        "Christmas tree",
+        "Gifts for Christmas",
+        "Chase card",
+        "Mr. Chen",
+    ]
+    assert matching_entries("ch", recent_first) == [
+        "Christmas tree",
+        "Chase card",
+        "Gifts for Christmas",
+        "Mr. Chen",
+        "Pick up which ever is ready",
+    ]
+    assert matching_entries("CHRI", recent_first) == ["Christmas tree", "Gifts for Christmas"]
+    assert matching_entries("stm", recent_first) == ["Christmas tree", "Gifts for Christmas"]
+    assert matching_entries("  ", recent_first) == []
+    assert matching_entries("ch", recent_first, limit=2) == ["Christmas tree", "Chase card"]
+    # A line break or punctuation begins a word too.
+    assert matching_entries("re", ["Pick up\nready on Friday"]) == ["Pick up\nready on Friday"]
+    assert quickfill_text("ch", recent_first) == "Christmas tree"
+    assert quickfill_text("chen", recent_first) is None  # "Mr. Chen" only contains it
+    assert quickfill_text("Chase card", recent_first) is None  # nothing longer
+
+
+def test_descriptions_listed_come_from_the_entrys_account_most_recent_first(db, book):
+    _post(db, book, date(2026, 7, 1), "Corner Grocer", book.groceries, "40.00")
+    _post(db, book, date(2026, 8, 1), "Grocery Outlet", book.groceries, "50.00")
+    _post(db, book, date(2026, 8, 2), "corner grocer", book.groceries, "41.00")
+    _post(db, book, date(2026, 8, 3), "City Gas & Electric", book.utilities, "90.00")
+    saved = _post(db, book, date(2026, 9, 1), "Big grocery run", book.groceries, "120.00")
+
+    def listed(text, **context):
+        return entry_choices(db, EntryChoices(field="description", text=text, **context)).value
+
+    # Each spelling once, the most recent first, then words, then containing.
+    assert listed("gro") == ("Grocery Outlet", "Big grocery run", "corner grocer", "Corner Grocer")
+    assert listed("gro", exclude=saved.handle)[1] == "corner grocer"
+    # A register lists its own account's descriptions.
+    assert listed("c", account=book.utilities) == ("City Gas & Electric",)
+    assert listed("") == ()
+    refused = entry_choices(db, EntryChoices(field="amount", text="1"))
+    assert [error.code for error in refused.errors] == ["autocomplete.field.invalid"]
+    unknown = entry_choices(db, EntryChoices(text="g", account="no-such-account"))
+    assert [error.code for error in unknown.errors] == ["autocomplete.account.not_found"]
+
+
+def test_a_new_entry_is_listed_as_soon_as_it_is_saved(db, book):
+    """The lists are read once per book state; saving moves the state on."""
+    assert entry_choices(db, EntryChoices(text="haircut")).value == ()
+    _post(db, book, date(2026, 9, 1), "Haircut", book.utilities, "30.00")
+    assert entry_choices(db, EntryChoices(text="haircut")).value == ("Haircut",)

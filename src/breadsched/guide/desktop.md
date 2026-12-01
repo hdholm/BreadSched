@@ -176,7 +176,7 @@ register's account. Every window that enters or changes a transaction uses this
 same editor: a register's **Edit Transaction…**, reconciliation, and **Posted
 transactions** after the due review. Its splits are typed on the register's own
 grid, one line per split, exactly as a register's split lines are: **Memo**
-(completed from memos written before for the same description), **Account**
+(listing the earlier memos like what you type), **Account**
 (completed one `:` segment at a time, with the accounts it may mean listed
 beneath), and two amount columns named as the register you opened it from names
 them (for example **Payment** and **Charge** for a credit card), so you never need
@@ -478,11 +478,17 @@ The **Transfer** cell completes as you type, as GnuCash does. `Ex` fills in
 accepts that level and moves to the next, so `Ex:Gr` reaches
 `Expenses:Groceries`. The accounts that still match are listed under the cell:
 **Up** and **Down** choose one, and **Tab** or **Enter** takes it (clicking one
-does too). The description completes the same way from earlier entries in this
-register; when you leave it, the earlier transaction's account and amount (and its
-notes, if you have typed none) are filled in, and the line under the register says
-where they came from (see
-[Transactions and registers](../USER_GUIDE.md#transactions-and-registers)).
+does too). Typing a description lists this register's earlier descriptions like it
+under the cell, narrowing with each letter: those beginning with what you typed, then
+those with a word beginning with it, then any containing it. None is chosen until you
+pick, so what you typed stays: **Down** and **Up** choose one, **Enter** takes it and
+moves on, a click takes it, and **Escape** closes the list. A new entry's description
+also completes in place to the first that begins with what you typed. When you leave
+the description, the earlier transaction's account and amount (and its notes, if you
+have typed none) are filled in, and the line under the register says where they came
+from (see
+[Transactions and registers](../USER_GUIDE.md#transactions-and-registers)). The
+transaction editor's **Description** and **Notes** list earlier entries the same way.
 
 If something is missing or wrong, the line under the register says what; your
 typing stays, and the cursor moves to that cell. A placeholder account takes no
@@ -564,12 +570,12 @@ adds the columns.
 **View → Double Line** (also in **Edit → Preferences…**) adds a second line under
 every transaction in every register, the blank one included, for its notes, as in
 GnuCash: Tab moves from the last amount to the notes line, and Enter saves what you
-typed there with the transaction. Typing a note (or a split's memo) completes it from
-the notes written before for transactions with the same description: one beginning
-with what you typed first, else one with a word beginning with it (so `ch` finds
-"Christmas" but never "which"), with the rest selected so the next letter replaces
-it. Once a letter stops matching, the cell holds just what you typed, never the
-start of the note it had completed to. Once you delete anything in a description, note, or memo
+typed there with the transaction. Typing a note (or a split's memo) lists the
+earlier notes like it, those written for the same description first, and completes
+it in place to one that begins with what you typed, with the rest selected so the
+next letter replaces it; one with a word beginning with it (`ch` finds "Gifts for
+Christmas") or containing it is listed to pick. Once a letter stops matching, the
+cell holds just what you typed, never the start of the note it had completed to. Once you delete anything in a description, note, or memo
 cell, it stops completing until you leave the cell (or empty it), so text you removed
 does not come back as you type on; account cells keep completing. The choice is remembered. With it off, saving keeps the notes a transaction already has.
 Whether you are entering a new transaction or changing one, **Enter** (or **Tab**

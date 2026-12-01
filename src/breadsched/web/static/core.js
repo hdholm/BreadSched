@@ -591,6 +591,120 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
 // Print the open dialog alone (style.css hides the page behind it while
 // body.printing-dialog is set), as the realized gains, tax year, and budget jars
 // dialogs do.
+// A running search's list of earlier entries under a description, note or memo
+// field, as the desktop register shows it (and GnuCash's): typing lists the earlier
+// entries that match, narrowing with each key; Down and Up choose one, Enter or a
+// click takes it, Escape closes the list. None is chosen until the person picks, so
+// what was typed stays. `choices(text)` resolves to the entries (see entryChoices);
+// `onPick(text)` runs after one is taken. Returns the wrapper to place in the form.
+let earlierListCount = 0;
+function earlierEntries(input, choices, onPick = null) {
+  const id = `earlier-${++earlierListCount}`;
+  const list = el("ul", { class:"earlier-entries", role:"listbox", id, hidden:"hidden",
+    "aria-label":"Earlier entries like it" });
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", id);
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("autocomplete", "off");
+  let entries = [];
+  let chosen = -1;
+  let asked = 0;
+  let timer = null;
+  let quiet = false;
+  const close = () => {
+    list.hidden = true; chosen = -1;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+  const pick = (text) => {
+    quiet = true;
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles:true }));
+    quiet = false;
+    close();
+    input.focus();
+    if (onPick) onPick(text);
+  };
+  // Placed against the window, so a register's scrolling panel never clips it:
+  // below the field, or above it when there is more room there.
+  const place = () => {
+    if (list.hidden) return;
+    const box = input.getBoundingClientRect();
+    const below = window.innerHeight - box.bottom;
+    list.style.left = `${Math.max(4, box.left)}px`;
+    list.style.minWidth = `${box.width}px`;
+    if (below < Math.min(list.scrollHeight, 224) + 8 && box.top > below) {
+      list.style.top = "";
+      list.style.bottom = `${window.innerHeight - box.top + 2}px`;
+    } else {
+      list.style.bottom = "";
+      list.style.top = `${box.bottom + 2}px`;
+    }
+  };
+  window.addEventListener("scroll", place, true);
+  window.addEventListener("resize", place);
+  const draw = () => {
+    list.replaceChildren(...entries.map((text, index) => el("li", {
+      role:"option", id:`${id}-${index}`, "aria-selected":index === chosen ? "true" : "false",
+      class:index === chosen ? "chosen" : null,
+      // Keep the typing in the field: a click picks without moving the focus.
+      onmousedown:(event) => event.preventDefault(),
+      onclick:() => pick(text),
+    }, text.replace(/\s*\n\s*/g, " "))));
+    list.hidden = !entries.length;
+    place();
+    input.setAttribute("aria-expanded", entries.length ? "true" : "false");
+    if (chosen >= 0) input.setAttribute("aria-activedescendant", `${id}-${chosen}`);
+    else input.removeAttribute("aria-activedescendant");
+    list.querySelector(".chosen")?.scrollIntoView({ block:"nearest" });
+  };
+  const refresh = async () => {
+    const text = input.value;
+    const mine = ++asked;
+    let found = [];
+    try { found = await choices(text); } catch { /* a list is only a convenience */ }
+    // A reply overtaken by more typing, or for a field no longer typed in, is stale.
+    if (mine !== asked || document.activeElement !== input) return;
+    entries = found; chosen = -1; draw();
+  };
+  input.addEventListener("input", () => {
+    if (quiet) return;
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 120);
+  });
+  // Before the field's own keys (Enter saves a register row, Up and Down move rows).
+  input.addEventListener("keydown", (event) => {
+    if (list.hidden || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      chosen = event.key === "ArrowDown" ? Math.min(entries.length - 1, chosen + 1)
+        : Math.max(0, chosen - 1);
+      draw();
+    } else if (event.key === "Escape") {
+      close();
+    } else if (event.key === "Enter" && chosen >= 0) {
+      pick(entries[chosen]);
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  input.addEventListener("blur", () => { asked += 1; close(); });
+  return el("span", { class:"earlier-field" }, input, list);
+}
+
+// The earlier entries for a field, from the book server's one list (`entry_choices`):
+// `field` is description, notes or memo; `context()` gives account, description and
+// exclude as they are when the person types.
+function entryChoices(field, context = () => ({})) {
+  return async (text) => {
+    const query = new URLSearchParams({ field, text });
+    for (const [key, value] of Object.entries(context())) if (value) query.set(key, value);
+    return (await get(`/api/entry/choices?${query}`)).choices;
+  };
+}
+
 function printDialog() {
   document.body.classList.add("printing-dialog");
   const done = () => {

@@ -173,6 +173,8 @@ _SERVICE_MESSAGES = {
     "quotes.source.invalid": "A quote source is one word, such as tsp or alphavantage",
     "quotes.source.currency": "Only currencies use the currency quote source, and only it",
     "entry.account.not_found": "The account no longer exists",
+    "autocomplete.account.not_found": "The account no longer exists",
+    "autocomplete.field.invalid": "Earlier entries are listed for a description, note, or memo",
     "entry.currency.not_found": "The entry's currency no longer exists",
     "entry.amount.invalid": "Enter an amount, or arithmetic such as 12.50+3",
     "entry.shares.invalid": "Enter shares such as 12.345, or arithmetic such as 10+2.5",
