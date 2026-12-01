@@ -1917,7 +1917,7 @@ def missed_sample(tmp_path):
     from breadsched.gen.sample_book import create_sample_book
 
     path = tmp_path / "missed.breadsched"
-    create_sample_book(path, as_of=date(2026, 3, 15))
+    create_sample_book(path, as_of=date(2026, 3, 25))
     db = DbSQLite()
     db.load(str(path))
     yield db, path

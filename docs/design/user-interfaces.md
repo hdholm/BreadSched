@@ -809,7 +809,9 @@ dependency.
 
 The synthetic learning book is generated on request by `gen.sample_book` into a
 new path; CLI is only its entry point. Its reference date anchors the previous
-month's balanced ledger transactions and next month's recurring Plan examples.
+month's balanced ledger transactions and the recurring Plan examples, each starting
+on its next date on or after the reference date, so the Dashboard's 30-day window
+always holds them whatever day the book is made.
 It uses the normal schema, account, schedule, scenario, and Dashboard configuration
 APIs, so it does not require a special database format or contaminate a real book.
 Random object handles do not affect the reproducible account names, dates, amounts,

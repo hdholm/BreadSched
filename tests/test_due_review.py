@@ -28,7 +28,7 @@ AS_OF = date(2026, 9, 27)
 @pytest.fixture
 def missed(tmp_path):
     path = tmp_path / "missed.breadsched"
-    create_sample_book(path, as_of=date(2026, 3, 15))
+    create_sample_book(path, as_of=date(2026, 3, 25))
     db = DbSQLite()
     db.load(str(path))
     yield db

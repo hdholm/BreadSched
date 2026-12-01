@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
+
+import pytest
 
 from breadsched.cli.main import main as cli
 from breadsched.gen.db.sqlite import DbSQLite
@@ -52,3 +54,34 @@ def test_sample_cli_reports_identity_and_does_not_replace_an_existing_book(tmp_p
     original = path.read_bytes()
     assert cli(["sample", str(path), "--as-of", "2026-12-31"]) == 2
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("as_of", "wages", "rent"),
+    [
+        # Each item recurs from its next date on or after the day the sample is made.
+        (date(2026, 12, 1), date(2026, 12, 5), date(2026, 12, 6)),
+        (date(2026, 12, 6), date(2027, 1, 5), date(2026, 12, 6)),
+        (date(2026, 12, 7), date(2027, 1, 5), date(2027, 1, 6)),
+        (date(2026, 12, 31), date(2027, 1, 5), date(2027, 1, 6)),
+    ],
+)
+def test_the_dashboard_always_shows_the_samples_bills_and_pay(tmp_path, as_of, wages, rent):
+    """Whatever day a sample is made, its bills and pay fall in the Dashboard's 30 days."""
+    path = tmp_path / "sample.breadsched"
+    create_sample_book(path, as_of=as_of)
+    db = DbSQLite()
+    db.load(str(path), "r")
+    try:
+        starts = {item.name: item.recurrence.start for item in db.iter_scheduled()}
+        assert (starts["Sample wages"], starts["Sample rent"]) == (wages, rent)
+        assert all(as_of <= when <= as_of + timedelta(days=30) for when in starts.values())
+        board = dashboard.build(db, as_of=as_of)
+        assert board.due_within(30) and board.income_within(30) == Money(4200)
+        assert not board.cash_flow_chart().empty
+        # The recorded month stays the one before the date.
+        assert {t.post_date.month for t in db.iter_transactions()} == {
+            (as_of.replace(day=1) - timedelta(days=1)).month
+        }
+    finally:
+        db.close()
