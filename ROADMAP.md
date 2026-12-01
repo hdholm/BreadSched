@@ -14,16 +14,17 @@ its release notes; a merge without new notes publishes nothing.
   let you choose (a scenario, a category cell, a period).
 - **Book-server requests over HTTP sometimes go unanswered on Windows CI.** A test
   request to the local server occasionally gets no status line within its timeout
-  (30 s), most often the first write after a refused request; seen only on Windows
-  under pytest-xdist. A log showed the server answering after the client had given
-  up, so the request waits inside the server. The server holds its port exclusively,
+  (30 s), after a refused request and on an ordinary read alike; seen only on
+  Windows under pytest-xdist, in about one Windows test job in fifty. A log showed
+  the server answering after the client had given up, so the request waits inside
+  the server. The server holds its port exclusively,
   every refusal reads its body first, each test has its own user directory, the user
   directory runs its schema script only while a table is missing, and a token's use is
   written down at most once a minute, so an ordinary request no longer takes a write
-  lock on the user directory. Keep this item until the Windows jobs stay clean; if
-  they do not, time each step of a request on Windows.
+  lock on the user directory. Keep this item until the Windows test jobs run a week
+  without it; until then, time each step of a request on Windows.
 
-## Soon after the first Beta
+## Soon
 
 - **Signed builds.** The betas so far are unsigned. Sign `setup.exe` and the installed
   launchers through a hardware-backed signing service (Azure Artifact Signing
@@ -32,19 +33,18 @@ its release notes; a merge without new notes publishes nothing.
   `SHA256SUMS` over the signed files.
 - **Submit the Flatpak to Flathub** (the maintainer's account and review; releases
   already attach a tested bundle). Keep wheel and source releases available.
-- **Documentation site.** Evolve the packaged Markdown user guide (an overview, with its
-  command-line section, and desktop and browser parts) into a versioned `docs/` site with
-  generator-backed navigation and search, keeping the guide usable as a standalone
-  document and packaged for offline help; a documentation generator must not
-  become a runtime requirement.
+- **Documentation site.** The website (`scripts/build_site.py`) already carries the
+  packaged guide with its navigation; give it a version per release and search,
+  keeping the guide usable as a standalone document and packaged for offline help;
+  a documentation generator must not become a runtime requirement.
 - **First-run tour.** A guided, skippable tour for opening or importing a book,
   reviewing the Dashboard's setup state, due items, category remaining, backup, and
   Plan, using the same offline guide content with contextual GTK and web entry
   points and no tutorial transactions written into a real book.
 
-## After the first Beta
+## Later
 
-The rest of this file is unscheduled and comes after the first Beta.
+The rest of this file is unscheduled.
 
 ### Architecture
 
@@ -83,9 +83,6 @@ The rest of this file is unscheduled and comes after the first Beta.
 
 ### Investment and retirement modeling
 
-- Use per-account and dated account-specific return/rate assumptions throughout
-  projection UI/comparison/explanations.
-
 - Keep deterministic projection as the normal model; any later Monte Carlo engine
   should remain a separate optional analysis.
 
@@ -94,8 +91,8 @@ The rest of this file is unscheduled and comes after the first Beta.
 - Add deeper account explanations to Projection.
 
 - Evolve assumptions toward extensible dated rules (salary changes, retirement,
-  pensions/Social Security, temporary expenses, mortgage payoff, changing
-  return or inflation regimes) instead of hard-coded special cases.
+  pensions/Social Security, temporary expenses, mortgage payoff) instead of
+  hard-coded special cases, as dated assumption periods already do for rates.
 
 - Add a custom per-schedule growth rate only if it can be explained cleanly
   within the scenario-assumption model.
@@ -104,14 +101,6 @@ The rest of this file is unscheduled and comes after the first Beta.
   results.
 
 ### FSA / benefit accounts and claims
-
-- Generalize the existing claim linkage where appropriate for non-FSA
-  reimbursements while retaining benefit-year rules only for FSA claims. Model
-  receivable creation/settlement against balanced ledger splits or an explicit
-  planning-only claim, with partial payments, payer identity, evidence, denial,
-  correction, and write-off. Re-import must preserve BreadSched-owned claim links
-  and reconciliation; test direct vendor credits, bank reimbursements, and
-  insurer/employer payments as distinct flows.
 
 - Expand claim/import automation without conflating benefit availability with the
   custodial account ledger balance.
@@ -147,8 +136,8 @@ The rest of this file is unscheduled and comes after the first Beta.
 - Continue real GTK runtime testing for selections, dialogs, focus transitions,
   model replacement, multiple windows, and GTK API-version differences.
 
-- Improve first-run UX, actionable errors, and
-  native desktop polish without moving financial logic into GUI code.
+- Improve actionable errors and native desktop polish without moving financial
+  logic into GUI code (first-run help is the tour above).
 
 - **Accessibility baseline.** Audit complete keyboard operation,
   logical focus order and visible focus, screen-reader names/relationships for

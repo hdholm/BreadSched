@@ -5,7 +5,7 @@ Usage, from the repository root::
     python scripts/build_site.py [OUTPUT]      # default: _site
 
 The hand-written pages in ``website/`` (HTML, CSS, images) are copied as they are;
-each ``website/*.md`` becomes a page of the same name; and the user guide's four
+each ``website/*.md`` becomes a page of the same name; and the user guide's three
 parts, the changelog and the roadmap become ``guide/*.html``, with their links
 between one another rewritten to the built pages and links to any other repository
 file sent to it on GitHub. Standard library only, so the Pages workflow needs no
