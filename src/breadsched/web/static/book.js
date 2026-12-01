@@ -121,7 +121,10 @@ async function showGuide() {
       class: entry.part === data.part ? "action primary" : "action", type: "button",
       role: "tab", "aria-selected": entry.part === data.part ? "true" : "false",
       onclick: () => open(entry.part, null),
-    }, entry.title)));
+    }, entry.title)),
+    el("a", { class: "action", href: data.online, target: "_blank", rel: "noopener noreferrer",
+      title: "The guide on the BreadSched website, with search, for the newest version" },
+      "Read online"));
   if (anchor) setTimeout(() => jump(guideSlug(anchor)), 0);
   return el("div", {}, switcher, body);
 }

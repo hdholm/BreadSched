@@ -113,3 +113,18 @@ article th, article td { border: 1px solid var(--line); padding: 6px 10px; text-
 article th { background: var(--code); }
 article blockquote { margin: 16px 0; padding: 4px 16px; border-left: 4px solid var(--line); color: var(--dim); }
 article :target { scroll-margin-top: 80px; }
+
+/* Search: a plain form in the guide's side navigation, and the Pagefind page. */
+.search-box { margin: 10px 0 4px; }
+.search-box input {
+  width: 100%; box-sizing: border-box; padding: 6px 10px; font: inherit; font-size: 15px;
+  color: var(--ink); background: var(--panel, var(--bg)); border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.search-box input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.search-page { padding: 32px 0 48px; max-width: 820px; }
+.search-page {
+  --pagefind-ui-primary: var(--accent); --pagefind-ui-text: var(--ink);
+  --pagefind-ui-background: var(--bg); --pagefind-ui-border: var(--line);
+  --pagefind-ui-tag: var(--line); --pagefind-ui-font: inherit;
+}

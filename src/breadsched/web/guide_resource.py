@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..user_guide import GUIDE_PARTS, guide_part, help_target, read_guide
+from ..user_guide import GUIDE_PARTS, guide_part, help_target, online_url, read_guide
 
 if TYPE_CHECKING:
     from .context import Api
@@ -44,6 +44,8 @@ def guide(api: Api, query: QueryParams) -> dict[str, object]:
         "part": part.id,
         "title": part.title,
         "markdown": read_guide(part.id),
+        # The same part on the website, with search; the page needs no network.
+        "online": online_url(part.id),
         "parts": [{"part": item.id, "title": item.title} for item in GUIDE_PARTS],
         "files": {item.resource.rsplit("/", 1)[-1]: item.id for item in GUIDE_PARTS},
     }

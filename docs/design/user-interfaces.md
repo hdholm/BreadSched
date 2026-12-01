@@ -799,6 +799,12 @@ fails on any link to a missing part or heading.
   parts and every topic used by either interface to be in the table.
 - `breadsched guide [overview|desktop|web]` prints a part; `--list` names them. The
   command line has no part of its own: it is a section of the overview.
+- The website's copy, which has search, is `user_guide.online_url(part, anchor)`
+  (`ONLINE_GUIDE`, a page per part id): GTK's **Help → User Guide Online** opens the
+  desktop part and the guide window's **Read online** the part shown, both through
+  `widgets.web_links.open_uri`, and the browser's Guide page links it from
+  `/api/guide`'s `online`. It follows `main`, so the packaged guide stays the one
+  shown; reading it needs no network.
 
 The Markdown files remain the only content source: each surface performs a
 deliberately conservative presentation transform instead of maintaining a second

@@ -31,9 +31,10 @@ its release notes; a merge without new notes publishes nothing.
 - **Submit the Flatpak to Flathub** (the maintainer's account and review; releases
   already attach a tested bundle). Keep wheel and source releases available.
 - **Documentation site.** The website (`scripts/build_site.py`) already carries the
-  packaged guide with its navigation; give it a version per release and search,
-  keeping the guide usable as a standalone document and packaged for offline help;
-  a documentation generator must not become a runtime requirement.
+  packaged guide with its navigation and Pagefind search; give it a version per
+  release, so the online guide can match an installed version, keeping the guide
+  usable as a standalone document and packaged for offline help; a documentation
+  generator must not become a runtime requirement.
 - **First-run tour.** A guided, skippable tour for opening or importing a book,
   reviewing the Dashboard's setup state, due items, category remaining, backup, and
   Plan, using the same offline guide content with contextual GTK and web entry

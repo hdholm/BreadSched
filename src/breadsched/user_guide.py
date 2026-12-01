@@ -20,8 +20,10 @@ __all__ = [
     "GuidePart",
     "GuideLink",
     "guide_part",
+    "ONLINE_GUIDE",
     "heading_slug",
     "help_target",
+    "online_url",
     "read_guide",
     "resolve_link",
 ]
@@ -43,7 +45,18 @@ GUIDE_PARTS: tuple[GuidePart, ...] = (
 )
 
 _BY_ID = {part.id: part for part in GUIDE_PARTS}
+
+#: The guide on the website, where each part is ``<part id>.html`` and has search.
+#: It follows the newest version; the packaged guide matches the installed one,
+#: and needs no network.
+ONLINE_GUIDE = "https://hdholm.github.io/BreadSched/guide/"
 _BY_FILE = {basename(part.resource): part for part in GUIDE_PARTS}
+
+
+def online_url(part_id: str = "overview", anchor: str | None = None) -> str:
+    """The website's copy of part ``part_id``, at heading ``anchor`` when given."""
+    page = f"{ONLINE_GUIDE}{guide_part(part_id).id}.html"
+    return f"{page}#{anchor}" if anchor else page
 
 
 def guide_part(part_id: str) -> GuidePart:

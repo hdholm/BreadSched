@@ -8,8 +8,14 @@ The hand-written pages in ``website/`` (HTML, CSS, images) are copied as they ar
 each ``website/*.md`` becomes a page of the same name; and the user guide's three
 parts, the changelog and the roadmap become ``guide/*.html``, with their links
 between one another rewritten to the built pages and links to any other repository
-file sent to it on GitHub. Standard library only, so the Pages workflow needs no
-packages; the Markdown it reads is the subset the guide uses.
+file sent to it on GitHub. Standard library only; the Markdown it reads is the
+subset the guide uses.
+
+``--search`` then indexes the built pages with Pagefind (``python -m pagefind``,
+from the ``pagefind`` package, which the Pages workflow installs), so the site's
+Search page and each guide page's search box find any heading or paragraph. Only
+each page's article is indexed, not its navigation. Without ``--search`` the site
+is complete but its search finds nothing, which is enough to preview the pages.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from __future__ import annotations
 import html
 import re
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -293,6 +300,7 @@ HEADER = """<!doctype html>
     <a href="{up}index.html">Home</a>
     <a href="{up}money-basics.html"{basics}>Money basics</a>
     <a href="{up}guide/overview.html"{guide}>User guide</a>
+    <a href="{up}search.html"{search}>Search</a>
     <a href="{up}index.html#download">Download</a>
     <a href="https://github.com/hdholm/BreadSched">Source</a>
   </nav>
@@ -319,6 +327,7 @@ def _page(page: Page, *, guide: bool) -> str:
         up=up,
         basics="" if guide else current,
         guide=current if guide else "",
+        search="",
     )
     side: list[str] = []
     if guide:
@@ -326,15 +335,60 @@ def _page(page: Page, *, guide: bool) -> str:
             mark = current if other.target == page.target else ""
             href = Path(other.target).name
             side.append(f'<a href="{href}"{mark}>{html.escape(other.title)}</a>')
+        # A plain form: it works before (and without) the search script loads.
+        side.append(SEARCH_BOX.format(up=up))
         side.append("<hr>")
     for level, text, anchor in renderer.headings:
         if level == 2:
             side.append(f'<a href="#{anchor}">{renderer.inline(text)}</a>')
     nav = f'<aside><nav aria-label="On this page">{"".join(side)}</nav></aside>'
     return (
-        f'{head}<main class="wrap doc">{nav}<article>{body}</article></main>\n'
+        f'{head}<main class="wrap doc">{nav}<article data-pagefind-body>{body}</article></main>\n'
         f"{FOOTER.format(up=up)}"
     )
+
+
+SEARCH_BOX = """<form class="search-box" action="{up}search.html" role="search">
+  <input type="search" name="q" placeholder="Search the guide" aria-label="Search the guide">
+</form>"""
+
+SEARCH_PAGE = """<main class="wrap search-page">
+<h1>Search</h1>
+<p>Search the user guide, what's new, the roadmap, and money basics. This searches the
+guide for the newest version; the guide inside BreadSched matches the version you have
+installed and needs no internet connection.</p>
+<link rel="stylesheet" href="pagefind/pagefind-ui.css">
+<div id="search"></div>
+<p id="search-unavailable" class="note" hidden>Search is not available on this copy of
+the site. Use the <a href="guide/overview.html">user guide</a>'s headings instead.</p>
+<script src="pagefind/pagefind-ui.js"></script>
+<script>
+(function () {
+  if (!window.PagefindUI) {
+    document.getElementById("search-unavailable").hidden = false;
+    return;
+  }
+  // The site is served below a path (/BreadSched/ on GitHub Pages): results link there.
+  var ui = new PagefindUI({
+    element: "#search", showSubResults: true, showImages: false, resetStyles: false,
+    baseUrl: new URL(".", window.location.href).pathname,
+  });
+  var asked = new URLSearchParams(window.location.search).get("q");
+  if (asked) ui.triggerSearch(asked);
+})();
+</script>
+</main>
+"""
+
+
+def _search_page() -> str:
+    head = HEADER.format(title="Search", up="", basics="", guide="", search=' aria-current="page"')
+    return f"{head}{SEARCH_PAGE}{FOOTER.format(up='')}"
+
+
+def index_search(output: Path) -> None:
+    """Index the built pages with Pagefind, writing ``output/pagefind``."""
+    subprocess.run([sys.executable, "-m", "pagefind", "--site", str(output)], check=True)
 
 
 def build(output: Path) -> list[Path]:
@@ -361,6 +415,9 @@ def build(output: Path) -> list[Path]:
         written.append(_write(output, page, _page(page, guide=False)))
     for page in GUIDE_PAGES:
         written.append(_write(output, page, _page(page, guide=True)))
+    search = output / "search.html"
+    search.write_text(_search_page(), encoding="utf-8")
+    written.append(search)
     (output / ".nojekyll").write_text("", encoding="utf-8")
     return written
 
@@ -380,10 +437,14 @@ def _write(output: Path, page: Page, text: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
+    args = list(sys.argv[1:] if argv is None else argv)
+    search = "--search" in args
+    args = [arg for arg in args if arg != "--search"]
     output = Path(args[0]) if args else ROOT / "_site"
     written = build(output)
     print(f"Built {len(written)} files in {output}")
+    if search:
+        index_search(output)
     return 0
 
 

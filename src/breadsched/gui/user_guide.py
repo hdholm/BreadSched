@@ -10,9 +10,17 @@ from __future__ import annotations
 
 import re
 
-from ..user_guide import GUIDE_PARTS, GuideLink, heading_slug, read_guide, resolve_link
+from ..user_guide import (
+    GUIDE_PARTS,
+    GuideLink,
+    heading_slug,
+    online_url,
+    read_guide,
+    resolve_link,
+)
 from .gi_setup import GLib, Gtk, Pango
 from .widgets.bounded import BoundedWindow
+from .widgets.web_links import open_uri
 
 __all__ = ["UserGuideWindow", "read_user_guide"]
 
@@ -154,7 +162,18 @@ class UserGuideWindow(BoundedWindow):
             button.connect("toggled", self._on_part_toggled, part.id)
             self.part_buttons[part.id] = button
             switcher.append(button)
-        box.append(switcher)
+        bar = Gtk.CenterBox()
+        bar.set_center_widget(switcher)
+        #: The part shown, on the website, which also has search; the guide here
+        #: is the installed release's and needs no network.
+        self.online_button = Gtk.Button(label="Read online", valign=Gtk.Align.CENTER)
+        self.online_button.set_tooltip_text(
+            "This part on the BreadSched website, with search, for the newest version"
+        )
+        self.online_button.set_margin_end(12)
+        self.online_button.connect("clicked", lambda _button: self.open_online())
+        bar.set_end_widget(self.online_button)
+        box.append(bar)
 
         self.text_view = Gtk.TextView(
             editable=False,
@@ -217,14 +236,14 @@ class UserGuideWindow(BoundedWindow):
         """Open a link as the reader would by clicking it."""
         target = resolve_link(href, self.part)
         if target.external is not None:
-            launcher = getattr(Gtk, "UriLauncher", None)  # GTK 4.10 and later
-            if launcher is not None:
-                launcher.new(target.external).launch(self, None, None, None)
-            else:
-                Gtk.show_uri(self, target.external, 0)
+            open_uri(self, target.external)
         elif target.part is not None:
             self.show_part(target.part, target.anchor)
         return target
+
+    def open_online(self) -> str:
+        """Open the part shown on the website; returns the address opened."""
+        return open_uri(self, online_url(self.part))
 
     def link_targets(self) -> list[str]:
         """Every link's href in the part shown, in order."""
