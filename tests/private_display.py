@@ -22,7 +22,20 @@ import shutil
 import subprocess
 from collections.abc import MutableMapping
 
-__all__ = ["start_private_display"]
+__all__ = ["start_private_display", "stop_display"]
+
+
+def stop_display(server: subprocess.Popen) -> None:
+    """Stop an Xvfb started here: ask it to end, and kill it if it has not in 5 s
+    (a busy machine can take longer than that to answer SIGTERM)."""
+    if server.poll() is not None:
+        return
+    server.terminate()
+    try:
+        server.wait(5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
 
 
 def start_private_display(
@@ -73,14 +86,7 @@ def start_private_display(
         server.wait()
         return None
 
-    def stop() -> None:
-        server.terminate()
-        try:
-            server.wait(5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-
-    atexit.register(stop)
+    atexit.register(stop_display, server)
     display = f":{number.strip().decode()}"
     environ["DISPLAY"] = display
     environ["GDK_BACKEND"] = "x11"
