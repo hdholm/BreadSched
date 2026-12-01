@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+- **Opening a book is quick again.** 2026.11.30.2 took noticeably longer to open a
+  book and to come back from the first due review, long enough for the desktop to
+  say the window had stopped responding: building the Dashboard read every payment
+  toward a schedule once for each schedule. It reads them once, as before.
+
 - **Search the user guide online, and open it from BreadSched.** The website's guide
   pages have a search box, and a Search page finds any heading or paragraph of the
   guide, what's new, the roadmap, and money basics. **Help → User Guide Online** in

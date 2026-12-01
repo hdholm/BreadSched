@@ -302,7 +302,11 @@ schedule's occurrences up to its `advance_days` ahead, never a reminder. The sch
 refuses either day count outside 0–999. `resolve_next` enters or skips the one
 occurrence `schedule.next_pending` returns (the first after `last_posted` not
 already skipped or posted, however far ahead), refusing a stale date, a deferral,
-or a schedule with nothing left, through the same write as `resolve_due`. A list of
+or a schedule with nothing left, through the same write as `resolve_due`. Every caller of `pending_occurrences`
+reads the book's payments toward occurrences (`plan_allocations.occurrence_actuals`,
+a scan of every linked transaction) through `schedule._payments`, which keeps one
+reading per book file and revision and reads afresh inside an open write, so the
+Dashboard asking about each schedule costs one scan, not one per schedule. A list of
 schedules (the desktop's Scheduled, the browser's Schedules) shows each at
 `schedule.listed_date`: its next date from `schedule.next_dates` (which both
 `ScheduledPage` and `SchedulesView` carry), or its last occurrence when none is
