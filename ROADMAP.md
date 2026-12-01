@@ -9,19 +9,16 @@ its release notes; a merge without new notes publishes nothing.
 
 ## Next
 
-- **More breadlets.** The Plan, Projection and Expense Explorer are still their own
-  screens: make each a report breadlet once a document can carry what their screens
-  let you choose (a scenario, a category cell, a period).
 - **Book-server requests over HTTP sometimes go unanswered on Windows CI.** A test
   request to the local server occasionally gets no status line within its timeout
   (30 s), after a refused request and on an ordinary read alike; seen only on
   Windows under pytest-xdist, in about one Windows test job in fifty. A log showed
   the server answering after the client had given up, so the request waits inside
-  the server. The server holds its port exclusively,
-  every refusal reads its body first, each test has its own user directory, the user
-  directory runs its schema script only while a table is missing, and a token's use is
-  written down at most once a minute, so an ordinary request no longer takes a write
-  lock on the user directory. Keep this item until the Windows test jobs run a week
+  the server. The server holds its port exclusively, every refusal reads its body
+  first, each test has its own user directory, the user directory runs its schema
+  script only while a table is missing, and a token's use is written down at most
+  once a minute, so an ordinary request no longer takes a write lock on the user
+  directory. Keep this item until the Windows test jobs run a week
   without it; until then, time each step of a request on Windows.
 
 ## Soon
@@ -47,6 +44,11 @@ its release notes; a merge without new notes publishes nothing.
 The rest of this file is unscheduled.
 
 ### Architecture
+
+- **Interactive screens as breadlets.** The Plan, Projection and Expense Explorer stay
+  their own screens. Make them breadlets only once breadlets integrate with the
+  whole application (choosing a scenario, a category cell, or a period, and editing
+  what the screens edit), not as read-only copies of the screens.
 
 - **Book server follow-ups.** Long operations (imports, quote fetches, projections)
   as jobs with progress and cancellation once a client is another process (a
