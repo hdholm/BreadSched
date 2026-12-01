@@ -102,7 +102,9 @@ Never put user financial data or credentials in a commit message or pull request
     basics); the site renders the User Guide, changelog and roadmap rather than
     copying them, so keep a feature's description in the guide. Rerun
     `scripts/site_screenshots.py` when an interface changes enough that its
-    pictures would mislead;
+    pictures would mislead. To preview search, install Pagefind
+    (`pip install "pagefind[extended]"`) and run `scripts/build_site.py --search`;
+    the application never needs it;
   - `src/breadsched/USER_GUIDE.md` is the packaged user guide's interface-neutral
     overview, with the `breadsched` command in its **Command line** section, and
     `src/breadsched/guide/desktop.md` and `guide/web.md` give each interface's

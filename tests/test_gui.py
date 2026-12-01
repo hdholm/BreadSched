@@ -15466,6 +15466,27 @@ class TestIssue397:
         ]
         assert not any("Rent" in name for name in names)
 
+    def test_help_opens_the_online_guide_and_the_window_opens_its_part(self, app, monkeypatch):
+        """The website's guide, which has search, from the menu and the guide window;
+        the packaged guide stays the one shown, and needs no network."""
+        from breadsched.gui import user_guide
+        from breadsched.gui.widgets import web_links
+
+        opened: list[str] = []
+        monkeypatch.setattr(web_links, "open_uri", lambda _parent, url: opened.append(url) or url)
+        monkeypatch.setattr(user_guide, "open_uri", lambda _parent, url: opened.append(url) or url)
+        assert _menu_labels(app.get_menubar())["app.user-guide-online"] == "User Guide _Online"
+        app.activate_action("user-guide-online", None)
+        assert opened == ["https://hdholm.github.io/BreadSched/guide/desktop.html"]
+        guide = user_guide.UserGuideWindow(app, None)
+        try:
+            guide.show_part("web")
+            guide.online_button.emit("clicked")
+            assert opened[-1] == "https://hdholm.github.io/BreadSched/guide/web.html"
+            assert guide.part == "web"  # the packaged part is still the one shown
+        finally:
+            guide.destroy()
+
     def test_help_opens_the_issue_forms(self, app, monkeypatch):
         opened = []
         monkeypatch.setattr(app, "_open_issue_form", lambda url: opened.append(url) or url)

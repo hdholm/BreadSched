@@ -262,6 +262,7 @@ class BreadSchedApplication(Gtk.Application):
             ("new-transaction", self.on_new_transaction, "<Control>t"),
             ("preferences", self.on_preferences, "<Control>comma"),
             ("user-guide", self.on_user_guide, "F1"),
+            ("user-guide-online", self.on_user_guide_online, None),
             ("about", self.on_about, None),
             ("report-problem", self.on_report_problem, None),
             ("show-all-windows", self.on_show_all_windows, None),
@@ -986,13 +987,16 @@ class BreadSchedApplication(Gtk.Application):
         return self._open_issue_form(issue_url("feature"))
 
     def _open_issue_form(self, url: str) -> str:
-        parent = self.props.active_window
-        launcher = getattr(Gtk, "UriLauncher", None)  # GTK 4.10 and later
-        if launcher is not None:
-            launcher.new(url).launch(parent, None, None, None)
-        else:
-            Gtk.show_uri(parent, url, 0)
-        return url
+        from .widgets.web_links import open_uri
+
+        return open_uri(self.props.active_window, url)
+
+    def on_user_guide_online(self, *_args) -> str:
+        """The desktop part of the guide on the website, which has search."""
+        from ..user_guide import online_url
+        from .widgets.web_links import open_uri
+
+        return open_uri(self.props.active_window, online_url("desktop"))
 
     def on_user_guide(self, *_args) -> None:
         """Present the packaged guide, reusing its window when it is already open."""
@@ -1230,6 +1234,7 @@ def build_menu_model(actions_menu: ActionsMenu | None = None) -> Gio.Menu:
 
     help_menu = Gio.Menu()
     help_menu.append("_User Guide", "app.user-guide")
+    help_menu.append("User Guide _Online", "app.user-guide-online")
     reports = Gio.Menu()
     reports.append("_Report a Problem…", "app.report-problem")
     reports.append("Request a _Feature…", "app.request-feature")

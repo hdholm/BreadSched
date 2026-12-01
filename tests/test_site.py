@@ -39,6 +39,7 @@ def test_every_page_is_built(site):
         "guide/web.html",
         "guide/changelog.html",
         "guide/roadmap.html",
+        "search.html",
     }
     assert (site / "style.css").is_file() and (site / "images/favicon.png").is_file()
     assert (site / ".nojekyll").is_file()
@@ -54,6 +55,8 @@ def test_every_internal_link_and_anchor_resolves(site):
         for ref in re.findall(r'(?:href|src)="([^"]+)"', page.read_text(encoding="utf-8")):
             if re.match(r"^[a-z]+:", ref):
                 continue
+            if ref.startswith("pagefind/"):
+                continue  # written by Pagefind when the site is indexed (see below)
             path, _, anchor = ref.partition("#")
             target = (page.parent / path).resolve() if path else page
             if not target.exists():
@@ -64,10 +67,55 @@ def test_every_internal_link_and_anchor_resolves(site):
 
 
 def test_the_pages_load_nothing_from_elsewhere(site):
+    """Only the Search page runs a script, Pagefind's own from this site."""
     for page in site.rglob("*.html"):
         text = page.read_text(encoding="utf-8")
-        assert "<script" not in text, page
-        assert not re.search(r'<link[^>]+href="https?:', text), page
+        assert not re.search(r'<(?:link|script)[^>]+(?:href|src)="https?:', text), page
+        if page.name != "search.html":
+            assert "<script" not in text, page
+    search = (site / "search.html").read_text(encoding="utf-8")
+    assert re.findall(r'<script src="([^"]+)"', search) == ["pagefind/pagefind-ui.js"]
+
+
+def test_every_guide_page_has_a_search_box_that_needs_no_script(site):
+    for name in ("overview", "desktop", "web", "changelog", "roadmap"):
+        page = (site / f"guide/{name}.html").read_text(encoding="utf-8")
+        assert '<form class="search-box" action="../search.html" role="search">' in page
+        assert '<input type="search" name="q"' in page
+        # Only the article is indexed, so a result never points at the navigation.
+        assert page.count("<article data-pagefind-body>") == 1
+
+
+def test_the_application_opens_these_pages_for_its_guide_parts(site):
+    from breadsched.user_guide import GUIDE_PARTS, ONLINE_GUIDE, online_url
+
+    assert ONLINE_GUIDE == "https://hdholm.github.io/BreadSched/guide/"
+    for part in GUIDE_PARTS:
+        page = online_url(part.id).removeprefix("https://hdholm.github.io/BreadSched/")
+        assert (site / page).is_file(), part.id
+    assert online_url("desktop", "find-your-way-around").endswith(
+        "guide/desktop.html#find-your-way-around"
+    )
+    built = (site / "guide/desktop.html").read_text(encoding="utf-8")
+    assert 'id="find-your-way-around"' in built
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("pagefind") is None,
+    reason="the pagefind package is not installed; the Website workflow installs it",
+)
+def test_pagefind_indexes_every_article(tmp_path):
+    import json
+
+    output = tmp_path / "_site"
+    module = _builder()
+    module.build(output)
+    module.index_search(output)
+    entry = json.loads((output / "pagefind/pagefind-entry.json").read_text(encoding="utf-8"))
+    pages = [p for p in output.rglob("*.html") if "data-pagefind-body" in p.read_text("utf-8")]
+    assert len(pages) == 6  # the guide's five pages and money basics
+    assert sum(language["page_count"] for language in entry["languages"].values()) == len(pages)
+    assert (output / "pagefind/pagefind-ui.js").is_file()
 
 
 def test_the_guide_links_its_parts_to_one_another_and_other_files_to_github(site):

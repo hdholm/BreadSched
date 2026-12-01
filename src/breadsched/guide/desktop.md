@@ -27,7 +27,9 @@ without GTK.
 
 Press `F1` or choose **Help → User Guide** to open this guide. The switcher at the
 top shows the overview or the desktop or browser part, and a link to
-another part opens it. **Help** in an import, reconciliation, schedule, paycheck,
+another part opens it. **Read online** beside it opens the part shown on the
+BreadSched website, where the guide can be searched (**Help → User Guide Online**
+opens the desktop part there); the guide here needs no internet connection. **Help** in an import, reconciliation, schedule, paycheck,
 rule, reimbursable, goal, Expense Explorer, or net worth history window opens
 the guide at that window's section. **Help → Report a Problem…** opens GitHub's bug
 report form in your browser with this version and platform filled in, and **Help →

@@ -835,6 +835,10 @@ def test_the_guide_page_switches_parts_and_follows_links(page):
     page.wait_for_selector("text=Pending bills")
     _nav(page, "Guide")
     page.wait_for_selector("article.guide h2:has-text('BreadSched User Guide')")
+    # The website's copy of the part shown, with search, opens in a new tab.
+    online = page.get_by_role("link", name="Read online")
+    assert online.get_attribute("href") == "https://hdholm.github.io/BreadSched/guide/overview.html"
+    assert online.get_attribute("target") == "_blank"
     # The command line is a section of the overview, not a part of its own.
     assert page.get_by_role("tab", name="Command line").count() == 0
     page.get_by_role("tab", name="Browser").click()

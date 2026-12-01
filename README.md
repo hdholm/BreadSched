@@ -46,9 +46,9 @@ rhyme for a name.
 ## Documentation
 
 - The [website](https://hdholm.github.io/BreadSched/) is built from `website/` and
-  the user guide by `scripts/build_site.py` and published by the Pages workflow;
-  `scripts/site_screenshots.py` refreshes its pictures from the synthetic sample
-  book.
+  the user guide by `scripts/build_site.py`, indexed for search with Pagefind, and
+  published by the Pages workflow; `scripts/site_screenshots.py` refreshes its
+  pictures from the synthetic sample book.
 - [`src/breadsched/USER_GUIDE.md`](src/breadsched/USER_GUIDE.md) is the user
   guide's overview, with the `breadsched` command in its
   [Command line](src/breadsched/USER_GUIDE.md#command-line) section, and a part

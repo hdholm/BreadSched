@@ -28,6 +28,13 @@ reimbursables, and goals, also have a **Help** button that opens their
 section of the desktop or browser part. The interfaces share one book and one set
 of rules, so you can move between them freely.
 
+The guide shown inside BreadSched is the one packaged with your installed version and
+needs no internet connection. The same guide is also on the website, at
+<https://hdholm.github.io/BreadSched/guide/overview.html>, where it can be searched;
+it follows the newest version, so it may describe features yours does not have yet.
+Open it with **Help → User Guide Online** in the desktop application, or with
+**Read online** in the desktop guide or on the browser's **Guide** page.
+
 To report a problem or ask for a change, open a
 [bug report](https://github.com/hdholm/BreadSched/issues/new?template=bug_report.yml)
 or a [feature request](https://github.com/hdholm/BreadSched/issues/new?template=feature_request.yml)

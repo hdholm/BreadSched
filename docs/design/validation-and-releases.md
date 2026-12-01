@@ -269,7 +269,12 @@ standard-library Python: it renders the Markdown subset the guide uses, gives
 headings GitHub's anchors (`user_guide.heading_slug`, numbered when repeated), turns
 links between the guide's parts into links between pages, and sends links to any
 other repository file to GitHub, so the site never has a second copy of a document
-to keep current. The pages load no script and nothing from another site. The
-`Website` workflow builds and deploys it with GitHub Pages when any of its sources
-change on `main`; `tests/test_site.py` builds it and checks every page, link and
-anchor.
+to keep current. Nothing is loaded from another site, and only the Search page runs a
+script: Pagefind's own, served by the site. `build_site.py --search` indexes each page's
+article (`data-pagefind-body`, so never its navigation) with Pagefind 1.6 (MIT), a
+pinned build tool installed only by the `Website` workflow, never a dependency of the
+application or its guide. Each guide page's search box is a plain form posting to the
+Search page, so it works before any script loads, and results link below the site's
+path (`/BreadSched/` on GitHub Pages). The `Website` workflow builds, indexes, and runs
+`tests/test_site.py` (every page, link and anchor, and with Pagefind installed the
+index itself) on a pull request that changes the site, and deploys only from `main`.

@@ -29,7 +29,8 @@ other pages; choose one to open it, and choose a page in it:
 
 A menu's name shows the page you are on while it is one of its pages (for example
 **Ledger: Register**); **Escape** or a click elsewhere closes it. **Guide** shows this guide: choose the overview or the desktop or browser
-part, and a link to another part opens it there. **Help** on
+part, and a link to another part opens it there. **Read online** opens the part
+shown on the BreadSched website, in a new tab, where the guide can be searched. **Help** on
 **Scheduled**, **Payroll**, **Plan**, **Projection**, **Import**, **Rules**, **Reimbursable Expenses**, and **Savings Goals**, and in the CSV statement, write-back,
 reconciliation, due review, held GnuCash changes, Expense Explorer, and net worth
 history sections, opens this guide at that section in a new browser tab, so the

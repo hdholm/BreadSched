@@ -7938,6 +7938,8 @@ class TestGuideRoute:
         assert overview["markdown"] == read_guide("overview")
         assert [item["part"] for item in overview["parts"]] == ["overview", "desktop", "web"]
         assert overview["files"]["desktop.md"] == "desktop"
+        # The same part on the website, which has search.
+        assert overview["online"] == "https://hdholm.github.io/BreadSched/guide/overview.html"
         status, web = client.get("/api/guide?part=web")
         assert status == 200 and web["markdown"].startswith("# Browser guide")
         assert overview["anchor"] is None

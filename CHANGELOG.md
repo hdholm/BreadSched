@@ -8,6 +8,14 @@ GitHub releases.
 
 ## Unreleased
 
+- **Search the user guide online, and open it from BreadSched.** The website's guide
+  pages have a search box, and a Search page finds any heading or paragraph of the
+  guide, what's new, the roadmap, and money basics. **Help → User Guide Online** in
+  the desktop, and **Read online** in the desktop guide or on the browser's **Guide**
+  page, open the guide there. The guide inside BreadSched is
+  unchanged: it matches the installed version and needs no internet connection,
+  while the website's follows the newest version.
+
 - **A sample book shows its bills whatever day it is made.** The synthetic sample's
   pay and bills recurred from the following month, so one made on the first days of
   a month had nothing in the Dashboard's next 30 days. Each now recurs from its next
