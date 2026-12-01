@@ -763,6 +763,83 @@ class TestLiquidityAndEmergencyFund:
         )
         return dashboard.build(db, config, as_of=date(2026, 3, 15))
 
+    def test_the_books_payments_are_read_once_per_change(self, db, book, monkeypatch):
+        """Field report (2026.11.30.2): start-up and the first due review made GTK say
+        the window had stopped responding. Building the Dashboard asked "is this
+        occurrence still to come?" for every schedule, and each asking read every
+        linked payment in the book again. One reading now serves the whole book state,
+        and a change (here, posting the next pay) is seen at once."""
+        from breadsched.gen.engine import plan_allocations
+        from breadsched.gen.engine import schedule as schedule_engine
+
+        today = date(2026, 11, 28)
+        with db.transaction("Schedules") as txn:
+            db.add_transaction(
+                Transaction.simple(date(2026, 1, 1), "Open", book.checking, book.opening, "9000"),
+                txn,
+            )
+            for index in range(6):
+                bill = ScheduledTransaction(
+                    name=f"Bill {index}",
+                    recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 3 + index)),
+                    splits=[
+                        ScheduledSplit(book.rent, Money("100")),
+                        ScheduledSplit(book.checking, Money("-100")),
+                    ],
+                )
+                bill.last_posted = date(2026, 11, 3 + index)
+                db.add_scheduled(bill, txn)
+            pay = ScheduledTransaction(
+                name="Salary",
+                recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
+                splits=[
+                    ScheduledSplit(book.checking, Money("2000")),
+                    ScheduledSplit(book.salary, Money("-2000")),
+                ],
+                advance_days=4,
+            )
+            pay.auto_create = True
+            pay.last_posted = date(2026, 11, 1)
+            db.add_scheduled(pay, txn)
+        reads: list[int] = []
+        real = plan_allocations.occurrence_actuals
+        monkeypatch.setattr(
+            plan_allocations,
+            "occurrence_actuals",
+            lambda *args, **kwargs: reads.append(1) or real(*args, **kwargs),
+        )
+        config = dashboard.DashboardConfig(
+            groups=[dashboard.GroupConfig("Cash", [book.checking], "liquid")]
+        )
+        board = dashboard.build(db, config, as_of=today)
+        assert len(reads) == 1
+        [salary] = [item for item in board.pending if item.name == "Salary"]
+        assert salary.next_due == date(2026, 12, 1)
+        dashboard.build(db, config, as_of=today)
+        assert len(reads) == 1  # the book has not changed: the same reading
+        schedule_engine.post_due(db, as_of=today)  # enters December's pay
+        board = dashboard.build(db, config, as_of=today)
+        [salary] = [item for item in board.pending if item.name == "Salary"]
+        assert salary.next_due == date(2027, 1, 1) and len(reads) == 2
+
+    def test_payments_are_read_afresh_inside_an_open_write(self, db, book):
+        """A write in progress is not yet a committed revision: what it reads there is
+        neither taken from the shared reading nor kept as it."""
+        from breadsched.gen.engine import schedule as schedule_engine
+
+        committed = schedule_engine._payments(db)
+        assert schedule_engine._payments(db) is committed
+        with db.transaction("In progress") as txn:
+            db.add_transaction(
+                Transaction.simple(date(2026, 1, 1), "Open", book.checking, book.opening, "1"),
+                txn,
+            )
+            inside = schedule_engine._payments(db)
+            assert inside is not committed
+            assert schedule_engine._payments(db) is not inside
+        # Committing moved the revision on, so the next reading is a new one.
+        assert schedule_engine._payments(db) is not committed
+
     def test_pay_entered_early_is_not_counted_again(self, db, book):
         """Field report: pay on the 1st, entered four days ahead, still showed as
         the next pay and was counted as income still to come, though it was

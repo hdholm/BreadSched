@@ -9,6 +9,7 @@ a laptop that sleeps through a month boundary can easily happen twice in a minut
 from __future__ import annotations
 
 import calendar
+import weakref
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -489,6 +490,35 @@ def payments_ledger(db: DbSQLite) -> _OpenOccurrences:
     return _OpenOccurrences(db)
 
 
+#: Each open book's payments toward occurrences, with the revision they were read
+#: at. Reading them scans every linked transaction, and building the Dashboard asks
+#: "is this occurrence still to come?" for every schedule: one reading per book state
+#: serves them all, and any committed change, undo or redo moves the revision on.
+_PAYMENTS_READ: weakref.WeakKeyDictionary[DbSQLite, tuple[tuple[object, int], dict]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _payments(db: DbSQLite) -> dict:
+    """The book's payments toward each occurrence key, read once per revision.
+
+    Inside an open write the book may already differ from its committed revision,
+    so it is read afresh there and not kept.
+    """
+    from .plan_allocations import occurrence_actuals
+
+    if getattr(db, "_active_txn", None) is not None:
+        return occurrence_actuals(db)
+    # The file too: a book object can be reopened on another book.
+    state = (db.path, db.revision())
+    kept = _PAYMENTS_READ.get(db)
+    if kept is not None and kept[0] == state:
+        return kept[1]
+    found = occurrence_actuals(db)
+    _PAYMENTS_READ[db] = (state, found)
+    return found
+
+
 class _OpenOccurrences:
     """What payments counted toward each occurrence, read once when first asked."""
 
@@ -503,9 +533,7 @@ class _OpenOccurrences:
             return None
         full = schedule.amount(when=when)
         if self._actuals is None:
-            from .plan_allocations import occurrence_actuals
-
-            self._actuals = occurrence_actuals(self.db)
+            self._actuals = _payments(self.db)
         parts = self._actuals.get(schedule.occurrence_key(when), ())
         if not parts:
             return full, Money(0)
