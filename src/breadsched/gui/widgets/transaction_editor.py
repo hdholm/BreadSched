@@ -37,7 +37,7 @@ from ...api.local import book_server
 from ...gen.engine import escrow, fsa_claims
 from ...gen.lib import Money, Transaction
 from ...gen.services import ClaimAttachment, SaveTransaction, TransactionInput
-from ...gen.services.autocomplete import EntrySuggestion, SuggestEntry
+from ...gen.services.autocomplete import EntryChoices, EntrySuggestion, SuggestEntry
 from ...gen.services.transactions import reconciled_changes
 from ...presentation import claim_role_label
 from ..gi_setup import GLib, Gtk
@@ -46,6 +46,7 @@ from ..split_sheet import SplitSheet
 from .bounded import keeps_enter, notes_view
 from .choice import bounded_dropdown
 from .date_entry import attach_date_keys, date_examples, parse_date_text, shown_date
+from .earlier_entries import attach_earlier_entries
 from .editor_parts import DocumentsPage, SplitsPanel
 from .form_pages import FormPages
 
@@ -133,6 +134,16 @@ class TransactionEditor(Gtk.Box):
         self.notes_view, notes_scroll = notes_view(56)
         if transaction is not None and transaction.notes:
             self.notes_view.get_buffer().set_text(transaction.notes)
+        # Typing lists the earlier descriptions and notes that match, as the register
+        # does; picking a description proposes from its latest use.
+        self.description_list = attach_earlier_entries(
+            self.description_entry,
+            lambda text: self.earlier_entries("description", text),
+            lambda _text: self.propose_from_entry(),
+        )
+        self.notes_list = attach_earlier_entries(
+            self.notes_view, lambda text: self.earlier_entries("notes", text)
+        )
         # One note, imported ones included (#385).
         header.add("Notes", notes_scroll)
 
@@ -281,6 +292,24 @@ class TransactionEditor(Gtk.Box):
             self.propose_from_entry()
         self.grid.sync(focus=False)
         self.revalidate()
+
+    def earlier_entries(self, field: str, text: str) -> list[str]:
+        """The earlier descriptions or notes listed for ``text`` (see
+        ``autocomplete.entry_choices``)."""
+        try:
+            return list(
+                self.book.entry_choices(
+                    EntryChoices(
+                        field=field,
+                        text=text,
+                        account=self.default_account if field == "description" else None,
+                        description=self.description_entry.get_text().strip(),
+                        exclude=self.transaction.handle if self.transaction is not None else None,
+                    )
+                )
+            )
+        except ApiError:
+            return []
 
     def propose_from_entry(self) -> EntrySuggestion | None:
         """Fill untouched lines of a new transaction from the latest matching entry."""

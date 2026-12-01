@@ -722,6 +722,11 @@ function registerEntry(data, usable, row) {
     } catch (error) { say(error.message, "error"); }
   }
   description.addEventListener("change", () => { propose(); });
+  // Typing lists the earlier descriptions in this account that match; picking one
+  // proposes from its latest use, as leaving the field does.
+  const descriptionField = earlierEntries(description,
+    entryChoices("description", () => ({ account:state.account, exclude:editing ? row.handle : null })),
+    () => propose());
 
   splitButton.addEventListener("click", () => {
     if (!draft.split) {
@@ -782,7 +787,7 @@ function registerEntry(data, usable, row) {
   };
 
   const main = el("tr", { class:"entry-row", onkeydown:keys },
-    el("td", {}, dateInput), el("td", {}, numInput), el("td", {}, description),
+    el("td", {}, dateInput), el("td", {}, numInput), el("td", {}, descriptionField),
     el("td", {}, draft.split ? el("span", { class:"muted" }, "-- Split --") : transfer),
     el("td", { class:"muted" }, editing ? row.reconcile : ""),
     trades ? el("td", { class:"num" }, draft.split ? null : sharesInput) : null,
@@ -830,7 +835,8 @@ function registerEntry(data, usable, row) {
         ? tradeInputs(line, label, up, down, () => line.account) : [null, null];
       lineShares?.addEventListener("input", grow);
       return el("tr", { class:"entry-row entry-line", onkeydown:keys },
-        el("td", {}), el("td", {}), el("td", {}, memo),
+        el("td", {}), el("td", {}), el("td", {}, earlierEntries(memo, entryChoices("memo",
+          () => ({ description:draft.description, exclude:editing ? row.handle : null })))),
         el("td", {}, account), el("td", {}),
         trades ? el("td", { class:"num" }, lineShares) : null,
         trades ? el("td", { class:"num" }, linePrice) : null,
@@ -860,6 +866,8 @@ async function showEntry() {
   const options = (name) => el("select", { name },
     usable.map((a) => el("option", { value: a.full_name }, a.full_name)));
 
+  const addDescription = el("input", { name: "description", required: "required" });
+  const addNotes = el("textarea", { name: "notes", rows: "3" });
   const form = el("form", { class: "entry", onsubmit: async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.target).entries());
@@ -871,8 +879,9 @@ async function showEntry() {
   } },
     el("label", {}, "Date",
       el("input", { type: "date", name: "date", value: new Date().toISOString().slice(0, 10) })),
-    el("label", {}, "Description", el("input", { name: "description", required: "required" })),
-    el("label", {}, "Notes", el("textarea", { name: "notes", rows: "3" })),
+    el("label", {}, "Description", earlierEntries(addDescription, entryChoices("description"))),
+    el("label", {}, "Notes", earlierEntries(addNotes,
+      entryChoices("notes", () => ({ description:addDescription.value })))),
     el("label", {}, "From (money leaves)", options("from")),
     el("label", {}, "To (money arrives)", options("to")),
     el("label", {}, "Amount", el("input", { name: "amount", required: "required", placeholder: "0.00" })),

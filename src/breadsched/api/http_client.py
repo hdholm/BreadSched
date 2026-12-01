@@ -94,7 +94,7 @@ from ..gen.services.account_inference import (
 from ..gen.services.activity import ActivityView
 from ..gen.services.assumptions import SaveBaseAssumptions, SaveScenarioAssumptions
 from ..gen.services.attachments import AttachmentReport
-from ..gen.services.autocomplete import EarlierNotes, EntryProposal, SuggestEntry
+from ..gen.services.autocomplete import EarlierNotes, EntryChoices, EntryProposal, SuggestEntry
 from ..gen.services.book_info import BookCounts, BookSummary
 from ..gen.services.budget_jars import JarsView
 from ..gen.services.card_payments import CardPaymentOffer, PaidCardStatement, PayCardStatement
@@ -623,6 +623,17 @@ class HttpBookClient:
             "exclude": request.exclude,
         }
         return tuple(self._call("GET", "/entry/notes", params)["notes"])
+
+    def entry_choices(self, request: EntryChoices) -> tuple[str, ...]:
+        params = {
+            "field": request.field,
+            "text": request.text,
+            "account": request.account,
+            "description": request.description,
+            "exclude": request.exclude,
+            "limit": str(request.limit),
+        }
+        return tuple(self._call("GET", "/entry/choices", params)["choices"])
 
     def entry_amount(
         self, text: str, currency: str | None = None, number_format: str = "auto"

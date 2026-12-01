@@ -175,9 +175,11 @@ from ..gen.services.assumptions import SaveBaseAssumptions, SaveScenarioAssumpti
 from ..gen.services.attachments import AttachmentReport
 from ..gen.services.autocomplete import (
     EarlierNotes,
+    EntryChoices,
     EntryProposal,
     SuggestEntry,
     earlier_notes,
+    entry_choices,
     suggest_entry,
 )
 from ..gen.services.book_info import BookCounts, BookSummary
@@ -493,6 +495,9 @@ class LocalBookServer:
 
     def earlier_notes(self, request: EarlierNotes) -> tuple[str, ...]:
         return unwrap(earlier_notes(self.db, request))
+
+    def entry_choices(self, request: EntryChoices) -> tuple[str, ...]:
+        return unwrap(entry_choices(self.db, request))
 
     def entry_amount(
         self, text: str, currency: str | None = None, number_format: str = "auto"

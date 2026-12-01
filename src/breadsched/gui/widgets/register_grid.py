@@ -18,7 +18,6 @@ cell. Clicking a cell moves the cursor there; clicking R marks a split cleared.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 
 from ..gi_setup import Gdk, GLib, Gtk, Pango, PangoCairo
@@ -100,17 +99,6 @@ def _typed_end(typed: str, shown: str) -> int:
     head = ":".join(shown_parts[: len(typed_parts) - 1])
     end = len(head) + (1 if len(typed_parts) > 1 else 0) + len(typed_parts[-1])
     return min(end, len(shown))
-
-
-def _note_end(typed: str, shown: str) -> int:
-    """Where what was typed ends in a completed description or note: after it when
-    the completion begins with it, else after the word inside that begins with it
-    (#407; a word begins after whitespace, as ``autocomplete.complete_note`` matches)."""
-    folded, key = shown.casefold(), typed.casefold()
-    if folded.startswith(key):
-        return len(typed)
-    found = re.search(r"\s" + re.escape(key), folded)
-    return len(shown) if found is None else found.start() + 1 + len(typed)
 
 
 def match_list_placement(row: int, shown: int, row_height: int, height: int) -> tuple[int, int]:
@@ -465,10 +453,19 @@ class RegisterGrid(Gtk.Box):
             # Deleting keeps the list current but completes nothing back in.
             _shown, names = self.sheet.quickfill(entry.get_text())
             self.show_matches(names)
+        elif self.sheet.column in self.earlier_columns:
+            # Typing on after a deletion, or editing inside the text, still narrows
+            # the earlier entries listed, without completing anything back in.
+            _shown, names = self.sheet.quickfill(entry.get_text())
+            self.show_matches(names, select=False)
 
     # ---------------------------------------------------------------- matches
 
-    def show_matches(self, names: list[str]) -> None:
+    def show_matches(self, names: list[str], *, select: bool = True) -> None:
+        """List ``names`` under the cursor's cell. An account or a short choice is
+        listed with its first row chosen, which Tab and Enter take; earlier entries
+        (``select=False``) are listed with none chosen, so what was typed stays
+        unless one is picked with the arrow keys, Enter, or a click."""
         while (child := self.matches.get_first_child()) is not None:
             self.matches.remove(child)
         if not names or self.sheet is None:
@@ -482,7 +479,12 @@ class RegisterGrid(Gtk.Box):
             label.set_margin_end(_PAD)
             row.set_child(label)
             self.matches.append(row)
-        self.matches.select_row(self.matches.get_row_at_index(0))
+        if select:
+            self.matches.select_row(self.matches.get_row_at_index(0))
+        else:
+            self.matches.unselect_all()
+        label = "Accounts matching what you typed" if select else "Earlier entries like it"
+        self.matches.update_property([Gtk.AccessibleProperty.LABEL], [label])
         x, width = self.column_x(self.sheet.column)
         position = self.sheet.cursor - self.first_row
         top, height = match_list_placement(
@@ -538,6 +540,12 @@ class RegisterGrid(Gtk.Box):
     def listed_columns(self) -> tuple[str, ...]:
         """The columns whose matching choices are listed beneath the cell."""
         return getattr(self.sheet, "listed_columns", ("transfer",))
+
+    @property
+    def earlier_columns(self) -> tuple[str, ...]:
+        """The columns that list earlier entries (a description, note, or memo) as
+        they are typed in, GnuCash-style, none chosen until picked."""
+        return getattr(self.sheet, "earlier_columns", ("description",))
 
     @property
     def choice_columns(self) -> tuple[str, ...]:
@@ -629,6 +637,12 @@ class RegisterGrid(Gtk.Box):
                 return True
             return self._done()
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter):
+            picked = self.selected_match() if sheet.column in self.earlier_columns else None
+            if picked is not None:
+                # Enter on an earlier entry picked from the list takes it and moves on,
+                # so a description picked fills the rest from its latest use.
+                self.accept_match(picked)
+                return self.key(Gdk.KEY_Tab, Gdk.ModifierType(0))
             self.enter()
             return True
         if keyval == Gdk.KEY_Escape:
@@ -677,7 +691,7 @@ class RegisterGrid(Gtk.Box):
                 self._replace(stepped, len(stepped))
                 return True
             return False
-        if sheet.column in ("description", *self.listed_columns):
+        if sheet.column in (*self.earlier_columns, *self.listed_columns):
             if not self._guard():
                 return True
             if self._deleted and sheet.column not in self.listed_columns:
@@ -699,14 +713,10 @@ class RegisterGrid(Gtk.Box):
             typed = literal + character
             self._typed = typed
             shown, names = sheet.quickfill(typed)
-            keep = (
-                _typed_end(typed, shown)
-                if sheet.column in self.listed_columns
-                else _note_end(typed, shown)
-            )
+            listed = sheet.column in self.listed_columns
+            keep = _typed_end(typed, shown) if listed else len(typed)
             self._replace(shown, keep)
-            if sheet.column in self.listed_columns:
-                self.show_matches(names)
+            self.show_matches(names, select=listed)
             return True
         return False
 

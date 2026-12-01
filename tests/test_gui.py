@@ -1865,8 +1865,12 @@ class TestRegisterGrid:
         assert typed.draft.notes == "My own"
 
     def test_typing_a_note_completes_from_earlier_notes(self, app, window, populated_book):
-        """#407: the notes line completes from notes written for the same description,
-        beginning with or containing what is typed."""
+        """#407, GnuCash-style: the notes line completes in place from a note that
+        begins with what is typed, and lists every earlier note like it (a word in
+        it beginning with what is typed, or containing it), none chosen; Down and
+        Enter take one."""
+        from breadsched.gui.gi_setup import Gdk
+
         view = _grid_register(app, window, populated_book)
         grid, sheet, db = view.grid, view.sheet, view.sheet.db
         earlier_text = sheet.descriptions[0]
@@ -1884,41 +1888,50 @@ class TestRegisterGrid:
         _type(grid, "rec")
         assert grid.editor.get_text() == "Receipt in the blue folder"
         assert grid.editor.get_selection_bounds() == (3, len("Receipt in the blue folder"))
+        assert grid.match_names() == ["Receipt in the blue folder"]
         grid.editor.set_text("")
         _type(grid, "blue")
-        assert grid.editor.get_text() == "Receipt in the blue folder"
-        assert grid.editor.get_selection_bounds() == (19, len("Receipt in the blue folder"))
+        # A word inside the note is not completed in place: it is listed to pick.
+        assert grid.editor.get_text() == "blue"
+        assert grid.match_names() == ["Receipt in the blue folder"]
+        assert grid.selected_match() is None
+        assert grid.key(Gdk.KEY_Down, Gdk.ModifierType(0)) is True
+        assert grid.selected_match() == "Receipt in the blue folder"
+        assert grid.key(Gdk.KEY_Return, Gdk.ModifierType(0)) is True
         assert sheet.draft.notes == "Receipt in the blue folder"
+        assert grid.match_names() == []
 
-    def test_a_note_completes_from_the_start_of_a_word_and_gives_back_the_typing(
+    def test_a_description_lists_earlier_entries_and_a_pick_fills_the_transaction(
         self, app, window, populated_book
     ):
-        """``ch`` completes to a note with "Christmas" but not "which"; typing on past
-        a completion found inside a note keeps only the letters typed."""
+        """GnuCash-style running search in the description cell: typing lists this
+        register's earlier descriptions that begin with it, have a word that does, or
+        contain it, narrowing with each key, none chosen so what is typed stays;
+        picking one with Down and Enter takes it and moves on, which fills the
+        transfer and amount from its latest use."""
+        from breadsched.gui.gi_setup import Gdk
+
         view = _grid_register(app, window, populated_book)
-        grid, sheet, db = view.grid, view.sheet, view.sheet.db
-        earlier_text = sheet.descriptions[0]
-        earlier = next(t for t in db.iter_transactions() if t.description == earlier_text)
-        earlier.notes = "Pick up which ever is ready"
-        with db.transaction("Notes") as txn:
-            db.commit_transaction(earlier, txn)
-        sheet.set_double_line(True)
-        sheet.draft.description = earlier_text
-        notes_row = next(
-            index for index, row in enumerate(sheet.rows) if row.kind == "notes" and row.current
-        )
-        sheet.cursor, sheet.column = notes_row, "description"
+        grid, sheet = view.grid, view.sheet
+        sheet.to_blank()
+        sheet.column = "description"
         grid.sync()
-        _type(grid, "ch")
-        assert grid.editor.get_text() == "ch"  # "which" is not a word beginning "ch"
-        _type(grid, "ristmas")
-        assert grid.editor.get_text() == "christmas"
-        # A word inside a note completes, and typing on past it keeps the typing.
+        earlier = sheet.descriptions[0]
+        inner = earlier[1:4]  # inside the description, not its beginning
+        _type(grid, inner)
+        assert earlier in grid.match_names()
+        assert grid.selected_match() is None and grid.editor.get_text() == inner
+        # Escape closes the list and keeps the typing.
+        assert grid.key(Gdk.KEY_Escape, Gdk.ModifierType(0)) is True
+        assert grid.match_names() == [] and grid.editor.get_text() == inner
         grid.editor.set_text("")
-        _type(grid, "ev")
-        assert grid.editor.get_text() == "Pick up which ever is ready"
-        _type(grid, "x")
-        assert grid.editor.get_text() == "evx"
+        _type(grid, inner)
+        while grid.selected_match() != earlier:
+            assert grid.key(Gdk.KEY_Down, Gdk.ModifierType(0)) is True
+        assert grid.key(Gdk.KEY_Return, Gdk.ModifierType(0)) is True
+        assert sheet.draft.description == earlier
+        assert sheet.column != "description"  # moved on, as Tab does
+        assert sheet.draft.transfer and (sheet.draft.increase or sheet.draft.decrease)
 
     def test_escape_puts_the_entry_back(self, app, window, populated_book):
         view = _grid_register(app, window, populated_book)
@@ -2807,10 +2820,59 @@ class TestDialogs:
         assert closed.editor.grid.key(Gdk.KEY_Escape, Gdk.ModifierType(0)) is True
         assert _spin(lambda: not closed.get_visible())
 
+    def test_the_transaction_editor_lists_earlier_descriptions_and_notes(
+        self, app, window, populated_book
+    ):
+        """The editor's Description and Notes list earlier entries as the register
+        does, from the same book-server list: typing narrows it, none is chosen, and
+        Down and Enter take one; a description picked fills the splits."""
+        from breadsched.gen.lib import Split
+        from breadsched.gui.dialogs.transaction_dialog import TransactionDialog
+        from breadsched.gui.gi_setup import Gdk
+
+        app.open_book(populated_book)
+        db = app.db
+        checking = db.get_account_by_name("Assets:Checking Account").handle
+        groceries = db.get_account_by_name("Expenses:Groceries").handle
+        earlier = Transaction(post_date=date(2026, 3, 1), description="Corner Grocer")
+        earlier.notes = "Weekly shop, card"
+        earlier.splits = [Split(groceries, Money(12)), Split(checking, Money(-12))]
+        with db.transaction("Add") as txn:
+            db.add_transaction(earlier, txn)
+        dialog = TransactionDialog(window, db, default_account=checking)
+        editor = dialog.editor
+        try:
+            dialog.present()
+            assert _spin(dialog.get_mapped)
+            entry, listed = editor.description_entry, editor.description_list
+            entry.grab_focus()
+            assert _spin(listed.typing)
+            entry.set_text("grocer")  # a word inside the description
+            assert "Corner Grocer" in listed.shown() and listed.chosen() is None
+            assert entry.get_text() == "grocer"
+            key = listed._key
+            assert key(None, Gdk.KEY_Down, 0, Gdk.ModifierType(0)) is True
+            assert key(None, Gdk.KEY_Return, 0, Gdk.ModifierType(0)) is True
+            assert entry.get_text() == "Corner Grocer" and listed.shown() == []
+            # Picking proposed the splits of its latest use.
+            assert "Expenses:Groceries" in [line.account for line in editor.sheet.draft.lines]
+            notes = editor.notes_view
+            notes.grab_focus()
+            assert _spin(editor.notes_list.typing)
+            notes.get_buffer().set_text("card")
+            assert editor.notes_list.shown() == ["Weekly shop, card"]
+            editor.notes_list.pick("Weekly shop, card")
+            buffer = notes.get_buffer()
+            assert buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False) == (
+                "Weekly shop, card"
+            )
+        finally:
+            dialog.destroy()
+
     def test_deleting_in_a_memo_stops_its_completion(self, app, window, populated_book):
-        """A memo completes from earlier ones beginning with or containing what is
-        typed; once part of it is deleted, typing on keeps the text as edited
-        instead of bringing the deleted part back from the earlier memo."""
+        """A memo completes in place from an earlier one beginning with what is typed,
+        and lists those containing it; once part of it is deleted, typing on keeps the
+        text as edited instead of bringing the deleted part back."""
         from breadsched.gen.lib import Split
         from breadsched.gui.dialogs.transaction_dialog import TransactionDialog
         from breadsched.gui.gi_setup import Gdk
@@ -2836,6 +2898,11 @@ class TestDialogs:
             sheet.cursor, sheet.column = 1, "description"
             grid.sync()
             assert grid.key(Gdk.KEY_w, Gdk.ModifierType(0)) is True
+            # A word inside the memo is listed, not completed in place.
+            assert sheet.cell_text() == "w"
+            assert grid.match_names() == ["Paid by card: weekly shop"]
+            grid.editor.set_text("")
+            assert grid.key(Gdk.KEY_P, Gdk.ModifierType(0)) is True
             assert sheet.cell_text() == "Paid by card: weekly shop"  # completed
             # The start does not apply here: delete it, then type on at the end.
             grid.editor.delete_text(0, len("Paid by card: "))  # as Delete does

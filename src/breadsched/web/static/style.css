@@ -422,3 +422,20 @@ th[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
   .dashboard-tile .tile-body { overflow: visible; }
   .dashboard-arrange-bar, .tile-header, .resize-grip { display: none; }
 }
+
+/* The earlier entries listed under a description, note or memo as it is typed. */
+.earlier-field { position: relative; display: block; }
+.earlier-field > input, .earlier-field > textarea { width: 100%; box-sizing: border-box; }
+.earlier-entries {
+  position: fixed; z-index: 30; max-width: 32rem;
+  max-height: 14rem; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .14);
+}
+.earlier-entries[hidden] { display: none; }
+.earlier-entries li {
+  padding: 4px 10px; cursor: pointer; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis;
+}
+.earlier-entries li:hover { background: var(--bg); }
+.earlier-entries li.chosen { background: var(--accent); color: #fff; }

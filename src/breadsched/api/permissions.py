@@ -75,6 +75,7 @@ _LOOKUP = {
     "account_outline",
     "suggest_entry",
     "earlier_notes",
+    "entry_choices",
     "entry_amount",
     "entry_trade",
     "entry_accounts",

@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from breadsched.gen.engine.entry_input import quickfill_account, quickfill_description
+from breadsched.gen.engine.entry_input import quickfill_account, quickfill_text
 from breadsched.gen.lib import Money, Split, Transaction
 from breadsched.gui.register_sheet import (
     BLANK,
@@ -70,9 +70,9 @@ class TestQuickfill:
 
     def test_descriptions_complete_from_the_most_recent(self):
         recent_first = ["Grocery Outlet", "Groceries", "Gas"]
-        assert quickfill_description("gro", recent_first) == "Grocery Outlet"
-        assert quickfill_description("Gas", recent_first) is None
-        assert quickfill_description("  ", recent_first) is None
+        assert quickfill_text("gro", recent_first) == "Grocery Outlet"
+        assert quickfill_text("Gas", recent_first) is None
+        assert quickfill_text("  ", recent_first) is None
 
 
 class TestOpening:
@@ -139,6 +139,37 @@ class TestEntering:
         # Leaving the description proposed the earlier transfer and amount.
         assert sheet.draft.transfer
         assert sheet.draft.increase or sheet.draft.decrease
+
+    def test_a_description_lists_every_earlier_entry_like_it(self, db, book):
+        """GnuCash-style: the register lists this account's earlier descriptions that
+        begin with, have a word beginning with, or contain what is typed; only one
+        that begins with it is completed in place, and only into a new transaction."""
+        for when, text in (
+            (date(2026, 1, 5), "Corner Grocer"),
+            (date(2026, 1, 9), "Weekly groceries"),
+            (date(2026, 1, 12), "Agrocer Co-op"),
+        ):
+            with db.transaction("Earlier") as txn:
+                db.add_transaction(
+                    Transaction.simple(when, text, book.groceries, book.checking, "10.00"), txn
+                )
+        sheet = _sheet(db, book)
+        sheet.column = "description"
+        shown, listed = sheet.quickfill("groc")
+        assert listed == ["Weekly groceries", "Corner Grocer", "Agrocer Co-op"]
+        assert shown == "groc"  # none begins with it: nothing completed in place
+        assert sheet.quickfill("corn") == ("Corner Grocer", ["Corner Grocer"])
+        # Editing a stored transaction lists the entries but never rewrites it.
+        # (it is not offered back to itself).
+        stored = next(
+            index
+            for index, row in enumerate(sheet.rows)
+            if row.register_row is not None
+            and row.register_row.transaction.description == "Weekly groceries"
+        )
+        sheet.move_to(stored, "description")
+        assert sheet.quickfill("corn") == ("corn", ["Corner Grocer"])
+        assert sheet.quickfill("week") == ("week", [])
 
     def test_date_and_number_keys(self, db, book):
         sheet = _sheet(db, book)

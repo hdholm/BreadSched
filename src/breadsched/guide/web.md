@@ -199,8 +199,9 @@ settings and never shown again (`/api/quotes`, `/api/quotes/source`,
 **Quick entry** in the page's header (or the address ending in `/quick`) opens a small
 page for entering one transaction, sized for a phone. Choose **Spent** or
 **Received**, type the amount and description, and choose the account the money came
-from (or went into) and its category; the date starts as today. A description you have
-used before fills in its category, and its amount if you have not typed one.
+from (or went into) and its category; the date starts as today. Typing a description
+or memo lists the earlier ones like it to tap. A description you have used before
+fills in its category, and its amount if you have not typed one.
 **Save** enters it and clears the form for the next one; the account is remembered on
 that device, and **Saved here** lists what you entered. **Full view** opens the
 complete interface. To use it from a phone or tablet away from this computer, reach
@@ -240,9 +241,14 @@ changed it. While you type an account path into an account
 choice, the matching accounts are listed under it; click one to choose it. The
 **R** column shows **n**, **c**, or **y**; click **n** or **c** to mark an entry
 cleared or not cleared (see
-[Reconcile a statement](../USER_GUIDE.md#reconcile-a-statement)). Leaving the description fills in the
-proposal from an earlier matching transaction (see
-[Transactions and registers](../USER_GUIDE.md#transactions-and-registers)). Choosing
+[Reconcile a statement](../USER_GUIDE.md#reconcile-a-statement)). Typing a
+description, or a split line's memo, lists the earlier entries like it under the
+field, narrowing as you type; none is chosen until you pick, so what you typed stays:
+**Down** and **Up** choose one, **Enter** or a click takes it, and **Escape** closes
+the list. Leaving the description, or picking one, fills in the proposal from an
+earlier matching transaction (see
+[Transactions and registers](../USER_GUIDE.md#transactions-and-registers)). The
+**Add transaction** form lists earlier descriptions and notes the same way. Choosing
 another account, or editing another row, while something is typed asks before
 discarding it. The date, amounts, account choices, and **Num** take the same
 [typing shortcuts](../USER_GUIDE.md#typing-shortcuts-in-the-register) as the

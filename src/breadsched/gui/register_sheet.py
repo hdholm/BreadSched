@@ -38,7 +38,6 @@ from ..gen.engine.entry_input import (
     EntryInputError,
     is_arithmetic,
     quickfill_account,
-    quickfill_description,
     trade_price,
 )
 from ..gen.lib.account import Account, AccountClass, AccountType
@@ -50,7 +49,7 @@ from ..gen.services import (
     ToggleCleared,
     TransactionInput,
 )
-from ..gen.services.autocomplete import SuggestEntry, complete_note
+from ..gen.services.autocomplete import SuggestEntry
 from ..gen.services.register_view import RegisterView
 from ..gen.services.transactions import reconciled_changes
 from ..presentation.investments import trade_price_text
@@ -167,7 +166,6 @@ class RegisterSheet(SplitEntry):
         #: Earlier descriptions in this register, most recent first.
         self.descriptions: list[str] = []
         #: Earlier notes or memos for one description, as last read (#407).
-        self._note_choices: tuple[tuple[str, bool], tuple[str, ...]] | None = None
         self.debit_heading, self.credit_heading = "Increase", "Decrease"
         #: The security this account holds, or None for an account kept in a currency.
         self.security: Commodity | None = None
@@ -656,11 +654,12 @@ class RegisterSheet(SplitEntry):
         return self.text(self.cursor, self.column)
 
     def quickfill(self, typed: str) -> tuple[str, list[str]]:
-        """What the cursor's cell shows for ``typed`` and the accounts it may mean.
+        """What the cursor's cell shows for ``typed`` and the choices listed under it.
 
-        An account cell completes the segment being typed; the description cell
-        completes from earlier descriptions in this register. The caller selects
-        the part beyond ``typed``.
+        An account cell completes the segment being typed; a description, note, or
+        memo lists the earlier entries that match it (``earlier_entries``), and a new
+        transaction's description completes in place to the first that begins with
+        it. The caller selects the part beyond ``typed``.
         """
         kind = self.rows[self.cursor].kind
         if kind == SPLIT:
@@ -668,16 +667,11 @@ class RegisterSheet(SplitEntry):
         if self.column == "transfer":
             return quickfill_account(typed, self.transfer_names)
         if self.column == "description" and kind != NOTES:
-            if self.draft.source is None:
-                found = quickfill_description(typed, self.descriptions)
-                if found is not None:
-                    return found, []
-        elif self.column == "description":
-            # A note completes from those written for the same description before,
-            # beginning with what is typed, or with a word that does (#407).
-            found = complete_note(typed, self._earlier_notes(memos=False))
-            if found is not None:
-                return found, []
+            shown, choices = self.earlier_entries("description", typed)
+            # An earlier transaction's description is only completed into a new one.
+            return (shown if self.draft.source is None else typed), choices
+        if self.column == "description":
+            return self.earlier_entries("notes", typed)
         return typed, []
 
     def date_key(self, text: str, key: str) -> str | None:

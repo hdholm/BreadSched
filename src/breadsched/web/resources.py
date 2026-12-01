@@ -27,7 +27,7 @@ from .attachment_resource import (
     transaction_attachment_remove,
     transaction_tags,
 )
-from .autocomplete_resource import entry_suggestion
+from .autocomplete_resource import entry_choices, entry_suggestion
 from .book_resource import summary, verify
 from .breadlet_resource import breadlets, run_breadlet
 from .csv_import_resource import csv_import, csv_inspect, csv_preview
@@ -220,6 +220,7 @@ from .v1_resource import (
     due_review_post,
     entry_accounts_get,
     entry_amount_get,
+    entry_choices_get,
     entry_notes_get,
     entry_num_get,
     entry_suggestion_get,
@@ -636,6 +637,7 @@ GET_ROUTES: dict[str, GetRoute] = {
     "/api/rules": rules,
     "/api/payroll": payroll,
     "/api/entry/suggest": entry_suggestion,
+    "/api/entry/choices": entry_choices,
     "/api/entry/date": entry_date,
     "/api/entry/amount": entry_amount,
     "/api/entry/trade": entry_trade,
@@ -953,6 +955,7 @@ V1_ROUTES: tuple[tuple[str, str, Callable[..., object]], ...] = (
     ("GET", "/book/verification", book_verification_get),
     ("GET", "/entry/suggestion", entry_suggestion_get),
     ("GET", "/entry/notes", entry_notes_get),
+    ("GET", "/entry/choices", entry_choices_get),
     ("GET", "/entry/amount", entry_amount_get),
     ("GET", "/entry/trade", entry_trade_get),
     ("GET", "/entry/accounts", entry_accounts_get),

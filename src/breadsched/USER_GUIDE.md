@@ -897,12 +897,19 @@ The desktop and browser registers read what you type the same way:
   shown and moves on to its subaccounts, and the matching accounts are listed under
   the cell (Up/Down choose one, Tab or Enter accepts it). The browser register lists
   the matches and the line under the register says which account was picked.
-- **Descriptions.** In the desktop register a description also completes from
-  earlier descriptions in the account when you type a new entry, most recent first.
-- **Notes and memos.** In the desktop register a transaction's notes line and a
-  split's memo complete from those written before for the same description, most
-  recent first: one beginning with what you typed, else one with a word beginning
-  with it (`ch` finds "Christmas", never "which").
+- **Descriptions, notes, and memos.** As in GnuCash, typing a description, a note,
+  or a split's memo lists the earlier entries like it under the field, narrowing
+  with each letter: those that begin with what you typed first, then those with a
+  word that begins with it (`ch` finds "Gifts for Christmas"), then any that
+  contain it, the most recent first in each. Descriptions come from the earlier
+  transactions in the account you are entering into; notes and memos written for
+  the same description come first, then any other. Nothing in the list is chosen
+  until you pick it, so what you typed stays: Down and Up choose one, Enter or a
+  click takes it, and Escape closes the list. Picking a description proposes from
+  its latest use, as typing it out does. The desktop register also completes a new
+  entry's description, note, or memo in place to the first one that begins with
+  what you typed. The lists are the same in the desktop register and transaction
+  editor and in the browser's register, **Add transaction** form, and quick entry.
 - **Numbers.** In **Num**, `+` and `-` step a number up or down, keeping leading
   zeros (`0099` → `0100`). In an empty field they continue from the register's last
   numbered transaction.

@@ -8,6 +8,16 @@ GitHub releases.
 
 ## Unreleased
 
+- **Earlier descriptions, notes, and memos are listed as you type.** As in GnuCash,
+  typing a description, a note, or a memo lists the earlier entries like it under the
+  field, narrowing with each letter: those that begin with what you typed, then those
+  with a word that does, then any that contain it, most recent first. Down and Up
+  choose one and Enter or a click takes it; nothing is chosen until you pick, so what
+  you typed stays. Picking a description proposes from its latest use. In the desktop
+  register and transaction editor, and the browser's register, **Add transaction**
+  form, and quick entry, all from one list. A note or memo no longer completes in
+  place from a word inside it; such matches are listed to pick instead.
+
 - **Search the user guide online, and open it from BreadSched.** The website's guide
   pages have a search box, and a Search page finds any heading or paragraph of the
   guide, what's new, the roadmap, and money basics. **Help → User Guide Online** in

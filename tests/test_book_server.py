@@ -2882,6 +2882,35 @@ def test_earlier_notes_read_alike(target, book):
     assert api.earlier_notes(EarlierNotes(description="Dentist")) == ("Filling, Dr. Ames",)
 
 
+def test_earlier_entries_read_alike(target, book):
+    """The running search's lists under a description, note or memo: the same
+    in-process and over HTTP, for every field."""
+    from breadsched.gen.services.autocomplete import EntryChoices, entry_choices
+
+    api, db = target.api, target.db
+    for when, text, note in (
+        (date(2026, 9, 6), "Dentist", "Filling, Dr. Ames"),
+        (date(2026, 9, 7), "Dental floss", "Floss, two packs"),
+    ):
+        made = Transaction.simple(when, text, book.rent, book.checking, "9")
+        made.notes = note
+        made.splits[0].memo = "copay"
+        with db.transaction(text) as txn:
+            db.add_transaction(made, txn)
+    for request in (
+        EntryChoices(field="description", text="dent"),
+        EntryChoices(field="description", text="dent", account=book.rent, limit=1),
+        EntryChoices(field="notes", text="fl", description="Dentist"),
+        EntryChoices(field="memo", text="co", description="Dentist"),
+        EntryChoices(field="notes", description="Dentist"),
+    ):
+        assert api.entry_choices(request) == entry_choices(db, request).value
+    assert api.entry_choices(EntryChoices(text="dent")) == ("Dental floss", "Dentist")
+    with pytest.raises(ApiError) as refused:
+        api.entry_choices(EntryChoices(text="d", account="no-such-account"))
+    assert refused.value.code == "autocomplete.account.not_found"
+
+
 def test_entry_input_reads_alike(target, book):
     from test_specific_lots import _fund
 

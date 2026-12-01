@@ -613,11 +613,25 @@ parallel transaction models:
   best match, and the grid selects the added text so the next key replaces it; `:`
   accepts the segments shown and prefers a deeper account. The matches are listed
   in a `Gtk.ListBox` under the cell, which scrolls to keep the chosen one in view
-  as Up and Down move through it. `quickfill_description` completes a new
-  entry's description from the register's earlier descriptions, most recent first;
-  leaving the description then asks `suggest_entry` for the rest. The grid keeps the
-  letters as typed, so a completion that stops matching gives back the typed case
-  rather than the earlier description's. Tab from the transfer of a two-split
+  as Up and Down move through it.
+- **Earlier entries.** A description, note, or memo lists the earlier entries like
+  what is typed, GnuCash-style, from one book operation, `entry_choices`
+  (`services/autocomplete`, permission LOOKUP): `entry_input.matching_entries` ranks
+  those beginning with the text, then a word beginning with it, then any containing
+  it, most recent first in each, over an index of the book's transactions read once
+  per book file and revision. Descriptions come from the entry's account; notes and
+  memos written for the same description come first. The register grid lists them
+  under the cell (`earlier_columns`), the transaction editor's description and notes
+  through `widgets.earlier_entries` (a popover that never takes the focus), and the
+  browser through `earlierEntries` in `core.js` (an ARIA combobox, placed against the
+  window so a scrolling panel never clips it) for the register, the **Add
+  transaction** form and quick entry. Unlike an account list, none is chosen until
+  picked, so Tab and Enter never replace what was typed; Enter on a picked
+  description takes it and moves on. A new entry also completes in place, only to
+  the first that begins with the text (`quickfill_text`); leaving the description
+  then asks `suggest_entry` for the rest. The grid keeps the letters as typed, so a
+  completion that stops matching gives back the typed case rather than the earlier
+  description's. Tab from the transfer of a two-split
   entry whose transfer is an expense goes to the decrease (money-out) column, for
   that one step only (`RegisterSheet._expense_hop`; the browser does the same).
 - **Commit.** Two balancing `TransactionSplitInput`s with a positive exact amount
