@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.1.0
+
+The sixteenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.11.30.2 still opens a book this version has used.
+
 - **Earlier descriptions, notes, and memos are listed as you type.** As in GnuCash,
   typing a description, a note, or a memo lists the earlier entries like it under the
   field, narrowing with each letter: those that begin with what you typed, then those
@@ -21,7 +27,6 @@ GitHub releases.
   book and to come back from the first due review, long enough for the desktop to
   say the window had stopped responding: building the Dashboard read every payment
   toward a schedule once for each schedule. It reads them once, as before.
-
 - **Search the user guide online, and open it from BreadSched.** The website's guide
   pages have a search box, and a Search page finds any heading or paragraph of the
   guide, what's new, the roadmap, and money basics. **Help → User Guide Online** in
@@ -29,7 +34,6 @@ GitHub releases.
   page, open the guide there. The guide inside BreadSched is
   unchanged: it matches the installed version and needs no internet connection,
   while the website's follows the newest version.
-
 - **A sample book shows its bills whatever day it is made.** The synthetic sample's
   pay and bills recurred from the following month, so one made on the first days of
   a month had nothing in the Dashboard's next 30 days. Each now recurs from its next
