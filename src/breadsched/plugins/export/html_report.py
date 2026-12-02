@@ -36,6 +36,7 @@ from .report_layout import (
     net_worth_history_layout,
     plan_layout,
     projection_layout,
+    shown_table,
 )
 
 __all__ = [
@@ -221,7 +222,7 @@ def _block_html(block) -> str:
         return model_chart_svg(block.model)
     if isinstance(block, Actions):
         return ""  # commands are for the screen
-    return _table_html(block)
+    return _table_html(shown_table(block))
 
 
 def _cell_html(cell: Cell, columns: int | None = None) -> str:

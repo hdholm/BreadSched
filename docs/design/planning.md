@@ -311,7 +311,22 @@ schedules (the desktop's Scheduled, the browser's Schedules) shows each at
 `schedule.listed_date`: its next date from `schedule.next_dates` (which both
 `ScheduledPage` and `SchedulesView` carry), or its last occurrence when none is
 left; its amount and the legs listed beneath it are that occurrence's `legs_at`,
-versions and formulas applied. A decision names only a schedule handle, a date, and post, skip, or
+versions and formulas applied. Every list of schedules (Scheduled's Upcoming and
+definition lists in both interfaces, the Dashboard's Pending bills and Expected
+income) is rows of `schedule_lines.ScheduleLine`: `line_for_definition`,
+`line_for_occurrence`, and `line_for_bill` fill one from a definition, an occurrence,
+or a Dashboard row with the facts `book_facts` reads once (the Dashboard's jars from
+`dashboard.pending`; the last payment, the latest transaction counted toward any
+occurrence through `schedule.occurrence_payments`, or for a card's payment the latest
+payment into the card, `inference.card_payments`, looked for in the last 120 days
+before the whole history; the accounts of the credit and debit legs).
+`ScheduledPage` and `SchedulesView` carry each definition's line by handle and each
+occurrence's by `occurrence_key`. `report_layout.SCHEDULE_COLUMNS` is every column,
+`SCHEDULE_TABLES` each list's columns shown at first (its earlier default display,
+with its own first-column label), and `schedule_cells` words every cell, in the
+desktop's date format where it draws them; GTK builds its columns from these, the
+browser gets the columns and each row's cells in `/api/scheduled`, and the
+Dashboard's tables are `schedule_table`s. A decision names only a schedule handle, a date, and post, skip, or
 defer. `resolve_due` recomputes the currently due set immediately before writing
 and refuses a whole batch that names a date no longer due, a missing schedule, or
 the same date twice, so a stale GTK window, browser page, or script cannot post an

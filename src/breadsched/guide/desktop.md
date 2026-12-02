@@ -216,14 +216,16 @@ postings behind it below the table; that section has its own **Print…** and
 **Export CSV…**. See [Net worth history](../USER_GUIDE.md#net-worth-history).
 
 Each table has its own column chooser (the "⋯" button at the right of that table's
-heading); its tooltip names the table, and the columns you hide are remembered.
+heading); its tooltip names the table, and the columns you show or hide are remembered.
+Some tables offer columns hidden until you tick them, such as Scheduled's **Last
+paid** (see [Columns of a list of schedules](../USER_GUIDE.md#columns-of-a-list-of-schedules)).
 Drag a column's heading to move it, or use the arrows beside it in the chooser; the
 first column stays first. Drag a heading's edge to resize a column. One column (the
 description, where a table has one) takes the table's spare width, so making any
 other column narrower widens that one rather than its neighbour. The order and the
 widths are remembered too. The
-Dashboard's tables are the exception: their columns are chosen in **Configure
-Dashboard** (see [Configure the Dashboard](#configure-the-dashboard)).
+Dashboard's tables are the exception: their columns are chosen, and moved, in the
+same list on the Dashboard tab of Preferences (see [Configure the Dashboard](#configure-the-dashboard)).
 The register is a ledger grid with GnuCash's fixed columns, so it has no chooser;
 its account list opens above the row when there is no room below it, as for the new
 transaction at the bottom.
@@ -320,8 +322,12 @@ arrangement of this book: anyone else it is shared with keeps theirs.
   but **Add checked** was not pressed, **Save** asks whether to add it first (**Add
   and save**), save without it, or go back, and **Cancel** asks before closing
   without it.
-- **Columns**: the columns each Dashboard table shows. These are yours, remembered
-  on this computer rather than in the book, and change as soon as you tick them.
+- **Columns**: the columns each Dashboard table shows, and their order: tick a
+  column to show it, and use the arrows beside it to move it earlier or later, as
+  each table's own column chooser does. **Pending bills** and **Expected income**
+  offer every column Scheduled's lists do, such as **Last paid** and **Paid from**,
+  hidden until you tick them. These are yours, remembered on this computer rather
+  than in the book, and change as soon as you tick or move them.
 
 Preferences' **Save** stores the horizons, sections, and groups with the rest of
 your preferences and redraws the Dashboard; if the book refuses them (an account
@@ -741,6 +747,11 @@ transaction, is behind it). The amount is that occurrence's, with any change in
 force by then, and selecting a definition opens that occurrence's splits beneath it,
 so they add up to the amount shown. Upcoming used to be a view of its own; a book that had it in a
 tab reopens Scheduled there.
+
+Each list's column chooser offers the columns Pending bills has (**Due in**,
+**Monthly**, **In the jar**, **Annual**) and more (**Last paid**, **Last amount**,
+**Paid from**, **Paid to**, **Notes**), hidden until you tick them; see
+[Columns of a list of schedules](../USER_GUIDE.md#columns-of-a-list-of-schedules).
 
 One row is selected across the three tables, and the toolbar, the Actions menu, and
 the row's right-click menu act on its schedule: **Edit**, **Delete**, and

@@ -992,7 +992,17 @@ class TestItServes:
     def test_scheduled_transactions_are_listed(self, client):
         status, payload = client.get("/api/scheduled")
         assert status == 200
-        assert set(payload) == {"definitions", "accounts", "upcoming"}
+        assert set(payload) == {"columns", "definitions", "accounts", "upcoming"}
+        # Every list offers the columns the desktop's and the Dashboard's lists do,
+        # each row with a cell for each of them.
+        for table, first in (("definitions", "Name"), ("upcoming", "Due")):
+            columns = payload["columns"][table]
+            assert columns[0]["label"] == first and columns[0]["shown"] is True
+            assert {"Last paid", "Paid from", "Paid to", "In the jar"} <= {
+                column["label"] for column in columns if not column["shown"]
+            }
+            for row in payload[table]:
+                assert set(row["cells"]) == {column["key"] for column in columns}
         # Each schedule names the occurrence its Match window opens on.
         db = client.database
         for item in payload["definitions"]:
@@ -4166,6 +4176,25 @@ class TestFindApi:
 
 class TestDashboardApi:
     """The dashboard is the primary view; the browser gets the same figures."""
+
+    def test_pending_bills_carries_every_schedule_column_with_those_shown_first(self, client):
+        """Pending bills sends every column the Scheduled lists offer; those not shown
+        at first say so, for the browser to show once chosen (core.js columnChoice)."""
+        status, data = client.get("/api/dashboard")
+        assert status == 200
+        [bills] = [
+            block
+            for item in data["documents"]
+            if item.get("document")
+            for section in item["document"]["sections"]
+            for block in section["blocks"]
+            if block.get("key") == "dashboard"
+        ]
+        shown = {column["label"]: column["shown"] for column in bills["columns"]}
+        assert shown["Item"] is shown["In the jar"] is shown["Kind"] is True
+        for label in ("Last paid", "Last amount", "Paid from", "Paid to", "Notes"):
+            assert shown[label] is False
+        assert all(len(row["cells"]) == len(bills["columns"]) for row in bills["rows"])
 
     def test_imported_first_view_and_missing_cash_quote_explain_setup(self, client):
         status, first = client.get("/api/dashboard")

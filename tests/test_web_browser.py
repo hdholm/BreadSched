@@ -2870,3 +2870,66 @@ def test_jump_opens_the_other_accounts_register_on_the_same_transaction(page, se
     row.get_by_role("button", name="Jump", exact=True).click()
     page.wait_for_selector("tr.jumped:has-text('Jump test')")
     assert page.locator(".toolbar select").first.input_value() == expense.handle
+
+
+def test_scheduled_lists_and_pending_bills_choose_and_order_the_same_columns(page, served):
+    """The browser's Scheduled lists offer every column Pending bills does and more
+    (Last paid, the accounts...), each list with a Columns menu that shows, hides,
+    and orders them for this browser; Configure Dashboard orders Pending bills'."""
+    _nav(page, "Scheduled")
+    commitments = page.locator(".arranged-table[data-table=scheduled-commitments]")
+    commitments.wait_for()
+
+    def headers(where):
+        return [text.strip() for text in where.locator("th").all_inner_texts()]
+
+    assert headers(commitments)[:7] == [
+        "Name",
+        "Kind",
+        "Frequency",
+        "Next",
+        "Amount",
+        "Automatic",
+        "Enabled",
+    ]
+    assert "Last paid" not in headers(commitments)
+    commitments.locator(".column-menu summary").click()
+    menu = commitments.locator(".column-chooser")
+    for label in ("Due in", "Monthly", "In the jar", "Annual", "Paid from", "Notes"):
+        assert menu.get_by_label(label, exact=True).count() == 1
+    menu.get_by_label("Last paid", exact=True).check()
+    assert "Last paid" in headers(commitments)
+    # Moved earlier, past the hidden columns too (as the desktop's menu moves it),
+    # until it is before Automatic and Enabled... and kept.
+    while headers(commitments)[5] != "Last paid":
+        menu.get_by_role("button", name="Move earlier: Last paid").click()
+    assert headers(commitments)[:7] == [
+        "Name",
+        "Kind",
+        "Frequency",
+        "Next",
+        "Amount",
+        "Last paid",
+        "Automatic",
+    ]
+    _nav(page, "Dashboard")
+    _nav(page, "Scheduled")
+    commitments = page.locator(".arranged-table[data-table=scheduled-commitments]")
+    commitments.wait_for()
+    assert headers(commitments)[5] == "Last paid"
+
+    _nav(page, "Dashboard")
+    page.wait_for_selector("text=Pending bills")
+    page.get_by_role("button", name="Configure Dashboard…").click()
+    dialog = page.locator(".dashboard-config")
+    dialog.wait_for()
+    bills = dialog.locator("fieldset", has_text="Pending bills")
+    bills.get_by_label("Last paid", exact=True).check()
+    bills.get_by_role("button", name="Move earlier: Kind").click()
+    dialog.get_by_role("button", name="Cancel").click()
+    table = page.locator("[data-table=dashboard]")
+    # Cancel draws the Dashboard again, with the columns as chosen.
+    table.locator("th", has_text="Last paid").wait_for()
+    shown = headers(table)
+    assert shown.index("Kind") == shown.index("Annual") - 1
+    assert shown[-1] == "Last paid"

@@ -11,8 +11,16 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING
 
-from ..api.views import due_review_json, next_occurrence_json, posted_due_json, resolution_json
+from ..api.views import (
+    cell_json,
+    column_json,
+    due_review_json,
+    next_occurrence_json,
+    posted_due_json,
+    resolution_json,
+)
 from ..gen.engine import schedule
+from ..gen.engine.schedule_lines import occurrence_key
 from ..gen.lib import (
     InvestmentActivityKind,
     Money,
@@ -35,6 +43,7 @@ from ..gen.services import (
 )
 from ..gen.services.historical_estimates import AcceptHistoricalEstimate
 from ..gen.services.schedule_editing import ScheduleEditorView
+from ..plugins.export.report_layout import schedule_cells, schedule_columns
 from ..plugins.quotes import fetch_due_quotes
 from ..presentation import price_text
 from .controls import input_amount
@@ -55,9 +64,25 @@ if TYPE_CHECKING:
     from .context import Api
 
 
+def _schedule_columns(table: str) -> list[dict]:
+    """A list's columns, each with its key, in the order it shows them at first."""
+    return [{"key": key, **column_json(column)} for key, column in schedule_columns(table)]
+
+
+def _line_cells(line, today: date, *, mark_due: bool = False) -> dict:
+    """Every column's cell for one row (``report_layout.schedule_cells``)."""
+    if line is None:
+        return {}
+    cells = schedule_cells(line, today, mark_due=mark_due)
+    return {key: cell_json(cell) for key, cell in cells.items()}
+
+
 def scheduled(api: Api, days: int = 60) -> dict:
-    """The Schedules page, from one book-server read (#358)."""
+    """The Schedules page, from one book-server read (#358). Its lists offer every
+    column the desktop's and the Dashboard's lists of schedules do (``columns``), each
+    row with its ``cells`` worded as they word them."""
     view = api.book.schedules_view(days)
+    today = date.today()
     definitions = []
     for editor in view.definitions:
         item, projection = editor.schedule, editor.projection
@@ -132,6 +157,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "versions": versions_json(item.versions, dict(view.names)),
                 "skipped": [when.isoformat() for when in item.skipped],
                 "estimate_evidence": item.estimate_evidence,
+                "cells": _line_cells(view.lines.get(item.handle), today),
             }
         )
     for payment in view.payments:
@@ -170,9 +196,14 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "weekend": "none",
                 "versions": [],
                 "skipped": [],
+                "cells": _line_cells(view.lines.get(payment.handle), today),
             }
         )
     return {
+        "columns": {
+            "definitions": _schedule_columns("definitions"),
+            "upcoming": _schedule_columns("upcoming"),
+        },
         "definitions": definitions,
         "accounts": [
             {
@@ -193,6 +224,11 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "schedule": occurrence.schedule,
                 "account_linked": occurrence.account_linked,
                 "linked_account": occurrence.linked_account,
+                "cells": _line_cells(
+                    view.occurrence_lines.get(occurrence_key(occurrence.schedule, occurrence.when)),
+                    today,
+                    mark_due=True,
+                ),
             }
             for occurrence in view.upcoming
         ],

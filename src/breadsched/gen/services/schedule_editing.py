@@ -21,6 +21,7 @@ from ..engine.schedule import (
     ScheduleEditability,
     ScheduleEditProjection,
 )
+from ..engine.schedule_lines import ScheduleLine, listed_lines
 from ..lib.account import AccountClass
 from ..lib.money import Money
 from ..lib.scenario import Scenario, ScenarioSchedule, item_key
@@ -141,6 +142,11 @@ class SchedulesView:
     #: Each saved definition's next date, by handle, as :class:`ScheduledPage` has it
     #: (``schedule.next_dates``); a list prices the schedule there.
     next_dates: Mapping[str, date | None] = field(default_factory=dict)
+    #: Each definition's row (saved schedules and card payments), by handle, and each
+    #: upcoming occurrence's, by ``schedule_lines.occurrence_key``: every column the
+    #: lists can show (``report_layout.schedule_columns``).
+    lines: Mapping[str, ScheduleLine] = field(default_factory=dict)
+    occurrence_lines: Mapping[str, ScheduleLine] = field(default_factory=dict)
 
 
 def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]:
@@ -149,6 +155,10 @@ def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]
         return ServiceResult.failure(ServiceError("schedules.days.invalid", ("days",)))
     saved = list(db.iter_scheduled())
     definitions = tuple(editor_view(db, item) for item in saved)
+    card_payments = schedule_engine.account_payment_definitions(db, schedules=saved)
+    occurrences = schedule_engine.upcoming_occurrences(db, horizon_days=days)
+    next_dates = schedule_engine.next_dates(db, saved)
+    lines, occurrence_lines = listed_lines(db, saved, card_payments, next_dates, occurrences)
     payments = tuple(
         PaymentDefinitionLine(
             handle=item.handle,
@@ -160,7 +170,7 @@ def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]
             next_due=item.next_due,
             split_accounts=tuple(split.account for split in item.splits),
         )
-        for item in schedule_engine.account_payment_definitions(db, schedules=saved)
+        for item in card_payments
     )
     upcoming = tuple(
         UpcomingLine(
@@ -173,7 +183,7 @@ def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]
             ),
             linked_account=getattr(occurrence.schedule, "account", None),
         )
-        for occurrence in schedule_engine.upcoming_occurrences(db, horizon_days=days)
+        for occurrence in occurrences
     )
     accounts = _account_choices(db)
     used = {split.account for item in saved for split in item.splits}
@@ -186,11 +196,13 @@ def schedules_view(db: DbSQLite, days: int = 60) -> ServiceResult[SchedulesView]
         SchedulesView(
             definitions=definitions,
             next={item.handle: next_occurrence(db, item.handle) for item in saved},
-            next_dates=schedule_engine.next_dates(db, saved),
+            next_dates=next_dates,
             payments=payments,
             upcoming=upcoming,
             accounts=accounts,
             names=names,
+            lines=lines,
+            occurrence_lines=occurrence_lines,
         )
     )
 
@@ -284,6 +296,9 @@ class ScheduledPage:
     #: Each saved definition's next date, by handle (``schedule.next_dates``): for one
     #: that posts, the next occurrence still to enter or skip; None when none is left.
     next_dates: Mapping[str, date | None] = field(default_factory=dict)
+    #: Each definition's and each upcoming occurrence's row, as :class:`SchedulesView`.
+    lines: Mapping[str, ScheduleLine] = field(default_factory=dict)
+    occurrence_lines: Mapping[str, ScheduleLine] = field(default_factory=dict)
 
     @property
     def upcoming(self) -> list[Occurrence | AccountPaymentOccurrence]:
@@ -304,22 +319,31 @@ def scheduled_page(
     saved = list(db.iter_scheduled())
     occurrences: list[Occurrence] = []
     payment_occurrences: list[AccountPaymentOccurrence] = []
-    if days is not None:
-        for item in schedule_engine.upcoming_occurrences(db, as_of=as_of, horizon_days=days):
-            if isinstance(item, AccountPaymentOccurrence):
-                payment_occurrences.append(item)
-            else:
-                occurrences.append(item)
+    found = (
+        schedule_engine.upcoming_occurrences(db, as_of=as_of, horizon_days=days)
+        if days is not None
+        else []
+    )
+    for item in found:
+        if isinstance(item, AccountPaymentOccurrence):
+            payment_occurrences.append(item)
+        else:
+            occurrences.append(item)
+    payments = schedule_engine.account_payment_definitions(db, schedules=saved)
+    next_dates = schedule_engine.next_dates(db, saved, as_of=as_of)
+    lines, occurrence_lines = listed_lines(db, saved, payments, next_dates, found, as_of)
     return ServiceResult.success(
         ScheduledPage(
             schedules=tuple(saved),
-            payments=tuple(schedule_engine.account_payment_definitions(db, schedules=saved)),
+            payments=tuple(payments),
             editability={
                 item.handle: schedule_engine.schedule_editability(db, item) for item in saved
             },
             names={account.handle: db.full_name(account) for account in db.iter_accounts()},
             occurrences=tuple(occurrences),
             payment_occurrences=tuple(payment_occurrences),
-            next_dates=schedule_engine.next_dates(db, saved, as_of=as_of),
+            next_dates=next_dates,
+            lines=lines,
+            occurrence_lines=occurrence_lines,
         )
     )

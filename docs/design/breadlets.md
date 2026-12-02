@@ -121,11 +121,16 @@ gets the same abilities:
   transactions…** above the bills when something is due; printing leaves it out.
 - **Interactive tables.** A `Table` with a `key` is sortable by every column (a
   cell's `sort` value, else its number or text) and lets the person choose its
-  columns, remembered under that key: in GTK a `Gtk.ColumnView` in a `table_section`
-  with the same column settings as every other table, in the browser a sortable
-  table whose hidden columns are kept per browser. The Dashboard's bills, income,
-  reimbursables and goals use the keys their tables always had (`dashboard`,
-  `dashboard-income`, ...), so the Dashboard settings' Columns page still lists them.
+  columns and their order, remembered under that key: in GTK a `Gtk.ColumnView` in a
+  `table_section` with the same column settings as every other table, in the browser
+  a sortable table whose columns are arranged per browser (`core.js` `columnChoice`,
+  `arrangedColumns`). A `Column` with `shown=False` is hidden until chosen, and paper
+  and plain text print only the shown columns (`report_layout.shown_table`). The
+  Dashboard's bills, income, reimbursables and goals use the keys their tables always
+  had (`dashboard`, `dashboard-income`, ...), so the Dashboard settings' Columns page
+  still lists them; bills and income are lists of schedules
+  (`report_layout.schedule_table`, see planning.md), carrying every column the
+  Scheduled lists offer.
 - A missed schedule's dates are its due cell's note, below the range, on every
   screen and on paper.
 

@@ -8,6 +8,23 @@ GitHub releases.
 
 ## Unreleased
 
+- **Pending bills and Scheduled's lists offer the same columns, and you choose their
+  order.** The Dashboard's Pending bills and Expected income and Scheduled's
+  Upcoming, Commitments and account payments, and Estimates lists can each show
+  every column the others can: Due in, Monthly, In the jar, and Annual in Scheduled
+  now too, and in every list **Last paid** and **Last amount** (the latest
+  transaction entered from or matched to the schedule, or for a card's payment the
+  latest payment into the card), **Paid from** and **Paid to**, **Automatic**,
+  **Enabled**, and **Notes**. Each list shows the columns it showed before until you
+  choose others; the rest wait in its column chooser. The Dashboard's tables' columns
+  are now ordered as well as chosen, on the Dashboard tab of Preferences (desktop)
+  and in Configure Dashboard (browser), with the same list each table's own column
+  chooser holds, and the browser's Scheduled lists gain a **Columns** menu and start
+  with the desktop's columns (Upcoming adds Kind and Frequency; the definitions show
+  Kind, Next, Automatic, and Enabled where Posting and State were). On the
+  Dashboard a committed bill's Kind now reads **Commitment**, as Scheduled says. The
+  printed Dashboard shows the columns each table shows until you choose others.
+
 ## 2026.12.1.0
 
 The sixteenth beta, published as a GitHub pre-release; its Windows installer and Linux

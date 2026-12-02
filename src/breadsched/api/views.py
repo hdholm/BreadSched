@@ -765,6 +765,26 @@ def reconciliation_view_from_json(payload: dict[str, Any]) -> ReconciliationView
 # ---------------------------------------------------------------- breadlets
 
 
+def cell_json(cell: Any) -> dict[str, Any]:
+    """One table cell (``report_layout.Cell``), as every table the browser draws has it."""
+    return {
+        "text": cell.text,
+        "numeric": cell.numeric,
+        "negative": cell.negative,
+        "indent": cell.indent,
+        "note": cell.note,
+        "below": cell.below,
+        "hint": cell.hint,
+        "span": cell.span,
+        "sort": cell.sort,
+    }
+
+
+def column_json(column: Any) -> dict[str, Any]:
+    """One table column (``report_layout.Column``): shown until the person chooses."""
+    return {"label": column.label, "numeric": column.numeric, "shown": column.shown}
+
+
 def _block_json(block: Any) -> dict[str, Any]:
     from ..plugins.export.report_layout import Actions, Cards, Heading, ModelChart, Paragraph
 
@@ -796,24 +816,11 @@ def _block_json(block: Any) -> dict[str, Any]:
         "type": "table",
         "key": block.key,
         "title": block.title,
-        "columns": [{"label": column.label, "numeric": column.numeric} for column in block.columns],
+        "columns": [column_json(column) for column in block.columns],
         "rows": [
             {
                 "style": row.style,
-                "cells": [
-                    {
-                        "text": cell.text,
-                        "numeric": cell.numeric,
-                        "negative": cell.negative,
-                        "indent": cell.indent,
-                        "note": cell.note,
-                        "below": cell.below,
-                        "hint": cell.hint,
-                        "span": cell.span,
-                        "sort": cell.sort,
-                    }
-                    for cell in row.cells
-                ],
+                "cells": [cell_json(cell) for cell in row.cells],
                 "link": row.link,
             }
             for row in block.rows

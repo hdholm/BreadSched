@@ -3,9 +3,10 @@
 // One block of a breadlet's document. A chart's exact values are the table block
 // after it, so a chart is drawn without its own table. With onLink, a card or row
 // that links somewhere opens it, and an actions block is a row of buttons; a table
-// with a key sorts by its column headers and shows only the columns the person kept
-// (hiddenColumns(key) lists the hidden ones; the first column always shows).
-function documentBlock(block, { onLink = null, hiddenColumns = null } = {}) {
+// with a key sorts by its column headers. With chooseColumns, such a table shows the
+// columns the person arranged for its key, in their order (core.js arrangedColumns);
+// otherwise a table shows the columns it shows at first.
+function documentBlock(block, { onLink = null, chooseColumns = false } = {}) {
   const follow = (link) => () => onLink && onLink(link);
   if (block.type === "heading") return el("h2", {}, block.text);
   if (block.type === "paragraph") {
@@ -33,8 +34,10 @@ function documentBlock(block, { onLink = null, hiddenColumns = null } = {}) {
     return figure;
   }
   if (!block.rows.length) return el("p", { class: "note" }, block.empty);
-  const hidden = new Set(block.key && hiddenColumns ? hiddenColumns(block.key) : []);
-  const keep = block.columns.map((column, index) => index === 0 || !hidden.has(column.label));
+  const arranged = block.key && chooseColumns;
+  const shown = arranged ? arrangedColumns(block.key, block.columns)
+    : block.columns.map((_c, index) => index).filter((index) => block.columns[index].shown !== false);
+  const allShown = !arranged && shown.length === block.columns.length;
   const styles = { heading: "total-row", section: "total-row", total: "total-row", grand: "total-row" };
   const cellNode = (cell, index, row) => {
     const numeric = cell.numeric || (block.columns[index] && block.columns[index].numeric);
@@ -50,14 +53,16 @@ function documentBlock(block, { onLink = null, hiddenColumns = null } = {}) {
       : cell.text;
     return el("td", attrs, text, ...note);
   };
+  // A table showing every column keeps its cells as they are (a cell may span
+  // several); otherwise each shown column's cell, in the arranged order.
   const rowNode = (row) => el("tr", { class: styles[row.style] || null },
-    ...row.cells.map((cell, index) => keep[index] === false ? null : cellNode(cell, index, row)));
-  const headers = block.columns.filter((_c, index) => keep[index])
-    .map((column) => ({ label: column.label, num: column.numeric }));
+    ...(allShown ? row.cells.map((cell, index) => cellNode(cell, index, row))
+      : shown.map((index) => row.cells[index] ? cellNode(row.cells[index], index, row) : el("td"))));
+  const headers = shown.map((index) => ({ label: block.columns[index].label,
+    num: block.columns[index].numeric }));
   const drawn = table(headers, block.rows.map(rowNode));
   if (block.key) {
     // Sortable: a header click orders the rows by that column (again reverses it).
-    const shown = block.columns.map((_c, index) => index).filter((index) => keep[index]);
     let sorted = { column: null, ascending: true };
     drawn.querySelectorAll("th").forEach((th, position) => {
       th.classList.add("sortable");
@@ -90,13 +95,13 @@ function documentBlock(block, { onLink = null, hiddenColumns = null } = {}) {
   return drawn;
 }
 
-function renderDocument(doc, { titled = true, onLink = null, hiddenColumns = null } = {}) {
+function renderDocument(doc, { titled = true, onLink = null, chooseColumns = false } = {}) {
   const parts = titled
     ? [el("h2", { class: "document-title" }, doc.title),
       doc.subtitle ? el("p", { class: "note" }, doc.subtitle) : null]
     : [];
   for (const section of doc.sections) {
-    for (const block of section.blocks) parts.push(documentBlock(block, { onLink, hiddenColumns }));
+    for (const block of section.blocks) parts.push(documentBlock(block, { onLink, chooseColumns }));
   }
   return el("div", { class: "breadlet-document", "data-kind": doc.kind }, ...parts);
 }

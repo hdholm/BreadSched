@@ -11,7 +11,8 @@ words and numbers. Layouts never query the database or recalculate.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import date
 from itertools import zip_longest
 
 from ...gen.engine.activity import PlanMeasure
@@ -19,9 +20,10 @@ from ...gen.engine.budget_jars import JarsReport
 from ...gen.engine.category_report import CategoryReport
 from ...gen.engine.chart_model import ChartModel
 from ...gen.engine.completeness import Completeness, combine
-from ...gen.engine.dashboard import Dashboard, MissedGroup
+from ...gen.engine.dashboard import Dashboard
 from ...gen.engine.projection_result import Projection
 from ...gen.engine.realized_gains import RealizedGainsReport
+from ...gen.engine.schedule_lines import ScheduleLine
 from ...gen.engine.tax_year import TaxYearReport
 from ...gen.lib.account import AccountClass
 from ...gen.lib.money import Money
@@ -49,10 +51,16 @@ __all__ = [
     "Heading",
     "Paragraph",
     "ReportDocument",
+    "SCHEDULE_COLUMNS",
+    "SCHEDULE_TABLES",
     "Section",
     "Table",
     "TableRow",
     "dashboard_layout",
+    "schedule_cells",
+    "schedule_columns",
+    "schedule_table",
+    "shown_table",
     "expense_explorer_layout",
     "net_worth_change_layout",
     "net_worth_history_layout",
@@ -141,6 +149,8 @@ class Paragraph:
 class Column:
     label: str
     numeric: bool = False
+    #: Shown until the person chooses otherwise; on paper, only shown columns print.
+    shown: bool = True
 
 
 @dataclass(frozen=True)
@@ -247,6 +257,7 @@ def _block_text(block: Block) -> list[str]:
         return []
     if not block.rows:
         return [block.empty]
+    block = shown_table(block)
     lines = [" | ".join(column.label for column in block.columns)]
     for row in block.rows:
         lines.append(
@@ -475,26 +486,6 @@ def _groups_blocks(board: Dashboard) -> tuple[Block, ...]:
     )
 
 
-def _due_cells(board: Dashboard, item) -> tuple[Cell, Cell]:
-    days = item.days_until(board.as_of)
-    due_in = f"{-days} days overdue" if days < 0 else "today" if days == 0 else f"{days} days"
-    if isinstance(item, MissedGroup):
-        # Every missed date and amount, below the range (printing cannot expand).
-        dates = ", ".join(
-            f"{when.isoformat()} {money_text(amount)}" for when, amount in item.occurrences
-        )
-        return (
-            Cell(
-                f"{item.next_due.isoformat()} to {item.last_due.isoformat()}",
-                note=dates,
-                below=True,
-                sort=item.next_due.isoformat(),
-            ),
-            Cell(f"{item.count} missed, {due_in}", sort=days),
-        )
-    return Cell(item.next_due.isoformat()), Cell(due_in, sort=days)
-
-
 def _item_link(item) -> str:
     """A bill or income row goes to its schedule, else its account."""
     if item.schedule is not None:
@@ -517,64 +508,234 @@ def _due_actions(board: Dashboard) -> tuple[Block, ...]:
     return (Actions((Action("Review due transactions…", "due-review"),)),) if due else ()
 
 
+# ------------------------------------------------------- lists of schedules
+
+#: Every column a list of schedules can show, in the order a list adds the ones it
+#: does not show at first: ``(key, label, numeric)``. The Dashboard's pending bills and
+#: expected income and the Scheduled lists, in the desktop and the browser, all
+#: choose from these, and ``schedule_cells`` words each the same way everywhere.
+SCHEDULE_COLUMNS: tuple[tuple[str, str, bool], ...] = (
+    ("name", "Name", False),
+    ("due", "Due", False),
+    ("due_in", "Due in", False),
+    ("frequency", "Frequency", False),
+    ("amount", "Amount", True),
+    ("monthly", "Monthly", True),
+    ("held", "In the jar", True),
+    ("annual", "Annual", True),
+    ("kind", "Kind", False),
+    ("last_paid", "Last paid", False),
+    ("last_amount", "Last amount", True),
+    ("paid_from", "Paid from", False),
+    ("paid_to", "Paid to", False),
+    ("automatic", "Automatic", False),
+    ("enabled", "Enabled", False),
+    ("notes", "Notes", False),
+)
+
+#: Each list's columns shown until the person chooses, in order (the first names the
+#: row and always shows), with the labels that list gives them; every other column of
+#: ``SCHEDULE_COLUMNS`` follows, hidden. Income has no jar.
+SCHEDULE_TABLES: dict[str, tuple[tuple[str, str], ...]] = {
+    "bills": (
+        ("name", "Item"),
+        ("due", "Due"),
+        ("due_in", "Due in"),
+        ("frequency", "Frequency"),
+        ("amount", "Amount"),
+        ("monthly", "Monthly"),
+        ("held", "In the jar"),
+        ("annual", "Annual"),
+        ("kind", "Kind"),
+    ),
+    "income": (
+        ("name", "Item"),
+        ("due", "Due"),
+        ("due_in", "Due in"),
+        ("frequency", "Frequency"),
+        ("amount", "Amount"),
+        ("monthly", "Monthly"),
+        ("annual", "Annual"),
+    ),
+    "upcoming": (
+        ("due", "Due"),
+        ("name", "Schedule"),
+        ("kind", "Kind"),
+        ("frequency", "Frequency"),
+        ("amount", "Amount"),
+    ),
+    "definitions": (
+        ("name", "Name"),
+        ("kind", "Kind"),
+        ("frequency", "Frequency"),
+        ("due", "Next"),
+        ("amount", "Amount"),
+        ("automatic", "Automatic"),
+        ("enabled", "Enabled"),
+    ),
+}
+
+#: Columns a list leaves out entirely, as meaningless for what it lists.
+_LEFT_OUT = {"income": frozenset({"held"})}
+
+
+def schedule_columns(table: str) -> tuple[tuple[str, Column], ...]:
+    """``table``'s columns as ``(key, Column)``: those it shows first, then the rest
+    of ``SCHEDULE_COLUMNS``, hidden until chosen."""
+    catalog = {key: (label, numeric) for key, label, numeric in SCHEDULE_COLUMNS}
+    first = SCHEDULE_TABLES[table]
+    chosen = {key for key, _label in first}
+    left_out = _LEFT_OUT.get(table, frozenset())
+    return (
+        *((key, Column(label, catalog[key][1])) for key, label in first),
+        *(
+            (key, Column(label, numeric, shown=False))
+            for key, label, numeric in SCHEDULE_COLUMNS
+            if key not in chosen and key not in left_out
+        ),
+    )
+
+
+def _iso(when: date) -> str:
+    return when.isoformat()
+
+
+def _due_in(days: int) -> str:
+    return f"{-days} days overdue" if days < 0 else "today" if days == 0 else f"{days} days"
+
+
+def schedule_cells(
+    line: ScheduleLine,
+    as_of: date,
+    *,
+    date_text: Callable[[date], str] = _iso,
+    mark_due: bool = False,
+) -> dict[str, Cell]:
+    """Each column's cell for ``line`` (``SCHEDULE_COLUMNS``), as every list words it.
+
+    ``date_text`` writes a date (the desktop's own date format, say); with
+    ``mark_due``, a date already due says so beside it, as Upcoming shows it.
+    """
+    if line.due is None:
+        due, due_in = Cell("finished", sort="~finished"), Cell("", sort=None)
+    elif line.missed:
+        days = (line.due - as_of).days
+        last = line.missed[-1][0]
+        dates = ", ".join(f"{date_text(when)} {money_text(amount)}" for when, amount in line.missed)
+        due = Cell(
+            f"{date_text(line.due)} to {date_text(last)}",
+            note=dates,
+            below=True,
+            sort=line.due.isoformat(),
+        )
+        due_in = Cell(f"{len(line.missed)} missed, {_due_in(days)}", sort=days)
+    else:
+        days = (line.due - as_of).days
+        mark = ""
+        if mark_due and days <= 0:
+            mark = "  (overdue)" if days < 0 else "  (today)"
+        due = Cell(f"{date_text(line.due)}{mark}", sort=line.due.isoformat())
+        due_in = Cell(_due_in(days), sort=days)
+    enabled = "" if line.enabled is None else "yes" if line.enabled else "no"
+    return {
+        "name": _text(line.name, sort=line.name.casefold()),
+        "due": due,
+        "due_in": due_in,
+        "frequency": _text(line.frequency),
+        "amount": _money_cell(line.amount),
+        "monthly": _money_cell(line.monthly),
+        "held": _money_cell(line.held),
+        "annual": _money_cell(line.annual),
+        "kind": _text(line.kind),
+        "last_paid": Cell(
+            date_text(line.last_paid) if line.last_paid else "—",
+            sort=line.last_paid.isoformat() if line.last_paid else "",
+        ),
+        "last_amount": _money_cell(line.last_amount),
+        "paid_from": _text(line.paid_from),
+        "paid_to": _text(line.paid_to),
+        "automatic": _text(line.automatic),
+        "enabled": _text(enabled),
+        "notes": _text(line.notes.replace("\n", " ")),
+    }
+
+
+def schedule_table(
+    table: str,
+    lines: Sequence[ScheduleLine],
+    as_of: date,
+    *,
+    links: Sequence[str] = (),
+    key: str = "",
+    title: str = "",
+    empty: str = "",
+) -> Table:
+    """A list of schedules with every column it can show (``schedule_columns``)."""
+    columns = schedule_columns(table)
+    rows = []
+    for index, line in enumerate(lines):
+        cells = schedule_cells(line, as_of)
+        rows.append(
+            TableRow(
+                tuple(cells[name] for name, _column in columns),
+                link=links[index] if index < len(links) else "",
+            )
+        )
+    return Table(
+        tuple(column for _name, column in columns),
+        tuple(rows),
+        empty=empty,
+        key=key,
+        title=title,
+    )
+
+
+def shown_table(table: Table) -> Table:
+    """``table`` with only its shown columns, as paper and plain text show it."""
+    if all(column.shown for column in table.columns):
+        return table
+    shown = [column.shown for column in table.columns]
+    rows = []
+    for row in table.rows:
+        cells, position = [], 0
+        for cell in row.cells:
+            span = max(cell.span, 1)
+            covered = shown[position : position + span]
+            if any(covered):
+                cells.append(cell if all(covered) else replace(cell, span=sum(covered)))
+            position += span
+        rows.append(replace(row, cells=tuple(cells)))
+    return replace(
+        table,
+        columns=tuple(column for column in table.columns if column.shown),
+        rows=tuple(rows),
+    )
+
+
 def _bills_blocks(board: Dashboard) -> tuple[Block, ...]:
     bills = board.display_bills
-    table = Table(
-        _columns(
-            "Item",
-            "Due",
-            "Due in",
-            "Frequency",
-            "#Amount",
-            "#Monthly",
-            "#In the jar",
-            "#Annual",
-            "Kind",
-        ),
-        tuple(
-            TableRow(
-                (
-                    _text(item.name),
-                    *_due_cells(board, item),
-                    _text(item.frequency),
-                    _money_cell(item.amount),
-                    _money_cell(None if item.generated else item.monthly),
-                    _money_cell(None if item.income else item.held),
-                    _money_cell(None if item.generated else item.annual),
-                    _text("Account payment" if item.generated else "Committed"),
-                ),
-                link=_item_link(item),
-            )
-            for item in bills
-        ),
-        empty="No bills are pending.",
+    table = schedule_table(
+        "bills",
+        board.bill_lines,
+        board.as_of,
+        links=[_item_link(item) for item in bills],
         key="dashboard",
         title="Pending bills",
+        empty="No bills are pending.",
     )
     return (*_due_actions(board), Heading(f"Pending bills ({len(bills)})"), table)
 
 
 def _income_blocks(board: Dashboard) -> tuple[Block, ...]:
     incomes = board.display_incomes
-    table = Table(
-        _columns("Item", "Due", "Due in", "Frequency", "#Amount", "#Monthly", "#Annual"),
-        tuple(
-            TableRow(
-                (
-                    _text(item.name),
-                    *_due_cells(board, item),
-                    _text(item.frequency),
-                    _money_cell(item.amount),
-                    _money_cell(item.monthly),
-                    _money_cell(item.annual),
-                ),
-                link=_item_link(item),
-            )
-            for item in incomes
-        ),
-        empty="No income is expected.",
+    table = schedule_table(
+        "income",
+        board.income_lines,
+        board.as_of,
+        links=[_item_link(item) for item in incomes],
         key="dashboard-income",
         title="Expected income",
+        empty="No income is expected.",
     )
     return (Heading(f"Expected income ({len(incomes)})"), table)
 

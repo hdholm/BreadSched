@@ -25,6 +25,7 @@ from ...api import ApiError
 from ...api.local import book_server
 from ...gen.engine import schedule
 from ...gen.engine.schedule import AccountPaymentDefinition
+from ...gen.engine.schedule_lines import kind_of, occurrence_key
 from ...gen.lib import ScheduledTransaction
 from ...gen.lib.schedule_versions import ResolvedLeg
 from ...gen.services import (
@@ -34,6 +35,7 @@ from ...gen.services import (
     ServiceError,
 )
 from ...gen.services.schedule_editing import ScheduledPage
+from ...plugins.export.report_layout import schedule_cells, schedule_columns
 from ...presentation import service_error_message
 from ..dialogs.share_prices import price_shares
 from ..gi_setup import Gio, Gtk, Pango
@@ -98,22 +100,9 @@ def _name_key(item) -> str:
     return (item.account_name if _is_split(item) else item.name).casefold()
 
 
-def _due_text(occurrence) -> str:
-    """An occurrence's date, marked overdue or today."""
-    today = date.today()
-    if occurrence.when < today:
-        return f"{shown_date(occurrence.when)}  (overdue)"
-    if occurrence.when == today:
-        return f"{shown_date(occurrence.when)}  (today)"
-    return shown_date(occurrence.when)
-
-
 def _kind_of(item) -> str:
-    if _is_split(item):
-        return ""
-    if isinstance(item, AccountPaymentDefinition):
-        return "Account payment"
-    return "Estimate" if item.placeholder else "Commitment"
+    """A schedule's kind, as every list of schedules names it; a split has none."""
+    return "" if _is_split(item) else kind_of(item)
 
 
 class ScheduledView(BaseView):
@@ -166,15 +155,7 @@ class ScheduledView(BaseView):
         self.upcoming_view = Gtk.ColumnView()
         self.upcoming_view.add_css_class("data-table")
         self.upcoming_view.set_show_row_separators(True)
-        self.upcoming_view.append_column(column("Due", _due_text, sort_key=lambda o: o.when))
-        self.upcoming_view.append_column(column("Schedule", lambda o: o.name, expand=True))
-        self.upcoming_view.append_column(column("Kind", lambda o: _kind_of(o.schedule)))
-        self.upcoming_view.append_column(
-            column("Frequency", lambda o: o.schedule.recurrence.describe(), expand=True)
-        )
-        self.upcoming_view.append_column(
-            column("Amount", lambda o: o.amount.format(), numeric=True)
-        )
+        self._append_schedule_columns(self.upcoming_view, "upcoming", self._occurrence_cells)
         upcoming = table_section(self.upcoming_view, "upcoming", self._settings(), title="Upcoming")
         header = upcoming.get_first_child()
         look_ahead = Gtk.Label(label="Look ahead")
@@ -222,54 +203,74 @@ class ScheduledView(BaseView):
         view.add_css_class("data-table")
         view.set_show_row_separators(True)
         view.append_column(self._name_column())
-        view.append_column(column("Kind", _kind_of, sort_key=_kind_of))
-        view.append_column(
-            column(
-                "Frequency",
-                lambda s: "" if _is_split(s) else s.recurrence.describe(),
-                expand=True,
-            )
+        self._append_schedule_columns(view, "definitions", self._definition_cells)
+        # A leg's planning purpose, after the amount: only a leg has one.
+        purpose = column(
+            "Planning purpose",
+            lambda s: (
+                s.split.planning_flow.label
+                if _is_split(s) and s.split.planning_flow is not None
+                else ""
+            ),
         )
-        view.append_column(
-            column(
-                "Next",
-                lambda s: "" if _is_split(s) else self._next_text(s),
-                # By date, whatever order Preferences shows it in; finished ones last.
-                sort_key=lambda s: "" if _is_split(s) else self._next_key(s),
-            )
+        position = next(
+            index
+            for index in range(view.get_columns().get_n_items())
+            if view.get_columns().get_item(index).get_title() == "Amount"
         )
-        view.append_column(column("Amount", self._amount_of, numeric=True))
-        view.append_column(
-            column(
-                "Planning purpose",
-                lambda s: (
-                    s.split.planning_flow.label
-                    if _is_split(s) and s.split.planning_flow is not None
-                    else ""
-                ),
-            )
-        )
-        view.append_column(
-            column(
-                "Automatic",
-                lambda s: (
-                    ""
-                    if _is_split(s)
-                    else (
-                        "account"
-                        if isinstance(s, AccountPaymentDefinition)
-                        else ("yes" if s.auto_create else "no")
-                    )
-                ),
-            )
-        )
-        view.append_column(
-            column(
-                "Enabled",
-                lambda s: "" if _is_split(s) else ("yes" if s.enabled else "no"),
-            )
-        )
+        view.insert_column(position + 1, purpose)
         return view
+
+    def _append_schedule_columns(self, view: Gtk.ColumnView, table: str, cells_of) -> None:
+        """Every column a list of schedules can show (``schedule_columns``), worded
+        by ``schedule_cells`` as the Dashboard and the browser word them; those the
+        list does not show at first are hidden until chosen in its column menu."""
+        optional = set()
+        for key, heading in schedule_columns(table):
+            if key == "name" and table == "definitions":
+                continue  # the name cell is the tree's, with the expander
+            if not heading.shown:
+                optional.add(heading.label)
+
+            def text(item, key=key) -> str:
+                cells = cells_of(item)
+                if cells is None:
+                    return item.amount_text() if key == "amount" and _is_split(item) else ""
+                return cells[key].text
+
+            def order(item, key=key):
+                cells = cells_of(item)
+                if cells is None:
+                    return None
+                return cells[key].sort if cells[key].sort is not None else cells[key].text
+
+            view.append_column(
+                column(
+                    heading.label,
+                    text,
+                    expand=key in ("name", "frequency"),
+                    numeric=heading.numeric,
+                    sort_key=order,
+                )
+            )
+        view.optional_columns = frozenset(optional)
+
+    def _definition_cells(self, item) -> dict | None:
+        """A definition's cells; None for one of its splits, or one not listed."""
+        if _is_split(item) or self._page is None:
+            return None
+        line = self._page.lines.get(item.handle)
+        return schedule_cells(line, date.today(), date_text=shown_date) if line else None
+
+    def _occurrence_cells(self, occurrence) -> dict | None:
+        if self._page is None:
+            return None
+        line = self._page.occurrence_lines.get(
+            occurrence_key(occurrence.schedule.handle, occurrence.when)
+        )
+        if line is None:
+            return None
+        return schedule_cells(line, date.today(), date_text=shown_date, mark_due=True)
 
     def _settings(self):
         return getattr(self.manager.get_application(), "view_settings", None)
@@ -493,17 +494,17 @@ class ScheduledView(BaseView):
     def _amount_of(self, item) -> str:
         if _is_split(item):
             return item.amount_text()
+        cells = self._definition_cells(item)
+        if cells is not None:
+            return cells["amount"].text
+        # One not saved yet (a schedule being drafted) has no line: price it here.
         if isinstance(item, AccountPaymentDefinition):
             return item.amount(when=item.next_due).format()
         return item.amount(when=self._listed_date(item)).format()
 
     def _next_text(self, sched) -> str:
-        following = self._next_date(sched)
-        return shown_date(following) if following else "finished"
-
-    def _next_key(self, sched) -> str:
-        following = self._next_date(sched)
-        return following.isoformat() if following else "~finished"
+        cells = self._definition_cells(sched)
+        return cells["due"].text if cells is not None else ""
 
     def _splits_summary(self, sched) -> str:
         """Every leg of the listed occurrence as text, one line."""

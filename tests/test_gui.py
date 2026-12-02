@@ -4164,6 +4164,80 @@ class TestScheduledDetail:
         assert legs == ["2,000.00", "(2,000.00)"]
         assert "1,800.00" not in view._splits_summary(lease)
 
+    def test_the_lists_offer_the_dashboards_columns_and_when_each_was_last_paid(
+        self, app, window, populated_book
+    ):
+        """The Scheduled lists offer every column Pending bills shows (Due in, Monthly,
+        In the jar, Annual) and more (Last paid, the accounts...), hidden until
+        chosen in each list's column menu; the default columns are as before."""
+        from datetime import timedelta
+
+        from breadsched.gen.engine import schedule as schedule_engine
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        app.open_book(populated_book)
+        rent = app.db.get_account_by_name("Expenses:Rent")
+        bank = app.db.get_account_by_name("Assets:Checking Account")
+        start = date.today() - timedelta(days=40)
+        water = ScheduledTransaction(
+            name="Water bill",
+            recurrence=Recurrence(PeriodType.MONTH, start=start),
+            splits=[ScheduledSplit(rent.handle, Money("60")),
+                    ScheduledSplit(bank.handle, Money("-60"))],
+        )  # fmt: skip
+        water.auto_create = True
+        with app.db.transaction("Water") as txn:
+            app.db.add_scheduled(water, txn)
+        schedule_engine.post_due(app.db, as_of=start)
+        window.show_category("scheduled")
+        view = window._views["scheduled"]
+        view.refresh()
+
+        def columns(table):
+            found = table.get_columns()
+            return [found.get_item(i) for i in range(found.get_n_items())]
+
+        shown = [c.get_title() for c in columns(view.definitions_view) if c.get_visible()]
+        assert shown == [
+            "Name",
+            "Kind",
+            "Frequency",
+            "Next",
+            "Amount",
+            "Planning purpose",
+            "Automatic",
+            "Enabled",
+        ]
+        shown = [c.get_title() for c in columns(view.upcoming_view) if c.get_visible()]
+        assert shown == ["Due", "Schedule", "Kind", "Frequency", "Amount"]
+        for table in (view.upcoming_view, view.definitions_view, view.estimates_view):
+            hidden = {c.get_title() for c in columns(table) if not c.get_visible()}
+            assert {"Due in", "Monthly", "In the jar", "Annual", "Last paid"} <= hidden
+        # Worded as the Dashboard words them, in the desktop's own date format.
+        cells = view._definition_cells(app.db.get_scheduled(water.handle))
+        assert cells["last_paid"].text == shown_date(start)
+        assert cells["last_amount"].text == "60.00"
+        assert cells["paid_from"].text == "Assets:Checking Account"
+        # The column menu shows a column hidden at first, and remembers it.
+        [last_paid] = [c for c in columns(view.definitions_view) if c.get_title() == "Last paid"]
+        section = next(
+            widget
+            for widget in _descendants(view)
+            if getattr(widget, "chooser", None) is not None
+            and widget.chooser.column_view is view.definitions_view
+        )
+        section.chooser.get_popover().emit("show")
+        [check] = [
+            widget
+            for widget in _descendants(section.chooser.get_popover())
+            if isinstance(widget, Gtk.CheckButton) and widget.get_label() == "Last paid"
+        ]
+        check.set_active(True)
+        assert last_paid.get_visible() is True
+        settings = app.view_settings
+        assert "Last paid" in settings.get_list("columns:scheduled-commitments", "shown")
+        check.set_active(False)
+
     def test_a_schedule_without_splits_says_so(self, app, window, populated_book):
         from breadsched.gen.lib import ScheduledTransaction
 
@@ -8566,6 +8640,63 @@ class TestDashboardView:
         # Not part of the book.
         assert "Frequency" not in str(app.db.get_metadata("dashboard"))
         frequency.set_active(True)
+
+    def test_pending_bills_columns_are_ordered_and_more_are_offered(self, view, app):
+        """Pending bills offers every column the Scheduled lists do (Last paid, the
+        accounts, Automatic...), hidden until chosen, and Preferences moves them as
+        each table's column menu does, remembered by title."""
+        settings = view._settings()
+        table = view.table("dashboard")
+
+        def titles(shown_only=True):
+            columns = table.get_columns()
+            return [
+                columns.get_item(i).get_title()
+                for i in range(columns.get_n_items())
+                if columns.get_item(i).get_visible() or not shown_only
+            ]
+
+        assert titles() == [
+            "Item",
+            "Due",
+            "Due in",
+            "Frequency",
+            "Amount",
+            "Monthly",
+            "In the jar",
+            "Annual",
+            "Kind",
+        ]
+        assert {"Last paid", "Last amount", "Paid from", "Paid to", "Notes"} <= set(
+            titles(shown_only=False)
+        )
+        dialog = self._configure(view, app)
+        choices = dialog.column_choices["dashboard"]
+        [last_paid] = [
+            check for check in dialog.column_checks["dashboard"] if check.get_label() == "Last paid"
+        ]
+        last_paid.set_active(True)
+        assert "Last paid" in titles()
+        # A column hidden at first is remembered as shown, not the others as hidden.
+        assert settings.get_list("columns:dashboard", "shown") == ["Last paid"]
+        assert settings.get_list("columns:dashboard", "hidden") == []
+
+        def line(label):
+            row = choices.get_first_child()
+            while row.get_first_child().get_label() != label:
+                row = row.get_next_sibling()
+            return row
+
+        earlier = [w for w in _descendants(line("Kind")) if isinstance(w, Gtk.Button)][0]
+        earlier.emit("clicked")
+        assert titles()[7:9] == ["Kind", "Annual"]
+        assert settings.get_list("columns:dashboard", "order")[7:9] == ["Kind", "Annual"]
+        # The list follows the table's order.
+        assert [check.get_label() for check in dialog.column_checks["dashboard"]][7] == "Kind"
+        last_paid.set_active(False)
+        later = [w for w in _descendants(line("Kind")) if isinstance(w, Gtk.Button)][-1]
+        later.emit("clicked")
+        assert settings.get_list("columns:dashboard", "shown") == []
 
     def test_the_group_dialog_builds_and_saves(self, view, app):
         from user_fixtures import own_preference

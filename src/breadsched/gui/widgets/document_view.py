@@ -26,6 +26,7 @@ from ...plugins.export.report_layout import (
     ReportDocument,
     Table,
     TableRow,
+    shown_table,
 )
 from ..gi_setup import Gio, GObject, Gtk, Pango
 from .date_entry import shown_document
@@ -180,7 +181,7 @@ class DocumentView(Gtk.Box):
             return self._actions(block)
         if block.key:
             return self._interactive_table(block, block.title)
-        return self._table(block)
+        return self._table(shown_table(block))
 
     def _cards(self, block: Cards) -> Gtk.Widget:
         # Cards wrap onto more rows on a narrow window instead of widening it.
@@ -247,13 +248,17 @@ class DocumentView(Gtk.Box):
     def _interactive_table(self, block: Table, title: str) -> Gtk.Widget:
         """A sortable table whose columns the person chooses; a row with a link opens
         it when activated."""
-        from ..views._base import arrange_columns, table_section
+        from ..views._base import table_section
 
         view = Gtk.ColumnView()
         view.add_css_class("data-table")
         view.set_show_row_separators(True)
         for index, heading in enumerate(block.columns):
             view.append_column(self._column(index, heading.label, heading.numeric, index == 0))
+        # Hidden until the person shows them (``Column.shown``).
+        view.optional_columns = frozenset(
+            heading.label for heading in block.columns if not heading.shown
+        )
         store = Gio.ListStore.new(_RowItem)
         for row in block.rows:
             store.append(_RowItem(row))
@@ -262,7 +267,6 @@ class DocumentView(Gtk.Box):
         view.set_model(Gtk.SingleSelection(model=model))
         view.connect("activate", self._on_row_activated)
         section = table_section(view, block.key, self.settings, title=title)
-        arrange_columns(view, block.key, self.settings)
         if not block.rows and block.empty:
             section.append(_label(block.empty, css=("dim",)))
         self.tables[block.key] = view

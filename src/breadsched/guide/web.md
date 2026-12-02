@@ -90,8 +90,12 @@ shared with keeps theirs:
   accounts, each with a **×** to remove it; type part of a name in **Add an
   account…**, choose it from the list, and choose **Add**. An account is in at most
   one group, so adding it to one takes it out of another, and the dialog says so.
-- **Columns**: the columns each Dashboard table shows. These are kept in this
-  browser, not in the book, and apply as soon as you tick a box.
+- **Columns**: the columns each Dashboard table shows, and their order: tick a
+  column to show it, and use **↑** and **↓** beside it to move it earlier or later,
+  as each Scheduled list's **Columns** menu does. **Pending bills** and **Expected
+  income** offer every column Scheduled's lists do, such as **Last paid** and
+  **Paid from**, hidden until you tick them. These are kept in this browser, not in
+  the book, and apply as soon as you tick a box or move a column.
 
 **Save** stores the horizons, sections, and groups in the book and redraws the
 Dashboard. Groups only arrange what the Dashboard shows; its totals cover the whole
@@ -336,7 +340,13 @@ on a balanced statement; it can now. See
 ## Scheduled activity
 
 **Scheduled** lists each definition with how often it recurs and the amount of its
-next occurrence, with any change in force by then. In **Scheduled**, enter a name, category, funding account, amount, and recurrence to
+next occurrence, with any change in force by then. Its three lists (**Upcoming**,
+**Commitments and account payments**, **Estimates**) show the columns the desktop's
+do at first; each list's **Columns** menu shows, hides, and orders the rest, the
+same as Pending bills offers (**Due in**, **Monthly**, **In the jar**, **Annual**,
+**Last paid**, **Paid from**, and more; see
+[Columns of a list of schedules](../USER_GUIDE.md#columns-of-a-list-of-schedules)),
+kept in this browser. In **Scheduled**, enter a name, category, funding account, amount, and recurrence to
 create a fixed schedule. **Repeats** is **Every** a number and a unit (days, weeks,
 months, months on the same weekday or last weekday, or years), or twice a month or
 once; the first due date sets the day, and an amount may be a calculation such as

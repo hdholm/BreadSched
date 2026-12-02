@@ -24,6 +24,7 @@ from .currency import reporting_fraction
 
 __all__ = [
     "Suggestion",
+    "card_payments",
     "infer_all",
     "infer_asset_links",
     "infer_card_settings",
@@ -190,6 +191,29 @@ def _match_by_name(db: DbSQLite, loan: Account, assets: list[Account]) -> Accoun
 # -------------------------------------------------------------- credit cards
 
 
+def card_payments(
+    db: DbSQLite, card: str, start: date | None = None, end: date | None = None
+) -> list[tuple[date, Money, set[str]]]:
+    """Each payment into the card ``card`` from a cash account, from ``start`` to
+    ``end`` when given: its date, how much it paid, and the cash accounts it came
+    from, in ledger order."""
+    payments: list[tuple[date, Money, set[str]]] = []
+    for txn in db.iter_transactions(account=card, start=start, end=end):
+        value = txn.value_for(card)
+        if value <= 0:  # a debit to a credit account reduces what is owed
+            continue
+        sources: set[str] = set()
+        for split in txn.splits:
+            if split.account == card or split.value >= 0:
+                continue
+            source = db.get_account(split.account)
+            if source is not None and source.atype.is_cash_like:
+                sources.add(source.handle)
+        if sources:
+            payments.append((txn.post_date, value, sources))
+    return payments
+
+
 def infer_card_settings(db: DbSQLite, months: int = 12) -> list[Suggestion]:
     """Work out how a credit card is used, from how it has been paid.
 
@@ -206,22 +230,10 @@ def infer_card_settings(db: DbSQLite, months: int = 12) -> list[Suggestion]:
         if card.atype is not AccountType.CREDIT or card.placeholder:
             continue
 
-        payments: list[tuple[date, Money]] = []
+        found = card_payments(db, card.handle)
+        payments: list[tuple[date, Money]] = [(when, value) for when, value, _ in found]
         payment_accounts: Counter[str] = Counter()
-        for txn in db.iter_transactions(account=card.handle):
-            value = txn.value_for(card.handle)
-            if value <= 0:  # a debit to a credit account reduces what is owed
-                continue
-            source_handles: set[str] = set()
-            for split in txn.splits:
-                if split.account == card.handle or split.value >= 0:
-                    continue
-                source = db.get_account(split.account)
-                if source is not None and source.atype.is_cash_like:
-                    source_handles.add(source.handle)
-            if not source_handles:
-                continue
-            payments.append((txn.post_date, value))
+        for _when, _value, source_handles in found:
             payment_accounts.update(source_handles)
         if not payments:
             continue

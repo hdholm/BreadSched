@@ -85,38 +85,25 @@ async function showFsaDashboard() {
       : el("p", { class:"note" }, "No FSA claims yet."));
 }
 
-// Dashboard tables and their columns, as Configure Dashboard lists them (#381).
-// Which columns show is each browser's own choice (localStorage), never the book's,
-// as the desktop keeps it in each user's settings; the first column always shows.
-const DASHBOARD_TABLES = {
-  dashboard: { title:"Pending bills", headers:["Item", "Due", "Due in", "Frequency",
-    { label:"Amount", num:true }, { label:"Monthly", num:true },
-    { label:"In the jar", num:true }, { label:"Annual", num:true }, "Kind"] },
-  "dashboard-income": { title:"Expected income", headers:["Item", "Due", "Due in", "Frequency",
-    { label:"Amount", num:true }, { label:"Monthly", num:true },
-    { label:"Annual", num:true }] },
-  "dashboard-reimbursables": { title:"Pending reimbursables", headers:["Expense", "Payer",
-    "Incurred", "Expected", { label:"Still owed", num:true }, "Status"] },
-  "dashboard-goals": { title:"Savings goals", headers:["Goal", "Target date",
-    { label:"Target", num:true }, { label:"In the jar", num:true },
-    { label:"Remaining", num:true }, "Status"] },
-};
-
-function dashboardHiddenColumns(id) {
-  try {
-    const stored = JSON.parse(localStorage.getItem(`breadsched.dashboard.columns.${id}`) || "[]");
-    return Array.isArray(stored) ? stored : [];
-  } catch (_error) { return []; }
+// The Dashboard's tables, as Configure Dashboard lists their columns (#381): each
+// keyed table of the documents shown, with its title and columns (and which of them
+// show at first). Which columns show, and their order, is each browser's own choice
+// (core.js columnChoice), as the desktop keeps it in each user's settings.
+function dashboardTables(documents) {
+  const found = [];
+  for (const item of documents || []) {
+    for (const section of item.document?.sections || []) {
+      for (const block of section.blocks) {
+        if (block.type === "table" && block.key && !found.some((t) => t.key === block.key)) {
+          found.push({ key: block.key, title: block.title || block.key, columns: block.columns });
+        }
+      }
+    }
+  }
+  return found;
 }
 
-function setDashboardHiddenColumns(id, hidden) {
-  try { localStorage.setItem(`breadsched.dashboard.columns.${id}`, JSON.stringify(hidden)); }
-  catch (_error) { /* private browsing: the choice lasts this page only */ }
-}
-
-// A Dashboard table showing only its chosen columns.
-
-function openDashboardConfigEditor(config) {
+function openDashboardConfigEditor(config, tables = []) {
   const backdrop = el("div", { class:"detail-backdrop" });
   const numberField = (value, [min, max]) => el("input", {
     type:"number", min:String(min), max:String(max), value:String(value) });
@@ -189,22 +176,10 @@ function openDashboardConfigEditor(config) {
   };
   (config.groups || []).forEach(addGroup);
 
-  // Column choices apply at once and stay in this browser.
-  const columnChoices = Object.entries(DASHBOARD_TABLES).map(([id, spec]) => {
-    const hidden = new Set(dashboardHiddenColumns(id));
-    return el("fieldset", {}, el("legend", {}, spec.title),
-      ...spec.headers.map((header, index) => {
-        const label = header.label ?? header;
-        const check = el("input", { type:"checkbox", name:`column-${id}-${index}`,
-          checked:hidden.has(label) ? null : "checked", disabled:index === 0 ? "disabled" : null,
-          onchange:(event)=>{
-            const now = new Set(dashboardHiddenColumns(id));
-            if (event.target.checked) now.delete(label); else now.add(label);
-            setDashboardHiddenColumns(id, Array.from(now));
-          } });
-        return el("label", { class:"check" }, check, ` ${label}`);
-      }));
-  });
+  // Column choices apply at once and stay in this browser; each table's list is the
+  // one the Scheduled page's Columns menus hold (core.js columnChooser).
+  const columnChoices = tables.map((spec) => el("fieldset", {},
+    el("legend", {}, spec.title), columnChooser(spec.key, spec.columns)));
 
   const save = async () => {
     const groups = groupRows().map((row) => ({
@@ -250,7 +225,7 @@ function openDashboardConfigEditor(config) {
     status,
     el("h3", {}, "Columns"),
     el("p", { class:"note" }, "Your own choice, kept in this browser rather than in the book; "
-      + "it applies as soon as you tick a box."),
+      + "it applies as soon as you tick a box or move a column with its arrows."),
     ...columnChoices,
     el("div", { class:"toolbar" },
       el("button", { class:"action primary", type:"button", onclick:save }, "Save"),
@@ -375,7 +350,7 @@ async function showDashboard() {
     }
     const node = renderDocument(item.document, { titled: false,
       onLink: (link) => { if (!arranging) followDashboardLink(link); },
-      hiddenColumns: dashboardHiddenColumns });
+      chooseColumns: true });
     // An item with nothing to show takes no room, until it is being arranged.
     node.dataset.empty = node.children.length ? "" : "true";
     node.classList.add("dashboard-breadlet", `dashboard-${item.id.replaceAll("_", "-")}`);
@@ -420,7 +395,7 @@ async function showDashboard() {
         try {
           const found = await runBreadlet("dashboard", item.id);
           const node = renderDocument(found.document, { titled: false,
-            hiddenColumns: dashboardHiddenColumns });
+            chooseColumns: true });
           node.classList.add("dashboard-breadlet");
           node.dataset.breadlet = item.id;
           drawn.set(key, node);
@@ -530,7 +505,7 @@ async function showDashboard() {
   // Done and Cancel finish arranging, so Arrange waits until then.
   const controls = () => el("div", { class: "toolbar" },
     el("button", { class:"action", type:"button", disabled: arranging ? "disabled" : null,
-      onclick:()=>openDashboardConfigEditor(config) }, "Configure Dashboard…"),
+      onclick:()=>openDashboardConfigEditor(config, dashboardTables(data.documents)) }, "Configure Dashboard…"),
     el("button", { class:"action", type:"button", disabled: arranging ? "disabled" : null,
       title: "Move, resize, hide and add Dashboard items",
       onclick: () => { arranging = true; draw(); } }, "Arrange"));
