@@ -163,6 +163,7 @@ from ..gen.services.receivables import (
 )
 from ..gen.services.reconciliations import (
     AddStatementEntry,
+    ForgetStatementLine,
     ReconciliationView,
     StartReconciliation,
     ToggleCleared,
@@ -237,6 +238,7 @@ from .views import (
     reconciliation_summary_from_json,
     reconciliation_view_from_json,
     register_from_json,
+    remembered_lines_from_json,
     resolution_from_json,
     rule_from_json,
     saved_account_from_json,
@@ -910,6 +912,13 @@ class HttpBookClient:
         if request.definition is not None:
             body["definition"] = transaction_input_json(request.definition)
         return saved_transaction_from_json(self._call("POST", path, body=body))
+
+    def forget_statement_line(
+        self, request: ForgetStatementLine
+    ) -> tuple[tuple[str, str, str], ...]:
+        path = f"/accounts/{quote(request.account, safe='')}/statement-lines/forget"
+        body = {"description": request.description, "other_account": request.other_account}
+        return remembered_lines_from_json(self._call("POST", path, body=body)["remembered_lines"])
 
     def card_payment_offer(self, statement: str) -> CardPaymentOffer:
         path = f"/reconciliations/{quote(statement, safe='')}/card-payment"

@@ -312,6 +312,9 @@ class ViewManager(Gtk.ApplicationWindow):
         self.register_stack.set_hhomogeneous(False)
         self.register_stack.set_vhomogeneous(False)
         self.stack.add_named(self.register_stack, "register")
+        # The toolbar follows the page on screen, however it was put there (#491).
+        self.stack.connect("notify::visible-child", self._follow_shown_view)
+        self.register_stack.connect("notify::visible-child", self._follow_shown_view)
 
     def show_busy(self, message: str | None) -> None:
         """Show ``message`` with a spinner in place of the views, or go back with None.
@@ -771,6 +774,30 @@ class ViewManager(Gtk.ApplicationWindow):
         if shown is not None:
             self.apply_view_commands(shown)
 
+    def _shown_key(self) -> str | None:
+        """The view key of the page on screen; None for the start or busy page."""
+        shown = self.stack.get_visible_child()
+        if shown is self.register_stack:
+            return "register" if self.register_stack.get_visible_child() is not None else None
+        if shown in self._projections:
+            return "projection"
+        return next((key for key, view in self._views.items() if view is shown), None)
+
+    def _follow_shown_view(self, *_args) -> None:
+        """Arrange the toolbar and the active icon and View menu item around the view
+        on screen (#491).
+
+        Run whenever either stack shows another page, so a tab, the toolbar, the
+        menu, a keyboard shortcut, or a jump from another view all end the same way;
+        nothing a switch does afterwards (marking its tab, remembering the tabs) can
+        leave the toolbar on the view that was left.
+        """
+        key = self._shown_key()
+        if key is None:
+            return
+        self.category_action.set_state(GLib.Variant.new_string(key))
+        self._show_view_tools(key)
+
     def _shown_view(self):
         """The view on screen: the current register or projection tab included."""
         shown = self.stack.get_visible_child()
@@ -859,12 +886,9 @@ class ViewManager(Gtk.ApplicationWindow):
             self.stack.add_named(view, key)
             if self.db is not None:
                 view.set_db(self.db)
+        # Showing it sets the toolbar and the active icon (_follow_shown_view).
         self.stack.set_visible_child_name(key)
         self._select_tab(key, view if key == "register" else None)
-        # The active icon and menu item follow however the view was reached --
-        # toolbar, menu, or a jump from another view.
-        self.category_action.set_state(GLib.Variant.new_string(key))
-        self._show_view_tools(key)
         # Showing a view redraws it only if the book changed (or the day turned)
         # since it was last drawn; the map handler usually did that already.
         view.ensure_current()
@@ -1087,8 +1111,6 @@ class ViewManager(Gtk.ApplicationWindow):
     def _show_projection(self, projection) -> None:
         self.stack.set_visible_child(projection)
         self._select_tab("projection", projection)
-        self.category_action.set_state(GLib.Variant.new_string("projection"))
-        self._show_view_tools("projection")
         projection.refresh()
         self._enable_printing(projection)
 

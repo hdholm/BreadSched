@@ -13066,6 +13066,129 @@ class TestReconcileWindow:
         finally:
             dialog.destroy()
 
+    def test_a_right_click_checks_unchecks_or_edits_in_the_register(
+        self, app, window, populated_book
+    ):
+        """#492: the rows' menu acts on every selected row; editing in the register
+        is offered for one row only, and keeps this window and its checks."""
+        db, card, _rent, made = self._card(app, populated_book)
+        window.present()
+        dialog = self._start(window, db, card)
+        try:
+            groceries = made["Groceries"].split_for(card.handle).handle
+            fuel = made["Fuel"].split_for(card.handle).handle
+            payment = made["Payment"].split_for(card.handle).handle
+            column, groceries_row = self._row_for(dialog, groceries)
+            _column, fuel_row = self._row_for(dialog, fuel)
+            assert isinstance(column.list.row_menu, Gtk.PopoverMenu)
+            assert _menu_labels(column.list.row_menu.get_menu_model()) == {
+                "reconcile.check": "Check",
+                "reconcile.uncheck": "Uncheck",
+                "reconcile.edit-in-register": "Edit in register",
+            }
+            dialog.click_row(groceries_row, ctrl=True)
+            dialog.click_row(fuel_row, ctrl=True)
+            # A right-click on a selected row keeps the selection it is part of.
+            assert dialog.select_for_menu(fuel_row)
+            assert sorted(dialog.selected_splits()) == sorted([groceries, fuel])
+            dialog._enable_row_commands()
+            enabled = {
+                name: dialog.row_actions.lookup_action(name).get_enabled()
+                for name in ("check", "uncheck", "edit-in-register")
+            }
+            assert enabled == {"check": True, "uncheck": True, "edit-in-register": False}
+            dialog.row_actions.activate_action("check", None)
+            state = dialog._statement()
+            assert {groceries, fuel} <= set(state.reconciliation.selected_splits)
+            dialog.row_actions.activate_action("uncheck", None)
+            assert not {groceries, fuel} & set(dialog._statement().reconciliation.selected_splits)
+
+            # A right-click elsewhere chooses only that row.
+            _in, payment_row = self._row_for(dialog, payment)
+            assert dialog.select_for_menu(payment_row)
+            assert dialog.selected_splits() == [payment]
+            dialog._enable_row_commands()
+            assert dialog.row_actions.lookup_action("edit-in-register").get_enabled()
+            dialog._checks[payment].set_active(True)
+            dialog.row_actions.activate_action("edit-in-register", None)
+            register = window.shown_register()
+            assert register is not None and register.account_handle == card.handle
+            assert _spin(
+                lambda: (
+                    getattr(register.cursor_transaction(), "handle", None) == made["Payment"].handle
+                )
+            )
+            assert dialog.get_visible()
+            assert payment in dialog._statement().reconciliation.selected_splits
+        finally:
+            dialog.destroy()
+
+    def test_statement_lines_are_added_and_removed_with_plus_and_minus(
+        self, app, window, populated_book
+    ):
+        """#492: + adds a line to type into; − removes the chosen line, and a line
+        from a recent statement is forgotten so it is not offered again."""
+        from breadsched.gen.engine import reconciliation
+        from breadsched.gui.dialogs.reconciliation_dialog import ReconciliationDialog
+
+        db, card, rent, _made = self._card(app, populated_book)
+        dialog = ReconciliationDialog.present_for(window, db, card)
+        try:
+            dialog.statement_date.set_text("2030-01-31")
+            dialog.entry_description.set_text("Late fee")
+            dialog.entry_account.set_selected(dialog.entry_accounts.index(rent))
+            dialog.entry_amount.set_text("-25")
+            assert dialog.add_statement_entry().editor.save() is True
+        finally:
+            dialog.destroy()
+        dialog = ReconciliationDialog(window, db, card)
+        try:
+            [remembered] = dialog.remembered_rows
+            assert len(dialog.line_rows) == 2
+            assert not dialog.remove_line_button.get_sensitive()
+            added = dialog.add_line()
+            assert len(dialog.line_rows) == 3 and added.description.get_text() == ""
+            assert dialog.line_list.get_selected_row() is added.holder
+            assert dialog.remove_line_button.get_sensitive()
+            dialog.remove_line_button.emit("clicked")
+            assert added not in dialog.line_rows
+            # Choosing a line (as clicking into it does) and −: forgotten in the book.
+            dialog.line_list.select_row(remembered.holder)
+            dialog.remove_line_button.emit("clicked")
+            assert dialog.remembered_rows == []
+            assert reconciliation.remembered_lines(db, card.handle) == ()
+            assert len([t for t in db.iter_transactions() if t.description == "Late fee"]) == 1
+        finally:
+            dialog.destroy()
+        dialog = ReconciliationDialog(window, db, card)
+        try:
+            assert dialog.remembered_rows == []
+        finally:
+            dialog.destroy()
+
+    def test_starting_with_an_amount_not_added_asks_first(self, app, window, populated_book):
+        """#492: an amount typed on a statement line but not added is not lost
+        silently: Start asks to go back and add it, or to start without it."""
+        from breadsched.gui.dialogs.reconciliation_dialog import ReconciliationDialog
+
+        db, card, rent, _made = self._card(app, populated_book)
+        dialog = ReconciliationDialog.present_for(window, db, card)
+        try:
+            dialog.statement_date.set_text("2030-01-31")
+            dialog.ending_balance.set_text("70")
+            dialog.entry_account.set_selected(dialog.entry_accounts.index(rent))
+            dialog.entry_amount.set_text("2.50")
+            asked = dialog.start()
+            assert isinstance(asked, Gtk.AlertDialog)
+            assert "Interest" in asked.get_detail() and "2.50" in asked.get_detail()
+            assert asked.get_buttons() == ["Go back", "Start without it"]
+            assert dialog.session is None
+            assert dialog.start(discard_unadded=True) is None
+            assert dialog.session is not None
+            assert not [t for t in db.iter_transactions() if t.description == "Interest"]
+        finally:
+            dialog.destroy()
+
     def test_funds_in_and_out_are_separate_columns_with_their_own_totals(
         self, app, window, populated_book
     ):
@@ -13372,6 +13495,67 @@ class TestViewSpecificChrome:
             assert self._visible_icons(window) == [k for k in TOOLBAR_VIEWS if k != key]
             assert window.view_title.get_label() == label
             assert window.view_heading.get_visible()
+
+    def _assert_toolbar_for(self, window, key, label):
+        from breadsched.gui.view_catalog import TOOLBAR_VIEWS, VIEW_ACTIONS
+
+        assert window.view_title.get_label() == label
+        assert window.current_category == key
+        assert self._visible_icons(window) == [k for k in TOOLBAR_VIEWS if k != key]
+        tools = []
+        child = window.view_tools.get_first_child()
+        while child is not None:
+            tools.append(child.get_action_name())
+            child = child.get_next_sibling()
+        assert len(tools) == len([item for item in VIEW_ACTIONS.get(key, ()) if item.toolbar])
+
+    def test_choosing_a_tab_arranges_the_toolbar_around_its_view(self, app, window, populated_book):
+        """#491: going from a register tab to a Projection tab, or back, left the
+        toolbar named and arranged for the view that was left."""
+        from breadsched.api.local import book_server
+
+        app.open_book(populated_book)
+        accounts = [
+            record.account.handle
+            for record in book_server(window.db).accounts()
+            if not record.account.is_root and not record.account.placeholder
+        ]
+        window.open_register(accounts[0])
+        window.open_register_tab(accounts[1])
+        window.show_category("projection")
+        window.open_projection_tab(None)
+        tabs = {(tab.key, tab.view is None): tab for tab in window._tabs}
+        first_register, second_register = (t for t in window._tabs if t.key == "register")
+        scenario = next(t for t in window._tabs if t.key == "projection" and t.view is not None)
+        order = [
+            (first_register, "register", "Register"),
+            (scenario, "projection", "Projection"),
+            (second_register, "register", "Register"),
+            (tabs[("projection", True)], "projection", "Projection"),
+            (first_register, "register", "Register"),
+            (tabs[("dashboard", True)], "dashboard", "Dashboard"),
+            (scenario, "projection", "Projection"),
+        ]
+        for tab, key, label in order:
+            tab.button.emit("clicked")
+            assert tab.current
+            self._assert_toolbar_for(window, key, label)
+
+    def test_the_toolbar_follows_the_page_on_screen_however_it_got_there(
+        self, app, window, populated_book
+    ):
+        """The toolbar is arranged by what the window shows, not by each way of
+        switching, so a switch that stops part way still leaves it right."""
+        app.open_book(populated_book)
+        window.show_category("register")
+        projection = window.open_projection_tab(None)
+        window.show_category("accounts")
+        window.stack.set_visible_child(projection)
+        self._assert_toolbar_for(window, "projection", "Projection")
+        window.stack.set_visible_child(window.register_stack)
+        self._assert_toolbar_for(window, "register", "Register")
+        window.stack.set_visible_child_name("accounts")
+        self._assert_toolbar_for(window, "accounts", "Accounts")
 
     def test_the_view_icons_come_before_the_view_name_and_commands(
         self, app, window, populated_book

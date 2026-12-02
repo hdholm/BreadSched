@@ -106,6 +106,8 @@ __all__ = [
     "reconciliation_summary_from_json",
     "reconciliation_view_json",
     "reconciliation_view_from_json",
+    "remembered_lines_json",
+    "remembered_lines_from_json",
 ]
 
 
@@ -734,11 +736,20 @@ def reconciliation_view_json(view: ReconciliationView) -> dict[str, Any]:
         "default_statement_date": (
             view.default_statement_date.isoformat() if view.default_statement_date else None
         ),
-        "remembered_lines": [
-            {"description": description, "account": other, "account_name": name}
-            for description, other, name in view.remembered_lines
-        ],
+        "remembered_lines": remembered_lines_json(view.remembered_lines),
     }
+
+
+def remembered_lines_json(lines) -> list[dict[str, str]]:
+    """Remembered statement lines (#403): description, other account, its name."""
+    return [
+        {"description": description, "account": other, "account_name": name}
+        for description, other, name in lines
+    ]
+
+
+def remembered_lines_from_json(payload) -> tuple[tuple[str, str, str], ...]:
+    return tuple((item["description"], item["account"], item["account_name"]) for item in payload)
 
 
 def reconciliation_view_from_json(payload: dict[str, Any]) -> ReconciliationView:
@@ -755,10 +766,7 @@ def reconciliation_view_from_json(payload: dict[str, Any]) -> ReconciliationView
             if payload.get("default_statement_date")
             else None
         ),
-        tuple(
-            (item["description"], item["account"], item["account_name"])
-            for item in payload.get("remembered_lines", ())
-        ),
+        remembered_lines_from_json(payload.get("remembered_lines", ())),
     )
 
 

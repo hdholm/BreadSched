@@ -21,6 +21,7 @@ __all__ = [
     "cancel",
     "complete",
     "default_statement_date",
+    "forget_line",
     "remember_line",
     "remembered_lines",
     "open_for_account",
@@ -541,6 +542,17 @@ def remember_line(db: DbSQLite, account: str, description: str, other: str, txn)
     pair = (description.strip(), other)
     lines = [list(pair), *[list(item) for item in remembered_lines(db, account) if item != pair]]
     db.set_metadata(_lines_key(account), lines[:REMEMBERED_LINES], txn)
+
+
+def forget_line(db: DbSQLite, account: str, description: str, other: str, txn) -> bool:
+    """Stop offering a remembered statement line on ``account``, in the write
+    ``txn`` (#492). Returns whether it was remembered."""
+    pair = (description.strip(), other)
+    lines = remembered_lines(db, account)
+    if pair not in lines:
+        return False
+    db.set_metadata(_lines_key(account), [list(item) for item in lines if item != pair], txn)
+    return True
 
 
 def default_statement_date(db: DbSQLite, account: str, today: date) -> date:

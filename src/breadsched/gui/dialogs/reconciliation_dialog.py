@@ -5,8 +5,11 @@ it shows the account's reconciled balance on the statement date, to compare with
 the statement's previous balance, and adds a missing charge such as interest in
 one step. A started statement lists Funds In and Funds Out side by side, each with
 its checked total, under a running reconciled balance and difference. Several
-rows can be selected and checked or unchecked together, and an entry dated after
-the statement is listed below a heading, shaded, in case its date is wrong.
+rows can be selected and checked or unchecked together, from the buttons or the
+rows' right-click menu (which also edits one row's transaction in its register),
+and an entry dated after the statement is listed below a heading, shaded, in case
+its date is wrong. The start page's charge-and-credit lines are added and removed
+with + and −, and an amount typed but not added is asked about before starting.
 
 The window is not modal, nor kept above the main window, and there is one per
 account: while it is open the rest of the application can still be used and brought
@@ -30,6 +33,7 @@ from ...gen.lib import Account, AccountType, Money, ReconciliationStatus
 from ...gen.services import (
     AddStatementEntry,
     CardPaymentOffer,
+    ForgetStatementLine,
     PaidCardStatement,
     PayCardStatement,
     SaveTransaction,
@@ -39,8 +43,9 @@ from ...gen.services import (
 from ...gen.utils.amount_input import parse_user_amount
 from ...presentation import claim_link_notice, reimbursement_notice
 from .. import hidden_accounts
-from ..gi_setup import Gdk, GLib, Gtk, Pango
+from ..gi_setup import Gdk, Gio, GLib, Gtk, Pango
 from ..remote_book import OpenBook
+from ..views._base import attach_menu
 from ..widgets.bounded import BoundedWindow, action_row, fill_action_row
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import attach_date_keys, parse_date_text, shown_date
@@ -138,9 +143,25 @@ class _Column:
 
 class StatementLineRow:
     """One quick-add line: description, account, amount, and Add…, which opens the
-    transaction editor on them."""
+    transaction editor on them.
 
-    def __init__(self, names: list[str], description: str, selected: int | None) -> None:
+    ``remembered`` is the (description, other account) the book offers this line
+    as (#403), or None for a line to type into; the section's minus button forgets
+    a remembered line (#492).
+    """
+
+    def __init__(
+        self,
+        names: list[str],
+        description: str,
+        selected: int | None,
+        remembered: tuple[str, str] | None = None,
+    ) -> None:
+        self.remembered = remembered
+        #: Added for this statement: a remembered line is offered once.
+        self.added = False
+        #: The list row that holds the line on the start page.
+        self.holder: Gtk.ListBoxRow | None = None
         self.box = Gtk.Box(spacing=8)
         self.description = Gtk.Entry(text=description, hexpand=True)
         self.description.set_width_chars(12)
@@ -162,10 +183,15 @@ class StatementLineRow:
             self.box.append(widget)
 
     def done(self) -> None:
+        self.added = True
         for widget in (self.description, self.account, self.amount):
             widget.set_sensitive(False)
         self.add.set_label("Added")
         self.add.set_sensitive(False)
+
+    def unadded_amount(self) -> str:
+        """The amount typed on a line not yet added, or ""."""
+        return "" if self.added else self.amount.get_text().strip()
 
 
 class ReconciliationDialog(BoundedWindow):
@@ -232,6 +258,22 @@ class ReconciliationDialog(BoundedWindow):
         self._anchor: tuple[_Column, Gtk.ListBoxRow] | None = None
         self._last_split: str | None = None
         self._refresh_source = 0
+        # The rows' right-click menu (#492): check or uncheck every selected row,
+        # or edit the one selected in its register.
+        self.row_actions = Gio.SimpleActionGroup()
+        for name, run in (
+            ("check", lambda: self.check_selected(True)),
+            ("uncheck", lambda: self.check_selected(False)),
+            ("edit-in-register", lambda: self.edit_in_register()),
+        ):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda *_a, run=run: run())
+            self.row_actions.add_action(action)
+        self.insert_action_group("reconcile", self.row_actions)
+        self._row_menu = Gio.Menu()
+        self._row_menu.append("Check", "reconcile.check")
+        self._row_menu.append("Uncheck", "reconcile.uncheck")
+        self._row_menu.append("Edit in register", "reconcile.edit-in-register")
         self._unsubscribe: Callable[[], None] | None = book_server(db).subscribe(
             self._on_book_changed
         )
@@ -377,7 +419,7 @@ class ReconciliationDialog(BoundedWindow):
         close = Gtk.Button(label="Close")
         close.connect("clicked", lambda *_: self.close())
         self.start_button = Gtk.Button(label="Start reconciliation")
-        self.start_button.connect("clicked", self._on_start)
+        self.start_button.connect("clicked", lambda *_: self.start())
         fill_action_row(
             self.footer,
             extra=(self.reopen_button,) if self.reopen_button is not None else (),
@@ -389,8 +431,10 @@ class ReconciliationDialog(BoundedWindow):
         """Quick adds for statement lines not yet in the book, such as interest.
 
         The lines added to recent statements come back first, with their
-        description and account but no amount (#403); one more line is always
-        there to type into, and no description and account appear twice.
+        description and account but no amount (#403), then a line to type into;
+        no description and account appear twice. **+** adds another line to type
+        into and **−** removes the chosen one (the line last clicked or typed in),
+        forgetting a remembered line so it is not offered again (#492).
         """
         frame = Gtk.Frame(label="Add a charge or credit from the statement")
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -408,32 +452,114 @@ class ReconciliationDialog(BoundedWindow):
             key=lambda record: record.full_name,
         )
         self.entry_accounts = [record.account for record in records]
-        names = [record.full_name for record in records]
+        self._entry_names = [record.full_name for record in records]
         handles = [account.handle for account in self.entry_accounts]
-        self.remembered_rows: list[StatementLineRow] = []
+
+        controls = Gtk.Box(spacing=2, halign=Gtk.Align.END)
+        self.add_line_button = Gtk.Button.new_from_icon_name("list-add-symbolic")
+        self.add_line_button.set_tooltip_text("Add a line to type a charge or credit into")
+        self.add_line_button.update_property([Gtk.AccessibleProperty.LABEL], ["Add a line"])
+        self.add_line_button.connect("clicked", lambda *_: self.add_line())
+        self.remove_line_button = Gtk.Button.new_from_icon_name("list-remove-symbolic")
+        self.remove_line_button.set_tooltip_text(
+            "Remove the chosen line; a line from a recent statement is not offered again"
+        )
+        self.remove_line_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], ["Remove the chosen line"]
+        )
+        self.remove_line_button.connect("clicked", lambda *_: self.remove_line())
+        controls.append(self.add_line_button)
+        controls.append(self.remove_line_button)
+        outer.append(controls)
+
+        self.line_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.line_list.connect("selected-rows-changed", lambda *_: self._show_line_controls())
+        outer.append(self.line_list)
+        self.line_rows: list[StatementLineRow] = []
         for description, other, _name in remembered:
             if other not in handles:
                 continue
-            row = StatementLineRow(names, description, handles.index(other))
-            row.add.connect("clicked", lambda _b, r=row: self.add_statement_entry(r))
-            self.remembered_rows.append(row)
-            outer.append(row.box)
-        taken = {
-            (row.description.get_text(), row.account.get_selected()) for row in self.remembered_rows
-        }
+            self._append_line(
+                StatementLineRow(
+                    self._entry_names, description, handles.index(other), (description, other)
+                )
+            )
+        taken = {(row.description.get_text(), row.account.get_selected()) for row in self.line_rows}
         interest = next(
-            (index for index, name in enumerate(names) if "interest" in name.lower()), None
+            (index for index, name in enumerate(self._entry_names) if "interest" in name.lower()),
+            None,
         )
-        blank = StatementLineRow(names, "Interest", interest)
+        blank = StatementLineRow(self._entry_names, "Interest", interest)
         if (blank.description.get_text(), blank.account.get_selected()) in taken:
             blank.description.set_text("")
-        blank.add.connect("clicked", lambda *_: self.add_statement_entry())
-        self.entry_description = blank.description
-        self.entry_account = blank.account
-        self.entry_amount = blank.amount
-        outer.append(blank.box)
+        self._append_line(blank)
+        self._show_line_controls()
         frame.set_child(outer)
         return frame
+
+    @property
+    def remembered_rows(self) -> list[StatementLineRow]:
+        """The lines offered from recent statements (#403)."""
+        return [row for row in self.line_rows if row.remembered is not None]
+
+    def _typing_line(self) -> StatementLineRow | None:
+        """The first line to type into, which Add… without a line uses."""
+        return next((row for row in self.line_rows if row.remembered is None), None)
+
+    # The line to type into's fields, as the start page's tests and Add… use them.
+    entry_description = property(lambda self: self._typing_line().description)
+    entry_account = property(lambda self: self._typing_line().account)
+    entry_amount = property(lambda self: self._typing_line().amount)
+
+    def _append_line(self, row: StatementLineRow) -> Gtk.ListBoxRow:
+        holder = Gtk.ListBoxRow(child=row.box, activatable=False)
+        holder.line = row
+        row.holder = holder
+        # Clicking or typing in a line chooses it, for the minus button.
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda *_: self.line_list.select_row(holder))
+        row.box.add_controller(focus)
+        row.add.connect("clicked", lambda _b: self.add_statement_entry(row))
+        self.line_list.append(holder)
+        self.line_rows.append(row)
+        return holder
+
+    def _show_line_controls(self) -> None:
+        self.remove_line_button.set_sensitive(self.line_list.get_selected_row() is not None)
+
+    def add_line(self) -> StatementLineRow:
+        """Another line to type a charge or credit into, chosen and with the cursor."""
+        row = StatementLineRow(self._entry_names, "", None)
+        self.line_list.select_row(self._append_line(row))
+        row.description.grab_focus()
+        return row
+
+    def remove_line(self, row: StatementLineRow | None = None) -> bool:
+        """Take ``row``, else the chosen line, off the start page (#492).
+
+        A line from a recent statement is forgotten in the book as one change, so
+        it is not offered on the next statement either (Undo brings it back); an
+        entry it added stays. Returns whether a line was removed.
+        """
+        if row is None:
+            chosen = self.line_list.get_selected_row()
+            row = getattr(chosen, "line", None)
+        if row is None or row not in self.line_rows:
+            return False
+        if row.remembered is not None:
+            description, other = row.remembered
+            try:
+                self.book.forget_statement_line(
+                    ForgetStatementLine(self.account.handle, description, other)
+                )
+            except ApiError as error:
+                self.status.set_text(str(error))
+                return False
+        self.line_rows.remove(row)
+        if row.holder is not None:
+            self.line_list.remove(row.holder)
+        self._show_line_controls()
+        return True
 
     def _render_session(self, state: reconciliation.ReconciliationSummary) -> None:
         session = state.reconciliation
@@ -466,6 +592,14 @@ class ReconciliationDialog(BoundedWindow):
             clicks.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             clicks.connect("pressed", self._on_list_pressed, column)
             column.list.add_controller(clicks)
+            # A right-click (or the Menu key) offers the selected rows' commands.
+            attach_menu(
+                column.box,
+                column.list,
+                self._row_menu,
+                select_at=lambda _x, y, c=column: self.select_for_menu(c.list.get_row_at_y(int(y))),
+                before=self._enable_row_commands,
+            )
             columns.append(column.box)
         self.body.append(columns)
 
@@ -728,6 +862,51 @@ class ReconciliationDialog(BoundedWindow):
         current = {split for split, check in self._checks.items() if check.get_active()}
         self._save_checks(current | chosen if checked else current - chosen)
 
+    def select_for_menu(self, row: Gtk.ListBoxRow | None) -> bool:
+        """Choose the rows a right-click on ``row`` acts on: the selection when it
+        holds the row, else only the row. Returns whether a row was there."""
+        if row is None:
+            return False
+        column = self.funds_in if row in self.funds_in.splits else self.funds_out
+        split = column.splits.get(row)
+        if split is None:
+            return False
+        if not row.is_selected():
+            self._extending = True
+            try:
+                for other in (self.funds_in, self.funds_out):
+                    other.list.unselect_all()
+                column.list.select_row(row)
+            finally:
+                self._extending = False
+            self._anchor = (column, row)
+        self._last_split = split
+        return True
+
+    def _enable_row_commands(self) -> None:
+        chosen = len(self.selected_splits())
+        for name in ("check", "uncheck"):
+            self.row_actions.lookup_action(name).set_enabled(chosen > 0)
+        # Editing in the register is for one transaction at a time.
+        self.row_actions.lookup_action("edit-in-register").set_enabled(chosen == 1)
+
+    def edit_in_register(self) -> bool:
+        """Show the one selected row's transaction in this account's register, in
+        the main window, the checks kept and this window left open (#492)."""
+        chosen = self.selected_splits()
+        state = self._statement()
+        if len(chosen) != 1 or state is None:
+            self.status.set_text("Select one row to edit its transaction in the register.")
+            return False
+        candidate = next((item for item in state.candidates if item.split == chosen[0]), None)
+        opener = self.opener
+        open_at = getattr(opener, "open_register_at", None)
+        if candidate is None or opener is None or open_at is None:
+            return False
+        open_at(self.account.handle, candidate.transaction)
+        opener.present()
+        return True
+
     def _statement(self) -> reconciliation.ReconciliationSummary | None:
         return self.book.reconciliation(self.account.handle).current if self.session else None
 
@@ -778,9 +957,11 @@ class ReconciliationDialog(BoundedWindow):
         """
         from .transaction_dialog import TransactionDialog
 
-        amount_entry = row.amount if row is not None else self.entry_amount
-        account_choice = row.account if row is not None else self.entry_account
-        description_entry = row.description if row is not None else self.entry_description
+        row = row if row is not None else self._typing_line()
+        if row is None:
+            self.status.set_text("Add a line with + to type a charge or credit into.")
+            return None
+        amount_entry, account_choice, description_entry = row.amount, row.account, row.description
         try:
             when = parse_date_text(self.statement_date.get_text().strip())
         except ValueError:
@@ -837,8 +1018,8 @@ class ReconciliationDialog(BoundedWindow):
             if editor.saved:
                 stored = editor.editor.date_entry.get_text().strip()
                 amount_entry.set_text("")
-                if row is not None:
-                    # Added once for this statement; the line to type into stays.
+                if row.remembered is not None:
+                    # Added once for this statement; a line to type into stays.
                     row.done()
                 try:
                     within = parse_date_text(stored) <= when
@@ -895,7 +1076,52 @@ class ReconciliationDialog(BoundedWindow):
         self._render()
         return True
 
-    def _on_start(self, _button) -> None:
+    def unadded_lines(self) -> list[StatementLineRow]:
+        """The start page's lines with an amount typed but not added."""
+        return [row for row in self.line_rows if row.unadded_amount()]
+
+    def start(self, *, discard_unadded: bool = False) -> Gtk.AlertDialog | None:
+        """Start the statement; a charge or credit typed but not added asks first
+        whether to go back and add it or to start without it (#492). Returns that
+        question, when asked."""
+        pending = self.unadded_lines()
+        if pending and not discard_unadded:
+            return self._ask_about_unadded(pending)
+        for row in pending:
+            row.amount.set_text("")
+        self._on_start()
+        return None
+
+    def _ask_about_unadded(self, pending: list[StatementLineRow]) -> Gtk.AlertDialog:
+        names = ", ".join(
+            f"“{row.description.get_text().strip() or 'a line'}” ({row.unadded_amount()})"
+            for row in pending
+        )
+        alert = Gtk.AlertDialog(
+            message="Add the charge or credit you typed?",
+            detail=(
+                f"{names} has an amount that is not in the book yet. Go back and choose "
+                "Add… to enter it, or start without it and discard the amount."
+            ),
+            buttons=["Go back", "Start without it"],
+            cancel_button=0,
+            default_button=0,
+        )
+
+        def answered(dialog, result) -> None:
+            try:
+                choice = dialog.choose_finish(result)
+            except GLib.Error:
+                return
+            if choice == 1:
+                self.start(discard_unadded=True)
+            else:
+                pending[0].add.grab_focus()
+
+        alert.choose(self, None, answered)
+        return alert
+
+    def _on_start(self) -> None:
         try:
             statement_date = parse_date_text(self.statement_date.get_text().strip())
             ending = Money(parse_user_amount(self.ending_balance.get_text().strip()))

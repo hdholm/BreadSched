@@ -160,12 +160,44 @@ def reconciliation_view(
             len(reimbursement_proposals(db, account=account).value or ()),
             len(claim_link_proposals(db, account=account).value or ()),
             reconciliation.default_statement_date(db, account, today or date.today()),
-            tuple(
-                (description, other, db.full_name(other))
-                for description, other in reconciliation.remembered_lines(db, account)
-            ),
+            _remembered(db, account),
         )
     )
+
+
+def _remembered(db: DbSQLite, account: str) -> tuple[tuple[str, str, str], ...]:
+    """The account's remembered statement lines, each with its other account's name."""
+    return tuple(
+        (description, other, db.full_name(other))
+        for description, other in reconciliation.remembered_lines(db, account)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ForgetStatementLine:
+    """A remembered charge or credit no longer offered on the account's statements:
+    the line taken off the start page with its minus button (#492)."""
+
+    account: str
+    description: str
+    other_account: str
+
+
+def forget_statement_line(
+    db: DbSQLite, request: ForgetStatementLine
+) -> ServiceResult[tuple[tuple[str, str, str], ...]]:
+    """Forget one remembered statement line; returns the lines still remembered.
+
+    A line not remembered (already forgotten, say in another window) changes
+    nothing and is not an error.
+    """
+    if db.get_account(request.account) is None:
+        return ServiceResult.failure(ServiceError("reconciliation.account.not_found", ("account",)))
+    pair = (request.description.strip(), request.other_account)
+    if pair in reconciliation.remembered_lines(db, request.account):
+        with db.transaction(f"Forget {pair[0] or 'a statement line'}") as txn:
+            reconciliation.forget_line(db, request.account, *pair, txn)
+    return ServiceResult.success(_remembered(db, request.account))
 
 
 def reconciled_balance(db: DbSQLite, account: str, through: date) -> ServiceResult[Money]:
