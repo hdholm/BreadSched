@@ -749,51 +749,62 @@ def remember_sort(column_view: Gtk.ColumnView, section: str, settings=None) -> N
     sorter.connect("changed", remember)
 
 
-def column_menu(
-    view_id: str,
-    column_view: Gtk.ColumnView,
-    settings=None,
-    table_label: str | None = None,
-) -> Gtk.MenuButton:
-    """A menu for showing, hiding, and ordering one table's columns.
-
-    It belongs in that table's own header (see :func:`table_section`), never in a
-    view's toolbar, and its tooltip names the table: two identical icons in one
-    toolbar could not be told apart (#153).
-
-    Hidden columns, their order, and the widths they are dragged to are remembered
-    by *title* rather than by position, so adding a column in a later release cannot
-    shuffle a saved layout onto the wrong ones — which would make remembering worse
-    than not remembering (#406).
-    """
+def _columns_of(column_view: Gtk.ColumnView) -> list[Gtk.ColumnViewColumn]:
     columns = column_view.get_columns()
+    return [columns.get_item(i) for i in range(columns.get_n_items())]
+
+
+def _optional(column_view: Gtk.ColumnView) -> frozenset[str]:
+    """The titles of ``column_view``'s columns hidden until the person shows them."""
+    return getattr(column_view, "optional_columns", frozenset())
+
+
+def show_chosen_columns(view_id: str, column_view: Gtk.ColumnView, settings=None) -> None:
+    """Show the columns the person chose for ``view_id``: every column but those they
+    hid, and of the columns hidden at first (``optional_columns``), those they showed."""
+    optional = _optional(column_view)
     section = f"columns:{view_id}"
-    arrange_columns(column_view, section, settings)
+    hidden = set(settings.get_list(section, "hidden")) if settings is not None else set()
+    shown = set(settings.get_list(section, "shown")) if settings is not None else set()
+    for column in _columns_of(column_view):
+        title = column.get_title()
+        column.set_visible(title in shown if title in optional else title not in hidden)
 
-    def items() -> list[Gtk.ColumnViewColumn]:
-        return [columns.get_item(i) for i in range(columns.get_n_items())]
 
-    if settings is not None:
-        hidden = set(settings.get_list(section, "hidden"))
-        for column in items():
-            if column.get_title() in hidden:
-                column.set_visible(False)
+def remember_chosen_columns(view_id: str, column_view: Gtk.ColumnView, settings=None) -> None:
+    """Keep which columns show, by title (#406): those hidden of the columns shown at
+    first, and those shown of the columns hidden at first, so a column added in a
+    later release starts as that release sets it."""
+    if settings is None:
+        return
+    optional = _optional(column_view)
+    section = f"columns:{view_id}"
+    columns = _columns_of(column_view)
+    settings.set(
+        section,
+        "hidden",
+        [c.get_title() for c in columns if not c.get_visible() and c.get_title() not in optional],
+    )
+    settings.set(
+        section,
+        "shown",
+        [c.get_title() for c in columns if c.get_visible() and c.get_title() in optional],
+    )
+    settings.save()
 
-    popover = Gtk.Popover()
+
+def column_choices(view_id: str, column_view: Gtk.ColumnView, settings=None) -> Gtk.Box:
+    """A list of one table's columns to show, hide, and order: a check box and an
+    earlier and a later arrow for each. Each table's column menu holds one, and so
+    does Preferences → Dashboard for the Dashboard's tables, so both work alike.
+
+    Moving a column moves it in the table, which remembers its order
+    (:func:`arrange_columns`); ``box.fill()`` redraws the list from the table.
+    """
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    for side in ("top", "bottom", "start", "end"):
-        getattr(box, f"set_margin_{side}")(8)
-    popover.set_child(box)
-
-    def remember() -> None:
-        if settings is None:
-            return
-        names = [column.get_title() for column in items() if not column.get_visible()]
-        settings.set(section, "hidden", names)
-        settings.save()
 
     def move(column: Gtk.ColumnViewColumn, step: int) -> None:
-        current = items()
+        current = _columns_of(column_view)
         index = current.index(column)
         target = index + step
         if index > 0 and 0 < target < len(current):
@@ -803,10 +814,7 @@ def column_menu(
     def fill() -> None:
         while (child := box.get_first_child()) is not None:
             box.remove(child)
-        caption = Gtk.Label(label="Columns", xalign=0)
-        caption.add_css_class("summary-label")
-        box.append(caption)
-        current = items()
+        current = _columns_of(column_view)
         for index, column in enumerate(current):
             title = column.get_title()
             line = Gtk.Box(spacing=4)
@@ -819,7 +827,7 @@ def column_menu(
 
             def on_toggled(button, target=column) -> None:
                 target.set_visible(button.get_active())
-                remember()
+                remember_chosen_columns(view_id, column_view, settings)
 
             check.connect("toggled", on_toggled)
             line.append(check)
@@ -839,8 +847,43 @@ def column_menu(
                 line.append(arrow)
             box.append(line)
 
+    box.fill = fill
     fill()
-    popover.connect("show", lambda *_: fill())
+    return box
+
+
+def column_menu(
+    view_id: str,
+    column_view: Gtk.ColumnView,
+    settings=None,
+    table_label: str | None = None,
+) -> Gtk.MenuButton:
+    """A menu for showing, hiding, and ordering one table's columns.
+
+    It belongs in that table's own header (see :func:`table_section`), never in a
+    view's toolbar, and its tooltip names the table: two identical icons in one
+    toolbar could not be told apart (#153).
+
+    Hidden columns, their order, and the widths they are dragged to are remembered
+    by *title* rather than by position, so adding a column in a later release cannot
+    shuffle a saved layout onto the wrong ones — which would make remembering worse
+    than not remembering (#406). A column listed in the table's ``optional_columns``
+    is hidden until the person shows it.
+    """
+    arrange_columns(column_view, f"columns:{view_id}", settings)
+    show_chosen_columns(view_id, column_view, settings)
+
+    popover = Gtk.Popover()
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    for side in ("top", "bottom", "start", "end"):
+        getattr(box, f"set_margin_{side}")(8)
+    caption = Gtk.Label(label="Columns", xalign=0)
+    caption.add_css_class("summary-label")
+    box.append(caption)
+    choices = column_choices(view_id, column_view, settings)
+    box.append(choices)
+    popover.set_child(box)
+    popover.connect("show", lambda *_: choices.fill())
     button = Gtk.MenuButton(icon_name="view-more-symbolic", popover=popover)
     button.set_has_frame(False)
     button.set_valign(Gtk.Align.CENTER)

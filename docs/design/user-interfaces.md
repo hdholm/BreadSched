@@ -307,13 +307,18 @@ columns of its split grid that its **Planning detail** toggle adds
 (`SplitSheet.set_detail`).
 
 Every table except the register grid (below) is built with `_base.table_section()`: a heading row with the table's
-own column chooser (`column_menu`, which also moves columns, and
+own column chooser (`column_menu`, a popover holding `column_choices`, the list of
+check boxes and earlier and later arrows that shows, hides, and moves columns, and
 `arrange_columns`, which keeps one expanding column, the last marked to expand,
 and remembers order and widths by title under `columns:<view id>`, the first column
-pinned first) (never in the view toolbar, where identical icons could not be
-told apart; the Dashboard hides its tables' choosers and lists the same columns,
-under the same `columns:<view id>` settings, on the Columns page of
-`dialogs.dashboard_dialog.DashboardDialog`) above a scrolled `Gtk.ColumnView` carrying the `data-table` class, which
+pinned first; a table's `optional_columns` are hidden until shown, and
+`show_chosen_columns` and `remember_chosen_columns` keep, by title, the columns
+hidden of those shown at first and the columns shown of those hidden at first, so a
+column a later release adds starts as that release sets it) (never in the view
+toolbar, where identical icons could not be told apart; the Dashboard hides its
+tables' choosers and puts the same `column_choices`, under the same
+`columns:<view id>` settings, on the Columns page of
+`dialogs.dashboard_settings.DashboardSettings`) above a scrolled `Gtk.ColumnView` carrying the `data-table` class, which
 stripes rows so they are distinguishable at rest. Numeric cells carry `numeric` for
 tabular figures and a small right padding. Tables never scroll sideways: a narrowing
 window gives each column between its minimum and natural width, text cells ellipsize,
@@ -432,7 +437,12 @@ with the reason, and nothing else is written. Save and close (Cancel, Escape, th
 title bar) ask first when a group's account picker holds an account that was never
 added (`DashboardSettings.unadded`), since only **Add** puts it in the group. The
 browser has no equivalent window; its guide's Preferences section says where each
-setting lives there, and its Dashboard keeps **Configure Dashboard…**.
+setting lives there, and its Dashboard keeps **Configure Dashboard…**. Its Columns
+section takes the Dashboard's tables from the documents shown (`dashboardTables`) and
+holds a `columnChooser` for each, the list each Scheduled table's **Columns** menu
+holds (`arrangedTable`): both keep, under the table's key in `localStorage`
+(`columnChoice`), the columns hidden of those shown at first, the columns shown of
+those hidden at first, and the order, by label, as the desktop does.
 
 A modal dialog is never shown behind the window it blocks, and never two at
 once. The main window's own modal dialogs (alerts from `_report`, the GnuCash change

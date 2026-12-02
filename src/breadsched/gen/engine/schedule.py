@@ -519,6 +519,12 @@ def _payments(db: DbSQLite) -> dict:
     return found
 
 
+def occurrence_payments(db: DbSQLite) -> dict:
+    """Occurrence key → every transaction counting toward it, read once per revision
+    (``plan_allocations.occurrence_actuals``); read it, never change it."""
+    return _payments(db)
+
+
 class _OpenOccurrences:
     """What payments counted toward each occurrence, read once when first asked."""
 

@@ -303,8 +303,8 @@ complete. With the book server's users this is the book's own
 arrangement, where each person starts: a person's saved arrangement is kept with them,
 members included (`DashboardConfig.serialize_personal`, and `load(db, stored)`), and
 the server never changes the book's. The book holds what the household decides (horizons, sections, groups);
-each table's columns are a user's own and stay in their view settings (desktop) or
-the browser's local storage (web), never in the book. `Dashboard.reimbursables` is
+each table's columns (which show, and their order) are a user's own and stay in
+their view settings (desktop) or the browser's local storage (web), never in the book. `Dashboard.reimbursables` is
 the receivable summaries behind `receivables_owed`, soonest expected first
 (`reimbursable_order`); `reimbursable_overdue` is the same test that sums
 `receivables_attention`. GTK, web, CLI text, and the printed layout render only the
@@ -380,7 +380,13 @@ The group sums amounts and holds, reports the schedule's normalized monthly and
 annual figures once, and keeps every `(date, amount)` pair. A single overdue row and
 current rows stay ungrouped. GTK, web, CLI, and print render these lists and show
 the recurrence's own words (`frequency`) rather than the internal decimal month
-cycle, which printed as `1.0000`.
+cycle, which printed as `1.0000`. `build` also stores each displayed row as a
+`schedule_lines.ScheduleLine` (`bill_lines`, `income_lines`), with its last payment
+and accounts from `schedule_lines.book_facts`, so the layout reads no book; a
+Dashboard not built from a book makes its lines from its own rows. The pending rows
+and their jars are worked out once per book revision (`dashboard._pending_flow`,
+read inside an open write afresh), and `dashboard.pending` gives the same rows to
+the Scheduled lists' **In the jar**.
 
 A bill reserve covers exactly one billing cycle. For the occurrence at the end of
 that cycle, the engine finds all scheduled income events after the preceding bill

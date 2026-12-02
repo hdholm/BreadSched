@@ -276,6 +276,126 @@ function table(headers, rows) {
       el("tbody", {}, body)));
 }
 
+// The columns of a table the person arranges: which show and in what order, kept in
+// this browser by the table's key (each person's own choice, never the book's, as the
+// desktop keeps it in each user's settings). Like the desktop, a choice is kept by
+// column label: the columns hidden of those shown at first, the columns shown of
+// those hidden at first (a column's shown is false), and the order. The first column
+// names the row: it always shows, first.
+function columnChoice(key) {
+  const read = (name) => {
+    try { return JSON.parse(localStorage.getItem(name) || "null"); }
+    catch (_error) { return null; }
+  };
+  const found = read(`breadsched.columns.${key}`);
+  if (found && typeof found === "object" && !Array.isArray(found)) {
+    return { hidden: found.hidden || [], shown: found.shown || [], order: found.order || [] };
+  }
+  // Kept by an earlier version, which only hid Dashboard columns.
+  const hidden = read(`breadsched.dashboard.columns.${key}`);
+  return { hidden: Array.isArray(hidden) ? hidden : [], shown: [], order: [] };
+}
+
+function saveColumnChoice(key, choice) {
+  try { localStorage.setItem(`breadsched.columns.${key}`, JSON.stringify(choice)); }
+  catch (_error) { /* private browsing: the choice lasts this page only */ }
+}
+
+// Every column's index in the order the person arranged ``key``'s columns.
+function orderedColumns(key, columns) {
+  const labels = columns.map((column) => column.label);
+  const chosen = columnChoice(key).order
+    .map((label) => labels.indexOf(label)).filter((index) => index > 0);
+  const rest = labels.map((_label, index) => index)
+    .filter((index) => index > 0 && !chosen.includes(index));
+  return columns.length ? [0, ...new Set(chosen), ...rest] : [];
+}
+
+function columnShows(choice, column, index) {
+  if (index === 0) return true;
+  return column.shown === false
+    ? choice.shown.includes(column.label) : !choice.hidden.includes(column.label);
+}
+
+// The indexes of the columns ``key`` shows, in order.
+function arrangedColumns(key, columns) {
+  const choice = columnChoice(key);
+  return orderedColumns(key, columns)
+    .filter((index) => columnShows(choice, columns[index], index));
+}
+
+// A list of ``key``'s columns to show, hide, and order: a check box and an earlier
+// and a later button for each, as the desktop's column menu has. Each change is kept
+// at once and ``onChange`` runs. Configure Dashboard holds one for each Dashboard
+// table, and each table on the Scheduled page has one in its Columns menu.
+function columnChooser(key, columns, onChange = () => {}) {
+  const list = el("div", { class: "column-chooser" });
+  const fill = () => {
+    const choice = columnChoice(key);
+    const order = orderedColumns(key, columns);
+    list.replaceChildren(...order.map((index, position) => {
+      const column = columns[index];
+      const check = el("input", { type: "checkbox", name: `column-${key}-${index}`,
+        checked: columnShows(choice, column, index) ? "checked" : null,
+        disabled: index === 0 ? "disabled" : null,
+        onchange: (event) => {
+          // A column hidden at first is listed once shown; any other once hidden.
+          const now = columnChoice(key);
+          const field = column.shown === false ? "shown" : "hidden";
+          const listed = column.shown === false ? event.target.checked : !event.target.checked;
+          now[field] = now[field].filter((label) => label !== column.label);
+          if (listed) now[field].push(column.label);
+          saveColumnChoice(key, now);
+          onChange();
+        } });
+      const move = (step) => {
+        const target = position + step;
+        if (position === 0 || target < 1 || target >= order.length) return;
+        const moved = [...order];
+        [moved[position], moved[target]] = [moved[target], moved[position]];
+        const now = columnChoice(key);
+        now.order = moved.map((item) => columns[item].label);
+        saveColumnChoice(key, now);
+        fill();
+        onChange();
+      };
+      const arrow = (step, text, title) => el("button", { type: "button", class: "action",
+        title, "aria-label": `${title}: ${column.label}`,
+        disabled: position === 0 || position + step < 1 || position + step >= order.length
+          ? "disabled" : null,
+        onclick: () => move(step) }, text);
+      return el("div", { class: "row column-choice" },
+        el("label", { class: "check" }, check, ` ${column.label}`),
+        arrow(-1, "↑", "Move earlier"), arrow(1, "↓", "Move later"));
+    }));
+  };
+  fill();
+  return list;
+}
+
+// A table of ``rows`` (each an array of a cell per column, in the columns' own order)
+// showing ``key``'s arranged columns, with a Columns menu to choose them; ``rowAttrs``
+// gives each row's attributes. ``extra`` is a last, unchosen column (a row's actions).
+function arrangedTable(key, title, columns, rows, { rowAttrs = () => ({}), extra = null } = {}) {
+  const slot = el("div");
+  const draw = () => {
+    const shown = arrangedColumns(key, columns);
+    const headers = [...shown.map((index) => ({ label: columns[index].label,
+      num: columns[index].numeric })), ...(extra !== null ? [extra] : [])];
+    const body = rows.map((row, position) => el("tr", rowAttrs(position),
+      ...shown.map((index) => el("td", { class: columns[index].numeric ? "num" : null },
+        row.cells[index])),
+      ...(extra !== null ? [el("td", {}, row.extra)] : [])));
+    slot.replaceChildren(table(headers, body));
+  };
+  draw();
+  const menu = el("details", { class: "column-menu" },
+    el("summary", { title: `Choose ${title} columns` }, "Columns"),
+    columnChooser(key, columns, draw));
+  return el("div", { class: "arranged-table", "data-table": key },
+    el("div", { class: "table-heading" }, el("h3", {}, title), menu), slot);
+}
+
 // An engine chart (gen/engine/chart_model) as grouped columns with a legend, each
 // column's exact amount on hover, and the table of its values beside it. The scale
 // and marks follow presentation.charts: round ticks including zero, columns at most

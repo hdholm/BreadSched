@@ -114,21 +114,20 @@ async function resolveNextOccurrence(s, decision) {
 async function showScheduled() {
   if (!state.accounts.length) state.accounts = await get("/api/accounts");
   const data = await get("/api/scheduled?days=90");
-  const definitionRow = (s) => el("tr", {},
-    el("td", {}, el("div", {}, s.name),
+  // Each list offers every column the desktop's and the Dashboard's lists of
+  // schedules do (data.columns), each cell worded by the server as they word it.
+  const cellsOf = (item, columns, first) => columns.map((column) =>
+    column.key === "name" && first ? first : item.cells?.[column.key]?.text ?? "");
+  const definitionRow = (s) => ({
+    cells: cellsOf(s, data.columns.definitions, el("div", {}, el("div", {}, s.name),
       s.account_linked
         ? el("div", {class:"muted"}, "Account-linked current obligation")
         : null,
       s.unsupported_reason
         ? el("div", { class:"muted", title:String(s.source_recurrence || "") },
             `Read-only: ${s.unsupported_reason}`)
-        : null),
-    el("td", { class: "muted" }, s.frequency),
-    el("td", { class: "num" }, money(s.listed_amount)),
-    el("td", { class: "muted" }, s.account_linked ? "account" :
-      (s.placeholder ? "estimate" : (s.auto ? "automatic" : "manual"))),
-    el("td", { class: "muted" }, s.enabled ? "enabled" : "disabled"),
-    el("td", {}, el("div", { class:"row" },
+        : null)),
+    extra: el("div", { class:"row" },
       s.account_linked ? el("button", {class:"action", type:"button", onclick:()=>{
         const account = state.accounts.find((item)=>item.handle === s.linked_account);
         if (account) openCardPaymentEditor(account, state.accounts);
@@ -167,26 +166,24 @@ async function showScheduled() {
           say("Scheduled transaction deleted. Undo from the desktop interface if needed.");
           render();
         } catch (error) { say(error.message, "error"); }
-      }}, "Delete…"))));
+      }}, "Delete…")),
+  });
   const commitments = data.definitions.filter((s) => !s.placeholder).map(definitionRow);
   const estimates = data.definitions.filter((s) => s.placeholder).map(definitionRow);
 
-  const upcoming = data.upcoming.map((o) => el("tr", {
-    ondblclick:()=>{
-      const source = data.definitions.find((item)=>item.handle === o.schedule);
-      if (source?.account_linked) {
-        const account = state.accounts.find((item)=>item.handle === source.linked_account);
-        if (account) openCardPaymentEditor(account, state.accounts);
-      } else if (source?.editor_mode === "fixed" && source?.simple) {
-        openScheduledEditor(data, source);
-      } else if (source?.editor_mode === "formula" && source?.editable) {
-        openFormulaScheduleEditor(source, data);
-      }
-      else switchTo("Scheduled");
-    },
-  },
-    el("td", {}, o.date), el("td", {}, o.name),
-    el("td", { class: "num" }, money(o.amount))));
+  const openOccurrence = (o) => {
+    const source = data.definitions.find((item)=>item.handle === o.schedule);
+    if (source?.account_linked) {
+      const account = state.accounts.find((item)=>item.handle === source.linked_account);
+      if (account) openCardPaymentEditor(account, state.accounts);
+    } else if (source?.editor_mode === "fixed" && source?.simple) {
+      openScheduledEditor(data, source);
+    } else if (source?.editor_mode === "formula" && source?.editable) {
+      openFormulaScheduleEditor(source, data);
+    }
+    else switchTo("Scheduled");
+  };
+  const upcoming = data.upcoming.map((o) => ({ cells: cellsOf(o, data.columns.upcoming) }));
 
   return el("div", {},
     el("div", { class: "toolbar" },
@@ -205,14 +202,14 @@ async function showScheduled() {
       "Estimates shape Plan and Projection but are never posted. Account-linked card payments "
       + "show the current obligation and are edited on the account; they are not automatically posted. "
       + "Safe fixed and formula schedules use the same editability decision as the desktop."),
-    el("h3", {}, "Upcoming"),
-    table(["Due", "Schedule", { label: "Amount", num: true }], upcoming),
-    el("h3", {}, "Commitments and account payments"),
-    table(["Name", "Frequency", { label: "Amount", num: true }, "Posting", "State", ""],
-      commitments),
-    el("h3", {}, "Estimates"),
-    table(["Name", "Frequency", { label: "Amount", num: true }, "Posting", "State", ""],
-      estimates));
+    // Each table's Columns menu shows, hides, and orders its columns, kept in this
+    // browser under the desktop's names for the same tables.
+    arrangedTable("upcoming", "Upcoming", data.columns.upcoming, upcoming,
+      { rowAttrs: (index) => ({ ondblclick: () => openOccurrence(data.upcoming[index]) }) }),
+    arrangedTable("scheduled-commitments", "Commitments and account payments",
+      data.columns.definitions, commitments, { extra: "" }),
+    arrangedTable("scheduled-estimates", "Estimates", data.columns.definitions, estimates,
+      { extra: "" }));
 }
 
 async function openHistoricalEstimateDialog() {

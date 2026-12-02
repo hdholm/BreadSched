@@ -439,3 +439,19 @@ th[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
 }
 .earlier-entries li:hover { background: var(--bg); }
 .earlier-entries li.chosen { background: var(--accent); color: #fff; }
+
+/* A table's heading with its Columns menu (core.js arrangedTable), and the list of
+   columns to show, hide, and order that the menu and Configure Dashboard hold. */
+.table-heading { display: flex; align-items: center; gap: 12px; }
+.table-heading h3 { flex: 1; }
+.column-menu { position: relative; }
+.column-menu > summary { cursor: pointer; list-style: none; padding: 2px 8px;
+  border: 1px solid var(--line, #d0d4d8); border-radius: 6px; }
+.column-menu[open] > .column-chooser { position: absolute; right: 0; z-index: 20;
+  background: var(--panel, #fff); border: 1px solid var(--line, #d0d4d8);
+  border-radius: 6px; padding: 6px 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  min-width: 14em; }
+.column-chooser .column-choice { display: grid; grid-template-columns: 1fr auto auto;
+  gap: 4px; align-items: center; }
+.column-chooser .column-choice .check { white-space: nowrap; }
+.column-chooser .column-choice .action { padding: 0 6px; min-width: 0; }

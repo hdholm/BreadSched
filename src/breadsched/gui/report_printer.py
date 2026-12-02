@@ -23,6 +23,7 @@ from ..plugins.export.report_layout import (
     Paragraph,
     ReportDocument,
     Table,
+    shown_table,
 )
 from .gi_setup import Pango, PangoCairo
 
@@ -224,7 +225,7 @@ class ReportPrinter:
             return [self._model_chart(block)]
         if isinstance(block, Actions):
             return []  # commands are for the screen
-        return self._table(block)
+        return self._table(shown_table(block))
 
     def _cards(self, block: Cards) -> list[_Item]:
         spacing = 6.0

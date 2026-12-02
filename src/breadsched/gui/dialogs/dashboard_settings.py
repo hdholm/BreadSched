@@ -10,9 +10,10 @@ is the one that needs saying explicitly: pairing a value with its loan is what
 turns two unrelated balances into equity and a loan-to-value ratio.
 
 The horizons, the sections shown, and the groups are the book's and are saved
-together through ``save_dashboard_config``. Column choices are the user's own,
-remembered in their view settings as each table's column menu always did, so they
-apply at once and are not part of Save.
+together through ``save_dashboard_config``. Column choices (which show, and their
+order) are the user's own, remembered in their view settings by the same list each
+table's column menu holds (``column_choices``), so they apply at once and are not part
+of Save.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from ...gen.services.dashboard_config import (
 )
 from ..gi_setup import Gtk, Pango
 from ..remote_book import OpenBook
+from ..views._base import column_choices
 from ..widgets.choice import bounded_dropdown
 
 __all__ = ["DashboardSettings", "Unadded"]
@@ -96,7 +98,8 @@ class DashboardSettings(Gtk.Box):
         box.append(self.notebook)
         self.notebook.append_page(self._general_page(), Gtk.Label(label="Horizons and items"))
         self.notebook.append_page(self._groups_page(), Gtk.Label(label="Groups"))
-        self.column_checks: dict[str, list[Gtk.CheckButton]] = {}
+        #: Each Dashboard table's list of columns, by view id (``column_choices``).
+        self.column_choices: dict[str, Gtk.Box] = {}
         if tables:
             self.notebook.append_page(self._columns_page(tables), Gtk.Label(label="Columns"))
 
@@ -208,47 +211,43 @@ class DashboardSettings(Gtk.Box):
             Gtk.Label(
                 label=(
                     "Columns are your own choice, remembered for you on this computer "
-                    "rather than in the book, and change as soon as you tick them."
+                    "rather than in the book, and change as soon as you tick or move "
+                    "them. The arrows move a column earlier or later in its table."
                 ),
                 xalign=0,
                 wrap=True,
             )
         )
+        # Each table's list is the one its own column menu holds (``column_choices``).
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_max_children_per_line(3)
+        flow.set_column_spacing(24)
         for title, view_id, column_view in tables:
-            page.append(self._heading(title))
-            flow = Gtk.FlowBox()
-            flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_max_children_per_line(4)
-            columns = column_view.get_columns()
-            checks: list[Gtk.CheckButton] = []
-            for index in range(columns.get_n_items()):
-                column = columns.get_item(index)
-                check = Gtk.CheckButton(label=column.get_title() or f"Column {index + 1}")
-                check.set_active(column.get_visible())
-                # The first column names the row; hiding it leaves nothing to read.
-                check.set_sensitive(index != 0)
-                check.connect("toggled", self._on_column_toggled, view_id, column_view, column)
-                checks.append(check)
-                flow.append(check)
-            self.column_checks[view_id] = checks
-            page.append(flow)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            box.set_valign(Gtk.Align.START)
+            box.append(self._heading(title))
+            choices = column_choices(view_id, column_view, self.settings)
+            box.append(choices)
+            self.column_choices[view_id] = choices
+            flow.append(box)
+        page.append(flow)
         scroller = Gtk.ScrolledWindow(child=page)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         return scroller
 
-    def _on_column_toggled(self, button, view_id: str, column_view, column) -> None:
-        column.set_visible(button.get_active())
-        if self.settings is None:
-            return
-        # The same key and form as the table's column menu (``column_menu``).
-        columns = column_view.get_columns()
-        hidden = [
-            columns.get_item(i).get_title()
-            for i in range(columns.get_n_items())
-            if not columns.get_item(i).get_visible()
-        ]
-        self.settings.set(f"columns:{view_id}", "hidden", hidden)
-        self.settings.save()
+    @property
+    def column_checks(self) -> dict[str, list[Gtk.CheckButton]]:
+        """Each table's column check boxes, in its order, by view id."""
+        found: dict[str, list[Gtk.CheckButton]] = {}
+        for view_id, choices in self.column_choices.items():
+            checks = []
+            line = choices.get_first_child()
+            while line is not None:
+                checks.append(line.get_first_child())
+                line = line.get_next_sibling()
+            found[view_id] = checks
+        return found
 
     # ------------------------------------------------------------------- rows
 

@@ -32,6 +32,7 @@ short on the other, and averaging them hides exactly that.
 
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -52,6 +53,7 @@ from .dashboard_bills import (
     pending_cash_flow,
 )
 from .dashboard_grid import Tile
+from .schedule_lines import BookFacts, ScheduleLine, book_facts, line_for_bill
 
 __all__ = [
     "BREADLET_PREFIX",
@@ -468,6 +470,29 @@ class Dashboard:
     goals: list[savings_goals.GoalProgress] = field(default_factory=list)
     #: FSA claims with something left to do (see ``fsa_claim_report``).
     claim_alerts: tuple[fsa_claim_report.ClaimLine, ...] = ()
+    #: Each bill and income row (``display_bills``, ``display_incomes``) as every list
+    #: of schedules shows one, with its last payment and accounts (``schedule_lines``).
+    stored_bill_lines: list[ScheduleLine] | None = field(default=None, repr=False)
+    stored_income_lines: list[ScheduleLine] | None = field(default=None, repr=False)
+
+    @property
+    def bill_lines(self) -> list[ScheduleLine]:
+        """Each bill row as a list of schedules shows it."""
+        return self._lines(self.stored_bill_lines, self.display_bills)
+
+    @property
+    def income_lines(self) -> list[ScheduleLine]:
+        """Each expected income row, likewise."""
+        return self._lines(self.stored_income_lines, self.display_incomes)
+
+    def _lines(
+        self, stored: list[ScheduleLine] | None, items: list[BillRow | MissedGroup]
+    ) -> list[ScheduleLine]:
+        if stored is not None and len(stored) == len(items):
+            return stored
+        # A Dashboard not built from a book has no facts beyond its own rows.
+        facts = BookFacts(as_of=self.as_of, fraction=self.fraction)
+        return [line_for_bill(item, facts) for item in items]
 
     @property
     def missing_quotes(self) -> tuple[str, ...]:
@@ -843,7 +868,7 @@ def build(
     board.completeness = combine(owned.completeness, owed.completeness)
     board.liquid_completeness = cash.completeness
     pending, estimates, income_per_month, income_with_estimates, next_income, income_events = (
-        pending_cash_flow(db, today, horizon_days, paid_off, fraction)
+        _pending_flow(db, today, horizon_days, paid_off, fraction)
     )
     board.pending = pending
     board.estimates = estimates
@@ -851,6 +876,9 @@ def build(
     board.income_per_month_with_estimates = income_with_estimates
     board.next_income = next_income
     board._income_events = income_events
+    facts = book_facts(db, today, (pending, estimates))
+    board.stored_bill_lines = [line_for_bill(item, facts) for item in board.display_bills]
+    board.stored_income_lines = [line_for_bill(item, facts) for item in board.display_incomes]
     _receivables(db, board, today)
     try:
         board.claim_alerts = fsa_claim_report.claim_report(db, as_of=today).needing_attention
@@ -876,6 +904,41 @@ def build(
             "behavior on the card account.",
         )
     return board
+
+
+#: The pending bills and income, and the jars filled for them, of each book state:
+#: the Dashboard and the Scheduled lists both read them (``schedule_lines``), and any
+#: committed change, undo or redo moves the revision on.
+_PENDING_READ: weakref.WeakKeyDictionary[DbSQLite, tuple[tuple[object, ...], tuple]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _pending_flow(
+    db: DbSQLite, today: date, horizon_days: int, paid_off: set[str], fraction: int
+) -> tuple:
+    """``pending_cash_flow``, worked out once per book revision and its inputs.
+
+    Inside an open write the book may already differ from its committed revision,
+    so it is worked out afresh there and not kept. Its rows are read, never changed.
+    """
+    if getattr(db, "_active_txn", None) is not None:
+        return pending_cash_flow(db, today, horizon_days, paid_off, fraction)
+    state = (db.path, db.revision(), today, horizon_days, frozenset(paid_off), fraction)
+    kept = _PENDING_READ.get(db)
+    if kept is not None and kept[0] == state:
+        return kept[1]
+    found = pending_cash_flow(db, today, horizon_days, paid_off, fraction)
+    _PENDING_READ[db] = (state, found)
+    return found
+
+
+def pending(db: DbSQLite, today: date | None = None) -> tuple[list[BillRow], list[BillRow]]:
+    """The Dashboard's pending bills and income, and its estimates, each with its jar
+    (``held``), as the Dashboard on ``today`` has them."""
+    today = today or date.today()
+    found = _pending_flow(db, today, 400, _paid_off_loans(db, today), reporting_fraction(db))
+    return found[0], found[1]
 
 
 def _receivables(db: DbSQLite, board: Dashboard, today: date) -> None:

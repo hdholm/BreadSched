@@ -1087,6 +1087,35 @@ documents on a second tab and shows each split's planning purpose and investment
 activity on request ([desktop](guide/desktop.md#scheduled-activity),
 [browser](guide/web.md#scheduled-activity)).
 
+### Columns of a list of schedules
+
+Scheduled's three lists (**Upcoming**, **Commitments and account payments**, and
+**Estimates**) and the Dashboard's **Pending bills** and **Expected income** offer
+the same columns, worded the same way in the desktop and the browser:
+
+| Column | What it shows |
+| --- | --- |
+| Name (**Item** on the Dashboard, **Schedule** in Upcoming) | The schedule; it always shows, first |
+| **Due** (**Next** for a definition) | The date it is next due (several missed dates as a range, each listed below it); *finished* when none is left; in Upcoming, marked *(overdue)* or *(today)* |
+| **Due in** | How many days until then, or how many days overdue |
+| **Frequency** | How often it recurs, in the schedule's own words |
+| **Amount** | What that occurrence moves, with any version in force by then |
+| **Monthly** and **Annual** | That amount per month and per year, from its own cycle; blank for a card payment, which follows the card's balance |
+| **In the jar** | What of today's cash is already in its [jar](#jars-how-the-pieces-fit-together), as the Dashboard counts it; blank for income |
+| **Kind** | Commitment, Estimate, Account payment, or (on the Dashboard) Income |
+| **Last paid** and **Last amount** | When the latest transaction counted toward it (entered from it, or matched to it) was dated, and how much it paid; for a card's payment, the latest payment into the card |
+| **Paid from** and **Paid to** | The accounts the money leaves and the accounts it goes to |
+| **Automatic** | Whether it is entered for you (*account* for a card payment, which follows its account) |
+| **Enabled** | Whether the schedule is on |
+| **Notes** | The schedule's notes |
+
+Each list shows at first the columns it always has: Pending bills its jar
+columns, Upcoming its date, name, kind, frequency, and amount, and a definition list
+its kind, frequency, next date, amount, posting, and state (and, on the desktop, a
+split's planning purpose). The others are hidden until you show them in that list's
+column chooser (on the Dashboard, in its settings), where the arrows move a column
+earlier or later. Income has no jar, so Expected income leaves that column out.
+
 ### Versions of a scheduled transaction
 
 A **version** is the whole transaction for some of a schedule's occurrences: every
@@ -1392,11 +1421,15 @@ they are the **Dashboard** tab of **Edit → Preferences**
 Dashboard** ([browser](guide/web.md#configure-the-dashboard)). They hold the two horizons (how many days of
 bills cash must cover, and how many months of outgoings the emergency fund should
 last), which items show (the summary figures, the cash-flow chart, account groups, pending bills, expected income, pending reimbursables (off until you turn it on), FSA claims needing attention, and savings goals), the groups and their accounts, and each table's
-columns. All of it is each person's own: when a book is shared with other people,
+columns: which show and in what order. All of it is each person's own: when a book is shared with other people,
 each arranges the Dashboard as it makes sense to them, starting from the book's
 arrangement, and an account's **Dashboard group** set while editing the account is
 your own too. The columns are kept in each browser. The printed Dashboard shows the sections
-chosen there.
+chosen there, each table with the columns it shows until you choose others.
+
+**Pending bills** and **Expected income** can show the same columns as Scheduled's
+lists (see [Columns of a list of schedules](#columns-of-a-list-of-schedules)),
+so a bill reads the same wherever it is listed.
 
 **Arrange** places and sizes the items
 ([desktop](guide/desktop.md#arrange-the-dashboard),
