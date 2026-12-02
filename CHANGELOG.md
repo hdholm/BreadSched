@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.2.1
+
+The eighteenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.12.2.0 still opens a book this version has used.
+
 - **An estimate can be made a commitment.** Choosing **Commitment** as a schedule's
   Kind in its editor did not take effect for an estimate suggested from history: its
   history evidence, which only an estimate keeps, made the save fail with "Check the
