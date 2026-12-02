@@ -25,8 +25,8 @@ GitHub releases.
   BreadSched book is not changed. Each change is tested by opening the new book in
   GnuCash itself.
 - **Add and remove breadlets.** A breadlet someone publishes as a Python wheel can be
-  added for your computer account in **Edit → Preferences → Breadlets → Add Breadlet
-  Package…** or with `breadsched breadlets add FILE`, and removed there or with
+  added for your computer account in **Edit → Preferences → Breadlets → Add breadlet
+  package…** or with `breadsched breadlets add FILE`, and removed there or with
   `breadsched breadlets remove NAME`; its breadlets appear, or go, at once. A package
   is checked first (pure Python, every file in its own folder, naming a breadlet,
   replacing no module already in use) and loaded once on its own, and refused if it

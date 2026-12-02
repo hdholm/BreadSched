@@ -437,7 +437,7 @@ that fails to load is named at the top of its report.
 
 **Edit → Preferences → Breadlets** lists every breadlet, with its kind and where it
 came from (*built in*, *installed* with Python's `pip`, or *added* here), and the
-packages you added. **Add Breadlet Package…** chooses a breadlet's `.whl` file; its
+packages you added. **Add breadlet package…** chooses a breadlet's `.whl` file; its
 breadlets appear at once (a newer version replaces the one added before), and
 **Remove** beside a package takes it away. If BreadSched refuses a package, the
 reason appears beside the button. Add only breadlets you trust: adding one runs its

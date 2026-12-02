@@ -1723,7 +1723,7 @@ date is left out of both, and the report says so.
 Anyone can write a breadlet and publish it as a Python package (a *wheel*, a `.whl`
 file) that registers it under the `breadsched.breadlets` entry point. Add one you
 trust on the computer that runs BreadSched: **Edit → Preferences → Breadlets → Add
-Breadlet Package…** in the desktop ([desktop](guide/desktop.md#breadlets)), or
+breadlet package…** in the desktop ([desktop](guide/desktop.md#breadlets)), or
 `breadsched breadlets add FILE` (`--replace` for a newer version). It is kept for
 your computer account and its breadlets appear at once, marked *added*; **Remove**
 (or `breadsched breadlets remove NAME`) takes them away. Adding a breadlet runs its

@@ -137,6 +137,8 @@ class TestLayering:
             "dataclasses",
             "datetime",
             "decimal",
+            # A breadlet package's METADATA and WHEEL files are email-style headers.
+            "email",
             "enum",
             "fractions",
             "getpass",
@@ -166,6 +168,8 @@ class TestLayering:
             "uuid",
             "weakref",
             "xml",
+            # A breadlet package is a wheel, a zip file (``gen.plug._store``).
+            "zipfile",
             "breadsched",
             "IO",
             "collections",

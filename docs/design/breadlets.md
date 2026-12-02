@@ -178,7 +178,7 @@ breadlets are not removable. Each refusal carries a stable `code` and a sentence
 
 The desktop's **Preferences → Breadlets** (`dialogs.breadlet_settings`) lists every
 breadlet with its kind and source and the added packages, each with **Remove**, and
-**Add Breadlet Package…** chooses a `.whl`; it adds a newer version over an older
+**Add breadlet package…** chooses a `.whl`; it adds a newer version over an older
 one and redraws the Dashboard. The command line has `breadsched breadlets [list]`,
 `breadlets add WHEEL [--replace]`, and `breadlets remove NAME`. The browser lists the
 same (`GET /api/breadlets` carries `packages`) on the Reports page and says where

@@ -1,7 +1,7 @@
 """Edit → Preferences → Breadlets: every breadlet, and adding and removing packages.
 
 Each breadlet is listed with its kind and where it came from: built into BreadSched,
-installed into BreadSched's Python, or added here. **Add Breadlet Package…** chooses
+installed into BreadSched's Python, or added here. **Add breadlet package…** chooses
 a wheel file (``*.whl``) and adds it for this computer account through
 ``gen.plug.add_package``, which checks and loads it once before keeping anything;
 each added package has a **Remove** button. A change applies at once, as the
@@ -54,7 +54,7 @@ class BreadletSettings(Gtk.Box):
         )
         self.append(intro)
         controls = Gtk.Box(spacing=8)
-        self.add_button = Gtk.Button(label="Add Breadlet Package…")
+        self.add_button = Gtk.Button(label="Add breadlet package…")
         self.add_button.connect("clicked", self._choose)
         controls.append(self.add_button)
         self.status = Gtk.Label(xalign=0, wrap=True, hexpand=True)
