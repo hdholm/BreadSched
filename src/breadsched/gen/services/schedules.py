@@ -367,8 +367,17 @@ def build_fixed_schedule(
         candidate.remind_days = definition.remind_days
     if definition.estimate_evidence is not None or existing is None:
         candidate.estimate_evidence = definition.estimate_evidence
+    _commitment_keeps_no_evidence(candidate)
     _apply_posting_details(candidate, definition)
     return ServiceResult.success(candidate)
+
+
+def _commitment_keeps_no_evidence(candidate: ScheduledTransaction) -> None:
+    """An estimate made a commitment is no longer a historical estimate: the
+    evidence for the draft it began as no longer describes it, so it is dropped
+    rather than refusing the change (an estimate could not become a commitment)."""
+    if not candidate.placeholder:
+        candidate.estimate_evidence = None
 
 
 def _apply_posting_details(candidate: ScheduledTransaction, given) -> None:
@@ -409,6 +418,7 @@ def build_formula_schedule(
     candidate.enabled = request.enabled
     candidate.auto_create = request.auto_create and not request.placeholder
     candidate.placeholder = request.placeholder
+    _commitment_keeps_no_evidence(candidate)
     candidate.growth_policy = request.growth_policy
     candidate.skipped = list(request.skipped)
     if request.versions is not None:

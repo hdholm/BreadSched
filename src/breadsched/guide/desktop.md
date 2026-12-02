@@ -1171,7 +1171,7 @@ many backups are kept. See
 
 ### Move to GnuCash
 
-Choose **File → Move to a New GnuCash Book…**, then where to save it. BreadSched
+Choose **File → Export to a New GnuCash Book…**, then where to save it. BreadSched
 writes the whole book as a new GnuCash book and then says what it holds and what
 GnuCash had no place for. Open it in GnuCash with **File → Open**. Your BreadSched
 book is not changed. See [Move to GnuCash](../USER_GUIDE.md#move-to-gnucash).
@@ -1207,7 +1207,7 @@ Net Worth History use the system print dialog too: Expense Explorer prints
 spending and income over time with their charts, the selected category's trend
 chart and the period with merchant detail, and the chosen Income detail. If the system print dialog cannot be used,
 these open in your web browser instead. Use **File → Export Transactions** for
-transaction data, and **File → Move to a New GnuCash Book…** for the whole book
+transaction data, and **File → Export to a New GnuCash Book…** for the whole book
 (see [Move to GnuCash](#move-to-gnucash)).
 
 ## Preferences

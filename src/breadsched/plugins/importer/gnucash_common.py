@@ -13,6 +13,7 @@ the forecasting" a workable arrangement.
 
 from __future__ import annotations
 
+import copy
 import gzip
 import hashlib
 import sqlite3
@@ -37,7 +38,7 @@ from ...gen.lib.formula import FormulaError, evaluate
 from ...gen.lib.imported import imported_values, merge_reimport
 from ...gen.lib.money import Money
 from ...gen.lib.notes import notes_digest, reconcile_imported_notes
-from ...gen.lib.recurrence import PeriodType
+from ...gen.lib.recurrence import PeriodType, Recurrence, WeekendAdjust, add_months
 from ...gen.lib.scheduled import ScheduledSplit, ScheduledTransaction
 from ...gen.lib.transaction import (
     PlanningResolution,
@@ -522,6 +523,67 @@ def parse_gnc_sql_posting_date(raw: str | None) -> date:
     return when.date()
 
 
+def reconcile_date_of(state: str | None, raw: str | None) -> date | None:
+    """The date a GnuCash split was reconciled on: for a reconciled (``y``) split, the
+    date of the time GnuCash recorded (an SQL book's in UTC); else, or for GnuCash's
+    empty 1970 timestamp, none."""
+    if (state or "").strip().lower() != "y" or not raw or not raw.strip():
+        return None
+    try:
+        found = parse_gnc_date(raw)
+    except ValueError:
+        return None
+    return found if found.year > 1970 else None
+
+
+def first_on_day(start: date, day: int) -> date:
+    """The first date on or after ``start`` on day ``day`` of a month (-1 the last)."""
+    found = add_months(start, 0, day=day)
+    return found if found >= start else add_months(start, 1, day=day)
+
+
+@dataclass(frozen=True)
+class SourceRule:
+    """One GnuCash recurrence rule as a book stores it."""
+
+    period: str
+    mult: int
+    start: date
+    weekend: WeekendAdjust = WeekendAdjust.NONE
+
+
+def twice_a_month(rules: Sequence[SourceRule]) -> Recurrence | None:
+    """GnuCash's twice a month, as BreadSched's, or None for any other set of rules.
+
+    GnuCash has no twice-a-month period: its editor writes two monthly rules (each
+    ``month``, or ``end of month`` for the last day) with the same multiplier and
+    weekend rule, on different days, the second starting on its first day after the
+    first. Such a pair is exactly a semi-monthly recurrence starting with the first.
+    """
+    if len(rules) != 2:
+        return None
+    first, second = sorted(rules, key=lambda rule: rule.start)
+    if any(rule.period not in ("month", "end of month") for rule in rules):
+        return None
+    if first.mult != second.mult or first.mult < 1 or first.weekend != second.weekend:
+        return None
+
+    def day_of(rule: SourceRule) -> int:
+        return -1 if rule.period == "end of month" else rule.start.day
+
+    days = (day_of(first), day_of(second))
+    if days[0] == days[1] or first_on_day(first.start, days[1]) != second.start:
+        return None
+    return Recurrence(
+        PeriodType.SEMI_MONTH,
+        first.mult,
+        start=first.start,
+        day_of_month=days[0],
+        second_day_of_month=days[1],
+        weekend_adjust=first.weekend,
+    )
+
+
 def recurrence_interval(period: PeriodType, raw: object) -> int:
     """Translate GnuCash's recurrence multiplier to BreadSched's invariant.
 
@@ -959,6 +1021,15 @@ class ImportSink:
             )
         return kept
 
+    def _book_currency(self) -> str | None:
+        """The handle of the book's currency (``currency.book_currency``), read once."""
+        if not hasattr(self, "_book_currency_handle"):
+            from ...gen.engine.currency import book_currency
+
+            found = book_currency(self.db)
+            self._book_currency_handle = found.handle if found is not None else None
+        return self._book_currency_handle
+
     def transaction(
         self,
         guid: str,
@@ -994,6 +1065,16 @@ class ImportSink:
             currency=self.resolve_commodity(currency),
             num=num,
         )
+        if (
+            existing is not None
+            and existing.currency is None
+            and txn_obj.currency is not None
+            and txn_obj.currency == self._book_currency()
+        ):
+            # A BreadSched transaction in the book's currency leaves it unnamed;
+            # GnuCash names it (as in a book written to move to GnuCash). That is
+            # the same currency, not a change to refresh or to hold for review.
+            txn_obj.currency = None
         # Imported GnuCash history is already-established actual activity. New
         # records must not enter BreadSched's plan-resolution review queue en
         # masse. On re-import, BreadSched-owned planning state is merged below.
@@ -1030,17 +1111,19 @@ class ImportSink:
                     kind="transaction",
                 )
                 return None
-            txn_obj.add_split(
-                Split(
-                    account=self.resolve(raw["account"]),
-                    value=raw["value"],
-                    quantity=raw.get("quantity"),
-                    memo=raw.get("memo", ""),
-                    action=raw.get("action", ""),
-                    reconcile=_reconcile(raw.get("reconcile")),
-                    handle=raw.get("handle"),
-                )
+            split = Split(
+                account=self.resolve(raw["account"]),
+                value=raw["value"],
+                quantity=raw.get("quantity"),
+                memo=raw.get("memo", ""),
+                action=raw.get("action", ""),
+                reconcile=_reconcile(raw.get("reconcile")),
+                handle=raw.get("handle"),
             )
+            # The date GnuCash reconciled it on; a split BreadSched reconciled
+            # keeps its own (``import_review.merge_local_state``).
+            split.reconcile_date = raw.get("reconcile_date")
+            txn_obj.add_split(split)
 
         if existing is not None and import_review.merge_local_state(txn_obj, existing):
             self.notes_kept += 1
@@ -1128,7 +1211,17 @@ class ImportSink:
             return
 
         prior_splits = [_split_source_facts(split) for split in existing.splits]
-        if _transaction_source_facts(existing) == _transaction_source_facts(imported):
+        prior = existing
+        if (
+            not existing.imported_notes_digest
+            and existing.notes
+            and notes_digest(existing.notes) == imported.imported_notes_digest
+        ):
+            # A note written in BreadSched that the source now has word for word
+            # (a book written to move to GnuCash, imported back) is no change.
+            prior = copy.copy(existing)
+            prior.imported_notes_digest = imported.imported_notes_digest
+        if _transaction_source_facts(prior) == _transaction_source_facts(imported):
             self.result.transactions_unchanged += 1
         else:
             self.result.transactions_refreshed += 1
@@ -1295,6 +1388,11 @@ def balance_template_splits(schedule, result: ImportResult | None = None) -> boo
     return True
 
 
+#: How a book written to move to GnuCash names an estimate, which it writes as a
+#: disabled scheduled transaction (GnuCash has no estimates).
+ESTIMATE_SUFFIX = " (estimate)"
+
+
 def preserve_breadsched_schedule_state(
     imported: ScheduledTransaction,
     existing: ScheduledTransaction | None,
@@ -1307,10 +1405,23 @@ def preserve_breadsched_schedule_state(
     Recurrence, source flags, base template amounts/formulas, and split memos remain
     source-owned. Versions (the whole transaction from a date, on a date, or in a
     month), exceptions, formula inputs, and local completion state have no GnuCash
-    representation and remain BreadSched-owned.
+    representation and remain BreadSched-owned, as does the kind (estimate or
+    commitment): GnuCash has no estimates. An estimate a book written to move to
+    GnuCash carried (a disabled schedule named "... (estimate)") comes back as that
+    estimate, under its own name.
     """
+    if imported.name.endswith(ESTIMATE_SUFFIX) and not imported.enabled:
+        imported.name = imported.name.removesuffix(ESTIMATE_SUFFIX)
+        imported.placeholder = True
+        imported.auto_create = False
+        imported.enabled = existing.enabled if existing is not None else True
+        if existing is None or existing.description.endswith(ESTIMATE_SUFFIX):
+            imported.description = imported.name
     if existing is None:
         return
+    if existing.placeholder:
+        imported.placeholder = True
+        imported.auto_create = False
     imported.description = existing.description
     imported.currency = existing.currency
     imported.growth_policy = existing.growth_policy

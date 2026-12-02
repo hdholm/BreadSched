@@ -127,9 +127,6 @@ The rest of this file is unscheduled.
   provenance, re-import tests, and explicit disclosure of anything that cannot be
   represented. (Moving a book to GnuCash as a new GnuCash book is done.)
 
-- **GnuCash import fidelity found by moving to GnuCash.** Read a split's reconcile
-  date on import, and read a schedule of two monthly rules (GnuCash's twice a month)
-  as twice a month rather than keeping it for inspection only.
 
 ### Storage, integrity, and recovery
 

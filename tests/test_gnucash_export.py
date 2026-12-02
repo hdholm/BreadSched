@@ -83,8 +83,7 @@ def _transactions(db: DbSQLite) -> dict[str, tuple]:
                     split.memo,
                     split.action,
                     split.reconcile,
-                    # BreadSched's GnuCash import does not read reconcile dates, so
-                    # GnuCash's own reading below checks the one written.
+                    split.reconcile_date,
                 )
                 for split in item.splits
                 if not split.importer_added
@@ -317,15 +316,18 @@ def test_a_breadsched_book_carries_everything_gnucash_holds(db, tmp_path):
     assert bought.enter_date is not None
 
     moved, kept = _schedules(again), _schedules(db)
-    for name in ("Rent", "Every other week", "Month end", "Second Tuesday",
-                 "Insurance", "Car tax", "Mortgage"):  # fmt: skip
+    # Twice a month goes to GnuCash as its two monthly rules (checked in GnuCash
+    # below) and comes back as twice a month.
+    for name in ("Rent", "Every other week", "Pay", "Month end", "Second Tuesday",
+                 "Insurance", "Car tax", "Mortgage", "Groceries"):  # fmt: skip
         assert moved[name] == kept[name], name
-    # GnuCash writes twice a month as two monthly rules (checked in GnuCash below);
-    # BreadSched's import keeps such a schedule as GnuCash had it, for inspection.
-    assert moved["Pay"][-1] == kept["Pay"][-1]
-    # An estimate is a disabled scheduled transaction GnuCash never enters, and a
-    # schedule's future change is the amount in force at its next date.
-    assert moved["Groceries (estimate)"][4] is False
+    assert again.get_scheduled(next(
+        item.handle for item in db.iter_scheduled() if item.name == "Pay"
+    )).unsupported_reason == ""  # fmt: skip
+    # An estimate is a disabled scheduled transaction GnuCash never enters (checked
+    # in GnuCash below), which comes back as the estimate; a schedule's future
+    # change is the amount in force at its next date.
+    assert next(item for item in again.iter_scheduled() if item.name == "Groceries").placeholder
     assert {amount for _name, amount, _memo in moved["Gym"][-1]} == {Money("35"), Money("-35")}
     assert "Estimates: 1 (written as disabled scheduled transactions" in result.left_out[0]
     assert "Schedules with future changes: 1 (GnuCash gets" in result.left_out[1]
@@ -389,3 +391,146 @@ def test_what_only_breadsched_has_is_listed(db, book, tmp_path):
         "and planning choices)"
     ]
     assert result.summary().startswith(f"{result.accounts} accounts")
+
+
+# -------------------------------------------------- after moving: back again
+
+
+_ADD_IN_GNUCASH = r"""
+import sys
+from datetime import date
+from gnucash import GncNumeric, Session, SessionOpenMode, Split, Transaction
+
+path, debit, credit, amount, description = sys.argv[1:6]
+session = Session(f"xml://{path}", SessionOpenMode.SESSION_NORMAL_OPEN)
+try:
+    book = session.book
+    root = book.get_root_account()
+    table = book.get_table()
+    usd = table.lookup("CURRENCY", "USD")
+    txn = Transaction(book)
+    txn.BeginEdit()
+    txn.SetCurrency(usd)
+    txn.SetDate(20, 12, 2026)
+    txn.SetDescription(description)
+    cents = int(round(float(amount) * 100))
+    for name, sign in ((debit, 1), (credit, -1)):
+        split = Split(book)
+        split.SetParent(txn)
+        split.SetAccount(root.lookup_by_full_name(name))
+        split.SetValue(GncNumeric(sign * cents, 100))
+        split.SetAmount(GncNumeric(sign * cents, 100))
+    txn.CommitEdit()
+    session.save()
+finally:
+    session.end()
+"""
+
+
+def _add_in_xml(path: Path, debit: str, credit: str, amount: str, description: str) -> str:
+    """Enter a transaction in an exported book as GnuCash writes one, without GnuCash."""
+    import gzip
+    import uuid
+
+    text = gzip.decompress(path.read_bytes()).decode("utf-8")
+    guid = uuid.uuid4().hex
+    cents = int(round(float(amount) * 100))
+
+    def split(account: str, value: int) -> str:
+        return (
+            f'<trn:split><split:id type="guid">{uuid.uuid4().hex}</split:id>'
+            f"<split:reconciled-state>n</split:reconciled-state>"
+            f"<split:value>{value}/100</split:value><split:quantity>{value}/100</split:quantity>"
+            f'<split:account type="guid">{account}</split:account></trn:split>'
+        )
+
+    block = (
+        f'<gnc:transaction version="2.0.0"><trn:id type="guid">{guid}</trn:id>'
+        "<trn:currency><cmdty:space>CURRENCY</cmdty:space><cmdty:id>USD</cmdty:id></trn:currency>"
+        "<trn:date-posted><ts:date>2026-12-20 10:59:00 +0000</ts:date></trn:date-posted>"
+        "<trn:date-entered><ts:date>2026-12-20 12:00:00 +0000</ts:date></trn:date-entered>"
+        f"<trn:description>{description}</trn:description><trn:splits>"
+        f"{split(debit, cents)}{split(credit, -cents)}</trn:splits></gnc:transaction>\n"
+    )
+    marker = (
+        "<gnc:template-transactions>" if "<gnc:template-transactions>" in text else "</gnc:book>"
+    )
+    path.write_bytes(gzip.compress(text.replace(marker, block + marker, 1).encode("utf-8")))
+    return guid
+
+
+def _moved_and_extended(db: DbSQLite, tmp_path: Path, *, in_gnucash: bool) -> Path:
+    """Export ``db``, then enter a new transaction in the new GnuCash book."""
+    import subprocess
+
+    from test_gnucash_writeback_real import _gnucash_python
+
+    exported = tmp_path / "moved.gnucash"
+    export_gnucash_book(db, exported)
+    checking = next(a for a in db.iter_accounts() if a.name == "Checking")
+    rent = next(a for a in db.iter_accounts() if a.name == "Rent")
+    if not in_gnucash:
+        _add_in_xml(exported, rent.handle, checking.handle, "42.50", "Entered after moving")
+        return exported
+    python = _gnucash_python()
+    if python is None:
+        gnucash_report(exported)  # fails where GnuCash is required (CI's GnuCash job)
+        pytest.skip("GnuCash's Python bindings are not installed")
+    names = [
+        db.full_name(rent).replace(":", "."),
+        db.full_name(checking).replace(":", "."),
+    ]
+    done = subprocess.run(
+        [python, "-c", _ADD_IN_GNUCASH, str(exported), *names, "42.50", "Entered after moving"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stderr
+    return exported
+
+
+@pytest.mark.parametrize("in_gnucash", [False, True], ids=["xml", "gnucash"])
+def test_a_book_moved_to_gnucash_imports_back_with_what_was_entered_there(db, tmp_path, in_gnucash):
+    """Moved to GnuCash and used there, the book imports back: into the BreadSched
+    book it came from, every transaction and schedule it had is unchanged and the
+    new one is added; into a new book, everything comes, the estimate as an
+    estimate."""
+    from breadsched.gen.engine import ledger
+
+    handles = _household(db)
+    checking, rent = handles["checking"], handles["rent"]
+    _schedule(
+        db, "Rent", Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
+        [ScheduledSplit(rent, Money("1800")), ScheduledSplit(checking, Money("-1800"))],
+    )  # fmt: skip
+    groceries = _schedule(
+        db, "Groceries", Recurrence(PeriodType.WEEK, start=date(2026, 1, 2)),
+        [ScheduledSplit(rent, Money("150")), ScheduledSplit(checking, Money("-150"))],
+    )  # fmt: skip
+    groceries.placeholder = True
+    with db.transaction("estimate") as txn:
+        db.commit_scheduled(groceries, txn)
+    transactions = _transactions(db)
+    schedules = {item.handle: item.serialize() for item in db.iter_scheduled()}
+    balance = ledger.balance_amount(db, checking).value
+
+    exported = _moved_and_extended(db, tmp_path, in_gnucash=in_gnucash)
+
+    found = import_book(db, ImportBook(source=str(exported), notify=False))
+    assert found.value is not None, found.errors
+    result = found.value.result
+    assert (result.transactions_new, result.transactions_refreshed, result.skipped) == (1, 0, 0)
+    assert result.transactions_unchanged == len(transactions)
+    # The reconciled purchase is not held for review: nothing about it changed.
+    assert result.transactions_held == 0
+    assert {key: _transactions(db)[key] for key in transactions} == transactions
+    [entered] = [item for item in db.iter_transactions() if item.handle not in transactions]
+    assert (entered.description, entered.post_date) == ("Entered after moving", date(2026, 12, 20))
+    assert ledger.balance_amount(db, checking).value == balance - Money("42.50")
+    assert {item.handle: item.serialize() for item in db.iter_scheduled()} == schedules
+
+    fresh = _imported(exported)
+    assert len(list(fresh.iter_transactions())) == len(transactions) + 1
+    kinds = {item.name: item.placeholder for item in fresh.iter_scheduled()}
+    assert kinds == {"Rent": False, "Groceries": True}

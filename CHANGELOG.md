@@ -8,8 +8,23 @@ GitHub releases.
 
 ## Unreleased
 
+- **An estimate can be made a commitment.** Choosing **Commitment** as a schedule's
+  Kind in its editor did not take effect for an estimate suggested from history: its
+  history evidence, which only an estimate keeps, made the save fail with "Check the
+  historical-estimate amounts". The evidence now goes with the estimate it no longer
+  is, in the desktop and the browser, and choosing the Kind checks the form again at
+  once, as every other field does.
+- **GnuCash imports keep more.** A reconciled split's reconcile date comes with it,
+  and a schedule GnuCash saved as two monthly rules (its twice a month) is imported
+  as twice a month, to plan and post, instead of only to inspect. A schedule's kind
+  (estimate or commitment) is kept across re-imports.
+- **A book moved to GnuCash imports back.** Imported into the BreadSched book it came
+  from, after working in GnuCash, every transaction and schedule it had is unchanged
+  (none is held for review) and what was entered in GnuCash is added; each estimate
+  comes back as that estimate.
+
 - **Move to GnuCash.** A book can be written as a new GnuCash book, to switch to
-  GnuCash: **File → Move to a New GnuCash Book…** in the desktop, **Move to GnuCash**
+  GnuCash: **File → Export to a New GnuCash Book…** in the desktop, **Move to GnuCash**
   on the browser's Import page, or `breadsched export BOOK FILE --format gnucash`.
   The book is written as GnuCash writes its own (compressed XML) and holds everything
   GnuCash has a place for: every account with its type, currency or security, code,

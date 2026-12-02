@@ -46,6 +46,7 @@ from ...gen.lib.money import Money
 from ...gen.lib.recurrence import PeriodType, Recurrence, WeekendAdjust, add_months
 from ...gen.lib.scheduled import ScheduledTransaction
 from ...gen.lib.transaction import ReconcileState, Split, Transaction
+from ..importer.gnucash_common import ESTIMATE_SUFFIX, first_on_day
 
 __all__ = ["GnuCashBookExport", "GnuCashExportError", "export_gnucash_book"]
 
@@ -695,7 +696,7 @@ class _Writer:
         recurrence = schedule.recurrence
         start = _recurrence_start(recurrence)
         enabled = schedule.enabled and not schedule.placeholder and not schedule.unsupported_reason
-        name = f"{schedule.name} (estimate)" if schedule.placeholder else schedule.name
+        name = f"{schedule.name}{ESTIMATE_SUFFIX}" if schedule.placeholder else schedule.name
         lines = [
             '<gnc:schedxaction version="2.0.0">',
             f'  <sx:id type="guid">{_guid(schedule.handle)}</sx:id>',
@@ -746,7 +747,7 @@ class _Writer:
                 recurrence.second_day_of_month or 15,
             ):
                 period = "end of month" if day == -1 else "month"
-                rules.append((period, recurrence.interval, _first_on_day(recurrence.start, day)))
+                rules.append((period, recurrence.interval, first_on_day(recurrence.start, day)))
         elif recurrence.period is PeriodType.MONTH and recurrence.day_of_month == -1:
             rules.append(("end of month", recurrence.interval, _recurrence_start(recurrence)))
         else:
@@ -850,12 +851,6 @@ def _plain_amount(value: Money) -> str:
     return format(value.to_decimal().normalize(), "f")
 
 
-def _first_on_day(start: date, day: int) -> date:
-    """The first date on or after ``start`` on day ``day`` of a month (-1 the last)."""
-    found = add_months(start, 0, day=day)
-    return found if found >= start else add_months(start, 1, day=day)
-
-
 def _recurrence_start(recurrence: Recurrence) -> date:
     """The first date the rule fires on, as GnuCash takes a rule's day from its start."""
     if recurrence.period in (PeriodType.MONTH, PeriodType.YEAR) and recurrence.day_of_month:
@@ -870,7 +865,7 @@ def _recurrence_start(recurrence: Recurrence) -> date:
         return found
     if recurrence.period is PeriodType.SEMI_MONTH:
         day = recurrence.day_of_month or recurrence.start.day
-        return _first_on_day(recurrence.start, day)
+        return first_on_day(recurrence.start, day)
     return recurrence.start
 
 

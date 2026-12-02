@@ -688,7 +688,9 @@ class BreadSchedApplication(Gtk.Application):
             self._report("Open a book before moving it to GnuCash.")
             return
         stem = Path(self.book_path).stem if self.book_path else "book"
-        dialog = Gtk.FileDialog(title="Move to a new GnuCash book", initial_name=f"{stem}.gnucash")
+        dialog = Gtk.FileDialog(
+            title="Export to a new GnuCash book", initial_name=f"{stem}.gnucash"
+        )
 
         def on_saved(file_dialog, result) -> None:
             try:
@@ -1201,7 +1203,7 @@ def build_menu_model(actions_menu: ActionsMenu | None = None) -> Gio.Menu:
     transfer.append("Import CSV _Statement…", "app.import-csv")
     transfer.append("_Write Changes to GnuCash…", "app.gnucash-writeback")
     transfer.append("_Export Transactions…", "app.export")
-    transfer.append("_Move to a New GnuCash Book…", "app.export-gnucash")
+    transfer.append("_Export to a New GnuCash Book…", "app.export-gnucash")
     file_menu.append_section(None, transfer)
     safety = Gio.Menu()
     safety.append("_Back Up Current Book…", "app.backup")

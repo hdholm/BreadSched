@@ -485,7 +485,9 @@ estimates belong in Plan and Projection and are not presented as bills already d
 **Suggest** (Suggest Estimates from History) creates reviewable estimate drafts. It
 never writes a schedule directly. Review the inferred account, purpose, amount,
 cadence, dates, seasonal profile, and evidence, then save or cancel. Accepted
-estimates retain their evidence as provenance. The evidence names the versioned
+estimates retain their evidence as provenance. An accepted estimate can still be
+made a commitment by choosing that **Kind** in its editor; it then no longer
+carries the evidence, which described the estimate it began as. The evidence names the versioned
 inference rules used for anomaly handling, cadence, trend, seasonality, confidence,
 and funding selection, so a later rule revision does not disguise how an older
 suggestion was produced.
@@ -2450,6 +2452,14 @@ missing without changing anything you set in BreadSched. An occurrence you enter
 in GnuCash, without its schedule, is not linked to it, as in GnuCash, where Since
 Last Run would still offer it.
 
+GnuCash has no twice-a-month rule: its editor saves one as two monthly rules (the
+1st and the 15th, say, or a day and the month's end). BreadSched imports such a pair
+as twice a month, to plan and post like any other schedule; any other set of
+several rules is kept as GnuCash had it, to inspect but not to plan or post. A
+reconciled split's reconcile date comes with it, unless you reconciled the split in
+BreadSched, whose date it keeps. The kind of a schedule (estimate or commitment) is
+BreadSched's own, so importing the book again keeps the one you chose.
+
 GnuCash books saved as SQLite by GnuCash before 2.6.10 stored each date as local
 midnight in UTC. BreadSched reads those dates as the calendar day you entered,
 including in time zones ahead of UTC, where an earlier BreadSched placed them a day
@@ -2559,6 +2569,14 @@ scheduled transaction named "(estimate)", which GnuCash keeps but never enters. 
 book that came from GnuCash goes back with GnuCash's own identities for every
 account and transaction. Only the book's owner may write it, and your BreadSched
 book is not changed; keep it until you are settled in GnuCash.
+
+The new book imports back into BreadSched like any GnuCash book, so you can also
+keep working in GnuCash and bring what you enter there back: imported into the
+BreadSched book it came from, every account, transaction, and schedule it had is
+recognized as unchanged (a reconciled transaction is not held for review), what you
+entered in GnuCash is added, and each estimate comes back as that estimate, under
+its own name, with its future changes and skipped dates. Imported into a new book,
+the "(estimate)" schedules become estimates again.
 
 ### Review GnuCash changes to reconciled transactions
 

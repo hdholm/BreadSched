@@ -16269,7 +16269,7 @@ def test_any_date_lists_the_nearest_transactions_first(app, window, populated_bo
 
 
 class TestMovingToGnuCash:
-    """File → Move to a New GnuCash Book: the exporter breadlet, through the book server."""
+    """File → Export to a New GnuCash Book: the exporter breadlet, through the book server."""
 
     def test_the_book_is_written_as_a_gnucash_book_and_what_is_left_out_said(
         self, app, window, populated_book, tmp_path, monkeypatch
@@ -16277,7 +16277,7 @@ class TestMovingToGnuCash:
         from breadsched.gen.services.imports import ImportBook, import_book
 
         assert _menu_labels(app.get_menubar())["app.export-gnucash"] == (
-            "_Move to a New GnuCash Book…"
+            "_Export to a New GnuCash Book…"
         )
         app.open_book(populated_book)
         assert app.actions["export-gnucash"].get_enabled() is True
@@ -16325,3 +16325,37 @@ class TestBreadletPackages:
         assert PluginManager.instance().get(REPORT, "hello") is None
         assert not any(source.startswith("added:") for _name, _kind, source in tab.listed())
         dialog.close()
+
+
+class TestScheduleKind:
+    """Field report: changing a schedule's Kind in its editor did not take effect, so
+    an estimate could not become a commitment. One suggested from history kept the
+    evidence for its draft, which only an estimate may carry, so saving it as a
+    commitment was refused; and choosing the kind did not check the form again."""
+
+    def test_an_estimate_from_history_becomes_a_commitment_and_back(self, app, window, tmp_path):
+        from breadsched.gen.sample_book import create_sample_book
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+
+        path = tmp_path / "kinds.breadsched"
+        create_sample_book(path, as_of=date.today())
+        app.open_book(str(path))
+        estimate = next(item for item in app.db.iter_scheduled() if item.placeholder)
+        estimate.estimate_evidence = {"months": 12, "source": "history"}
+        with app.db.transaction("evidence") as txn:
+            app.db.commit_scheduled(estimate, txn)
+
+        dialog = ScheduleDialog(window, app.db, source=app.db.get_scheduled(estimate.handle))
+        dialog.status.set_text("stale")
+        dialog.kind.set_selected(0)
+        # Choosing the kind checked the form again.
+        assert dialog.status.get_text() == "" and dialog.save_button.get_sensitive()
+        dialog._on_save(None)
+        assert dialog.status.get_text() == ""
+        stored = app.db.get_scheduled(estimate.handle)
+        assert stored.placeholder is False and stored.estimate_evidence is None
+
+        dialog = ScheduleDialog(window, app.db, source=stored)
+        dialog.kind.set_selected(1)
+        dialog._on_save(None)
+        assert app.db.get_scheduled(estimate.handle).placeholder is True

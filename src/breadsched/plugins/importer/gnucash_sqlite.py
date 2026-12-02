@@ -22,13 +22,16 @@ from ...gen.utils.logs import get_logger
 from .gnucash_common import (
     ImportResult,
     ImportSink,
+    SourceRule,
     balance_template_splits,
     money_from_pair,
     open_gnucash_sqlite,
     parse_gnc_date,
     parse_gnc_sql_posting_date,
     preserve_breadsched_schedule_state,
+    reconcile_date_of,
     recurrence_interval,
+    twice_a_month,
 )
 
 __all__ = ["import_book", "read_accounts", "read_transactions", "PERIOD_MAP"]
@@ -497,6 +500,10 @@ def _import_transactions(conn: sqlite3.Connection, sink: ImportSink, report=None
                 "memo": row["memo"] or "",
                 "action": row["action"] or "",
                 "reconcile": row["reconcile_state"],
+                "reconcile_date": reconcile_date_of(
+                    row["reconcile_state"],
+                    row["reconcile_date"] if "reconcile_date" in row.keys() else None,
+                ),
             }
         )
     source_notes = (
@@ -567,6 +574,22 @@ def _import_transactions(conn: sqlite3.Connection, sink: ImportSink, report=None
         )
 
 
+def _source_rule(row: sqlite3.Row) -> SourceRule:
+    """One ``recurrences`` row as a rule; an unreadable one matches no pattern."""
+    try:
+        start = parse_gnc_sql_posting_date(row["recurrence_period_start"])
+    except ValueError:
+        start = date.min
+    keys = row.keys()
+    weekend = row["recurrence_weekend_adjust"] if "recurrence_weekend_adjust" in keys else None
+    return SourceRule(
+        period=(row["recurrence_period_type"] or "").lower(),
+        mult=int(row["recurrence_mult"] or 0),
+        start=start,
+        weekend=_WEEKEND_MAP.get(weekend or "none", WeekendAdjust.NONE),
+    )
+
+
 def _import_scheduled(conn: sqlite3.Connection, sink: ImportSink, db: DbSQLite, txn) -> None:
     """Read ``schedxactions`` plus the template transactions they point at."""
     if not (_table_exists(conn, "schedxactions") and _table_exists(conn, "recurrences")):
@@ -623,7 +646,11 @@ def _import_scheduled(conn: sqlite3.Connection, sink: ImportSink, db: DbSQLite, 
             remind_days=(row["adv_notify"] if "adv_notify" in row.keys() else 0) or 0,
         )
         sched.last_posted = _last_occurrence(row)
-        if len(recurrences) > 1:
+        twice = twice_a_month([_source_rule(item) for item in recurrences])
+        if twice is not None:
+            twice.end, twice.count = sched.recurrence.end, sched.recurrence.count
+            sched.recurrence = twice
+        elif len(recurrences) > 1:
             sched.source_recurrence = [dict(item) for item in recurrences]
             sched.unsupported_reason = (
                 "GnuCash schedules containing multiple recurrence rules are not supported"

@@ -219,6 +219,8 @@ class ScheduleDialog(BoundedWindow):
             ]
         )
         basics.add("Kind", self.kind)
+        # Choosing the kind checks the form again, as every other field does.
+        self.kind.connect("notify::selected", self._validate)
 
         # What every posting carries, as a transaction's Entry page has them.
         self.num_entry = Gtk.Entry(placeholder_text="Cheque or reference")

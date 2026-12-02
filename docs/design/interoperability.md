@@ -270,7 +270,8 @@ BreadSched with that view and produces one operation per transaction:
   number, split account, value, quantity, memo, action, or added or removed
   splits, unless a GnuCash split of the transaction is reconciled (`y`) or in a
   lot, when only reconcile state may change. A removed split's slots go with it.
-- **reconcile state** `n`/`c`/`y`; the reconcile date is set when a split becomes
+- **reconcile state** `n`/`c`/`y` (imported with GnuCash's reconcile date, except
+  for a split BreadSched reconciled, which keeps its own); the reconcile date is set when a split becomes
   `y`.
 - **delete**: a GUID in this book's inventory that BreadSched no longer has,
   unless it was skipped on import (it was never here), reconciled in GnuCash, or in
@@ -340,7 +341,7 @@ is the **New GnuCash book** exporter breadlet (`gnucash-book`); the book server'
 `gnucash_book` (OWNER, as write-back is) runs it into a temporary folder and returns
 `gen.services.gnucash_export.GnuCashBookFile`: the bytes in base64, so every
 transport carries them as text, the counts written, and `left_out`. GTK (**File →
-Move to a New GnuCash Book…**), the browser (Import's **Move to GnuCash**,
+Export to a New GnuCash Book…**), the browser (Import's **Move to GnuCash**,
 `GET /api/gnucash/book`), the command line (`breadsched export BOOK FILE --format
 gnucash [--replace]`), and `GET /api/v1/gnucash/book` all reach it that way, and each
 saves the file where its person chooses, on that person's computer.
@@ -393,10 +394,16 @@ commodity, code, description, notes, placeholder, and hidden), and BreadSched's
 import of it to match the book; for a book with every kind of account, a security
 with prices, a foreign currency, and a schedule of each recurrence, it also has
 GnuCash save a copy (`scripts/gnucash_book_report.py --resave`) and requires every
-scheduled transaction, formula, price, and commodity in it. BreadSched's GnuCash
-import does not read a split's reconcile date, so GnuCash's reading checks that
-one. The CI job **GnuCash write-back in real GnuCash** runs these with
-`BREADSCHED_REQUIRE_GNUCASH`.
+scheduled transaction, formula, price, and commodity in it, and checks the split's
+reconcile date as GnuCash reads it. A moved book imports back: into the BreadSched
+book it came from, after a transaction is entered in it (by GnuCash itself where its
+bindings are installed, else written into the XML), every transaction and schedule
+is unchanged, none is held for review, and only the new transaction is added; into
+a new book, every transaction comes and the estimate is an estimate. Two importer
+rules make that so: a BreadSched transaction in the book's currency (stored with
+none named) is not changed by GnuCash naming it, and a note written in BreadSched
+that the source now has word for word is not counted as a change. The CI job
+**GnuCash write-back in real GnuCash** runs these with `BREADSCHED_REQUIRE_GNUCASH`.
 
 ## Statement formats
 
