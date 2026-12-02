@@ -71,6 +71,10 @@ keeping the report already shown.
   same way; their own windows remain for their interactive controls.
 - Dashboard: **Spending this month** (the ring for the current month) and **Income
   and spending** for the last six months, shown until the household hides them.
+- Exporters: **Transactions as CSV**, **Projection as CSV**, and **New GnuCash book**
+  (`gnucash-book`, `plugins/export/gnucash_book`), which the book server's
+  `gnucash_book` runs to move a book to GnuCash (see
+  [Interoperability](interoperability.md#moving-to-gnucash)).
 
 A range starting before the book's first month starts with that month
 (`plan_bounds`), since the Plan refuses a range before the book's history. Periods
@@ -148,16 +152,45 @@ the whole as its total row.
 
 ## Add-ons
 
-An add-on is an installed Python package naming a `register(manager)` function under
-the `breadsched.breadlets` entry-point group. `load_installed` calls each into a
-scratch registry first, so a package that raises registers nothing and is reported
-(`PluginManager.problems`, listed by every interface) rather than stopping the
-application; what a package registers is marked with its source. Nothing is loaded
-from a data folder or a file found on disk: an application whose job is reading
-other people's financial documents does not execute code found beside them, and a
-package is something the person chose to install.
+An add-on is a Python package naming a `register(manager)` function under the
+`breadsched.breadlets` entry-point group. It reaches BreadSched one of two ways:
+installed into BreadSched's own Python (`pip install`; `load_installed`, source
+`installed: NAME`), or **added** from its wheel file for this computer account
+(`gen.plug._store`; source `added: NAME VERSION`), which needs no Python of one's own
+and works however BreadSched was installed. Each entry point is called into a
+scratch registry first (`register_point`), so a package that raises registers
+nothing and is reported (`PluginManager.problems`, listed by every interface) rather
+than stopping the application.
+
+Adding and removing packages: `add_package(wheel, replace=False)` refuses a file
+that is not a wheel, is not pure Python, would write outside its folder, unpacks to
+more than `MOST_BYTES` (64 MiB), names no `breadsched.breadlets` entry point, or
+takes a module name already in use; it then unpacks the wheel beside the store,
+loads it once on its own (`_trial`, which afterwards forgets its modules so they
+load again from where the package is kept), and keeps it only if it loaded and
+registered a breadlet. Each kept package is a folder in `store_directory()`
+(`breadlets` in BreadSched's data folder) and a line in its `added.json` (name,
+version, breadlets, the wheel's name and SHA-256, the day added). `load_added` loads
+them after the built-in and installed breadlets, each folder last on the import
+path; `remove_package(name)` deletes the folder and the line and forgets its
+modules; `PluginManager.reload()` rebuilds the registry after either. Built-in
+breadlets are not removable. Each refusal carries a stable `code` and a sentence.
+
+The desktop's **Preferences → Breadlets** (`dialogs.breadlet_settings`) lists every
+breadlet with its kind and source and the added packages, each with **Remove**, and
+**Add Breadlet Package…** chooses a `.whl`; it adds a newer version over an older
+one and redraws the Dashboard. The command line has `breadsched breadlets [list]`,
+`breadlets add WHEEL [--replace]`, and `breadlets remove NAME`. The browser lists the
+same (`GET /api/breadlets` carries `packages`) on the Reports page and says where
+packages are added; it never adds one (see [Security](security.md)). Nothing is
+loaded from a folder a person did not add a checked package to: an application
+whose job is reading other people's financial documents does not execute code found
+beside them.
 
 Tests: `tests/test_breadlets.py` (registry, options, add-on loading, the ring, the
 shipped reports, Dashboard settings, the web routes and refusals, the command line),
+`tests/test_breadlet_packages.py` (adding, replacing, refusing, and removing
+packages, built by `tests/breadlet_fixtures.make_wheel`), `TestBreadletPackages` in
+`tests/test_gui.py` and `tests/test_cli.py`,
 `TestBreadletReports` and `TestDashboardIsHome` in `tests/test_gui.py`, and the
 Reports and Dashboard tests in `tests/test_web_browser.py`.

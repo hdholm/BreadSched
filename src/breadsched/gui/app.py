@@ -251,6 +251,7 @@ class BreadSchedApplication(Gtk.Application):
             ("reports", self.on_reports, None),
             ("fsa-claims", self.on_fsa_claims, None),
             ("gnucash-writeback", self.on_gnucash_writeback, None),
+            ("export-gnucash", self.on_export_gnucash, None),
             ("open-default", self.on_open_default, None),
             ("undo", self.on_undo, "<Control>z"),
             ("redo", self.on_redo, "<Control><Shift>z"),
@@ -297,6 +298,7 @@ class BreadSchedApplication(Gtk.Application):
             "open-report",
             "fsa-claims",
             "gnucash-writeback",
+            "export-gnucash",
             "export",
             "backup",
             "verify",
@@ -348,6 +350,7 @@ class BreadSchedApplication(Gtk.Application):
             "open-report",
             "fsa-claims",
             "gnucash-writeback",
+            "export-gnucash",
             "export",
             "backup",
             "verify",
@@ -677,6 +680,44 @@ class BreadSchedApplication(Gtk.Application):
         dialog = GnuCashWritebackDialog(self.props.active_window, self.db)
         dialog.present()
         return dialog
+
+    def on_export_gnucash(self, *_args) -> None:
+        """Write the whole book as a new GnuCash book (the New GnuCash book exporter
+        breadlet, through the book server), and say what only BreadSched had."""
+        if self.db is None:
+            self._report("Open a book before moving it to GnuCash.")
+            return
+        stem = Path(self.book_path).stem if self.book_path else "book"
+        dialog = Gtk.FileDialog(title="Move to a new GnuCash book", initial_name=f"{stem}.gnucash")
+
+        def on_saved(file_dialog, result) -> None:
+            try:
+                file = file_dialog.save_finish(result)
+            except GLib.Error:
+                return
+            self.export_gnucash_to(file.get_path())
+
+        dialog.save(self.props.active_window, None, on_saved)
+
+    def export_gnucash_to(self, path: str) -> str:
+        """Write the new GnuCash book to ``path`` (the save dialog has asked before
+        replacing a file); returns what the person is told."""
+        from ..api import ApiError
+        from ..api.local import book_server
+
+        assert self.db is not None
+        try:
+            found = book_server(self.db).gnucash_book()
+            found.save(path, replace=True)
+        except (ApiError, OSError) as exc:
+            message = f"Could not write the GnuCash book: {exc}"
+        else:
+            message = f"Wrote a new GnuCash book to {path}: {found.summary()}."
+            if found.left_out:
+                message += "\n\nGnuCash has no place for these, so they were left out:\n"
+                message += "\n".join(f"• {line}" for line in found.left_out)
+        self._report(message)
+        return message
 
     def on_undo(self, *_args) -> None:
         if self.db is not None:
@@ -1160,6 +1201,7 @@ def build_menu_model(actions_menu: ActionsMenu | None = None) -> Gio.Menu:
     transfer.append("Import CSV _Statement…", "app.import-csv")
     transfer.append("_Write Changes to GnuCash…", "app.gnucash-writeback")
     transfer.append("_Export Transactions…", "app.export")
+    transfer.append("_Move to a New GnuCash Book…", "app.export-gnucash")
     file_menu.append_section(None, transfer)
     safety = Gio.Menu()
     safety.append("_Back Up Current Book…", "app.backup")

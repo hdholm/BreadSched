@@ -2933,3 +2933,36 @@ def test_scheduled_lists_and_pending_bills_choose_and_order_the_same_columns(pag
     shown = headers(table)
     assert shown.index("Kind") == shown.index("Annual") - 1
     assert shown[-1] == "Last paid"
+
+
+def test_move_to_gnucash_saves_a_new_gnucash_book(page, served, tmp_path):
+    """Import's Move to GnuCash downloads the whole book as a new GnuCash book and
+    lists what only BreadSched has."""
+    db, _httpd = served
+    _nav(page, "Import")
+    panel = page.locator(".gnucash-export")
+    panel.wait_for()
+    with page.expect_download() as caught:
+        panel.get_by_role("button", name="Save as a new GnuCash book…").click()
+    download = caught.value
+    assert download.suggested_filename.endswith(".gnucash")
+    saved = tmp_path / download.suggested_filename
+    download.save_as(saved)
+    assert saved.read_bytes()[:2] == b"\x1f\x8b"
+    panel.locator(".left-out li").first.wait_for()
+    assert "In every book:" in panel.locator(".left-out").inner_text()
+    transactions = len(list(db.iter_transactions()))
+    assert f"{transactions} transactions" in panel.get_by_role("status").inner_text()
+
+
+def test_reports_lists_every_breadlet_and_says_where_packages_are_added(page, served):
+    """Reports' Breadlets lists every breadlet and the added packages, to read; a
+    package is added on the computer that runs BreadSched, never from the browser."""
+    _nav(page, "Reports")
+    panel = page.locator("details.breadlets")
+    panel.wait_for()
+    panel.locator("summary").click()
+    assert panel.get_by_role("cell", name="New GnuCash book").count() == 1
+    assert "Edit → Preferences → Breadlets" in panel.inner_text()
+    assert "None added." in panel.inner_text()
+    assert panel.get_by_role("button", name="Add").count() == 0

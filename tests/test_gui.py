@@ -14642,7 +14642,7 @@ class TestPreferences:
             dialog.notebook.get_tab_label_text(dialog.notebook.get_nth_page(index))
             for index in range(dialog.notebook.get_n_pages())
         ]
-        assert tabs == ["General", "Dashboard"]
+        assert tabs == ["General", "Dashboard", "Breadlets"]
         # Without a book the tab says why it is empty.
         assert dialog.dashboard is None
         assert "Open a book" in dialog.notebook.get_nth_page(1).get_label()
@@ -16266,3 +16266,62 @@ def test_any_date_lists_the_nearest_transactions_first(app, window, populated_bo
         assert paid.handle in {link.transaction for link, _when, _label in shown}
     finally:
         dialog.destroy()
+
+
+class TestMovingToGnuCash:
+    """File → Move to a New GnuCash Book: the exporter breadlet, through the book server."""
+
+    def test_the_book_is_written_as_a_gnucash_book_and_what_is_left_out_said(
+        self, app, window, populated_book, tmp_path, monkeypatch
+    ):
+        from breadsched.gen.services.imports import ImportBook, import_book
+
+        assert _menu_labels(app.get_menubar())["app.export-gnucash"] == (
+            "_Move to a New GnuCash Book…"
+        )
+        app.open_book(populated_book)
+        assert app.actions["export-gnucash"].get_enabled() is True
+        reported = []
+        monkeypatch.setattr(app, "_report", reported.append)
+        target = tmp_path / "moved.gnucash"
+        message = app.export_gnucash_to(str(target))
+        assert reported == [message]
+        assert message.startswith(f"Wrote a new GnuCash book to {target}")
+        assert "In every book:" in message
+        moved = DbSQLite.create_memory()
+        assert import_book(moved, ImportBook(source=str(target), notify=False)).value is not None
+        assert len(list(moved.iter_transactions())) == len(list(app.db.iter_transactions()))
+
+
+class TestBreadletPackages:
+    """Edit → Preferences → Breadlets: every breadlet, and adding and removing packages."""
+
+    def test_a_package_is_added_listed_and_removed_at_once(self, app, window, tmp_path):
+        from breadlet_fixtures import make_wheel
+
+        from breadsched.gen.plug import REPORT, PluginManager, added_packages
+
+        dialog = app.on_preferences()
+        tab = dialog.breadlets
+        titles = [dialog.notebook.get_tab_label_text(dialog.notebook.get_nth_page(index))
+                  for index in range(dialog.notebook.get_n_pages())]  # fmt: skip
+        assert "Breadlets" in titles
+        listed = tab.listed()
+        assert ("New GnuCash book", "Exporter", "built in") in listed
+        try:
+            message = tab.add(make_wheel(tmp_path))
+            assert message == "Added hello-breadlet 1.0."
+            assert ("Hello", "Report", "added: hello-breadlet 1.0") in tab.listed()
+            assert PluginManager.instance().get(REPORT, "hello") is not None
+            # A newer version replaces it; a file that is not a package is refused.
+            assert tab.add(make_wheel(tmp_path, version="1.1")) == "Added hello-breadlet 1.1."
+            notes = tmp_path / "notes.txt"
+            notes.write_text("not a wheel")
+            assert "not a Python wheel" in tab.add(notes)
+            assert tab.status.has_css_class("negative")
+        finally:
+            for package in added_packages():
+                assert tab.remove(package.name).startswith("Removed hello-breadlet")
+        assert PluginManager.instance().get(REPORT, "hello") is None
+        assert not any(source.startswith("added:") for _name, _kind, source in tab.listed())
+        dialog.close()

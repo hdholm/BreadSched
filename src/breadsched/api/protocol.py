@@ -114,6 +114,7 @@ from ..gen.services.dashboard_config import DashboardSettings, SaveDashboardConf
 from ..gen.services.entry_input import EntryAccount, EntryAmount, ReadEntryTrade
 from ..gen.services.exchange_rates import CurrencyChoice, SaveExchangeRate
 from ..gen.services.expense_explorer import ExpenseExplorer
+from ..gen.services.gnucash_export import GnuCashBookFile
 from ..gen.services.gnucash_writeback import ApplyWriteback, WritebackApplied, WritebackPlan
 from ..gen.services.historical_estimates import (
     AcceptedEstimate,
@@ -1003,6 +1004,13 @@ class BookApi(Protocol):
     def apply_writeback(self, request: ApplyWriteback) -> WritebackApplied:
         """Write the chosen previewed changes to GnuCash, after a backup, and prove
         they read back as BreadSched has them."""
+        ...
+
+    # ---------------------------------------------------- moving to GnuCash
+
+    def gnucash_book(self) -> GnuCashBookFile:
+        """The book as a new GnuCash book (the New GnuCash book exporter breadlet):
+        its bytes, what it holds, and what only BreadSched has; changes nothing."""
         ...
 
     # ------------------------------------------------------- dashboard settings

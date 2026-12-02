@@ -8,6 +8,33 @@ GitHub releases.
 
 ## Unreleased
 
+- **Move to GnuCash.** A book can be written as a new GnuCash book, to switch to
+  GnuCash: **File → Move to a New GnuCash Book…** in the desktop, **Move to GnuCash**
+  on the browser's Import page, or `breadsched export BOOK FILE --format gnucash`.
+  The book is written as GnuCash writes its own (compressed XML) and holds everything
+  GnuCash has a place for: every account with its type, currency or security, code,
+  description, notes, and placeholder and hidden flags; every currency and security,
+  and every price; every transaction with its number, dates, description, notes,
+  linked document, and each split's memo, action, amounts, and reconcile mark and
+  date; and every scheduled transaction with its recurrence, dates, settings, and
+  each leg's amount or formula. A book that came from GnuCash goes back with
+  GnuCash's own identities. What only BreadSched has (the plan, jars, scenarios,
+  savings goals, FSA claims, reimbursables, tags, a schedule's future changes, and
+  more) is listed, with how much of it the book has, and not written; an estimate
+  becomes a disabled scheduled transaction. Only the book's owner may do it, and the
+  BreadSched book is not changed. Each change is tested by opening the new book in
+  GnuCash itself.
+- **Add and remove breadlets.** A breadlet someone publishes as a Python wheel can be
+  added for your computer account in **Edit → Preferences → Breadlets → Add Breadlet
+  Package…** or with `breadsched breadlets add FILE`, and removed there or with
+  `breadsched breadlets remove NAME`; its breadlets appear, or go, at once. A package
+  is checked first (pure Python, every file in its own folder, naming a breadlet,
+  replacing no module already in use) and loaded once on its own, and refused if it
+  does not load. The Breadlets tab and `breadsched breadlets` list every breadlet
+  with where it came from (built in, installed with `pip`, or added), and the
+  browser lists them under Reports but never adds one, since that would run its code
+  on the computer serving it.
+
 ## 2026.12.2.0
 
 The seventeenth beta, published as a GitHub pre-release; its Windows installer and Linux

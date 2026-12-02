@@ -859,6 +859,18 @@ def breadlets_json(plugins: Any, today: date, problems: Any = ()) -> dict[str, A
     }
 
 
+def added_package_json(package: Any) -> dict[str, Any]:
+    """One added breadlet package (``gen.plug.AddedPackage``)."""
+    return {
+        "name": package.name,
+        "version": package.version,
+        "breadlets": list(package.breadlets),
+        "file": package.file,
+        "sha256": package.sha256,
+        "added": package.added,
+    }
+
+
 # ------------------------------------------------------- card statement payment
 
 

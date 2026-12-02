@@ -51,6 +51,7 @@ from .fsa_claim_resource import (
     fsa_claims,
 )
 from .fsa_resource import fsa_claim_links_accept, fsa_dashboard
+from .gnucash_export_resource import gnucash_book
 from .gnucash_writeback_resource import (
     gnucash_writeback,
     gnucash_writeback_apply,
@@ -238,6 +239,7 @@ from .v1_resource import (
     fsa_claim_standing_get,
     fsa_claim_store,
     fsa_claims_get,
+    gnucash_book_get,
     goal_allocate,
     goal_close,
     goal_delete,
@@ -631,6 +633,7 @@ GET_ROUTES: dict[str, GetRoute] = {
     "/api/due-review": _without_query(due_review),
     "/api/verify": _without_query(verify),
     "/api/gnucash/writeback": gnucash_writeback,
+    "/api/gnucash/book": gnucash_book,
     "/api/receivables": receivables,
     "/api/savings-goals": savings_goals,
     "/api/guide": guide,
@@ -903,6 +906,7 @@ V1_ROUTES: tuple[tuple[str, str, Callable[..., object]], ...] = (
     ("GET", "/securities", securities_get),
     ("POST", "/security-prices", security_price_save),
     ("GET", "/dashboard", dashboard_get),
+    ("GET", "/gnucash/book", gnucash_book_get),
     ("GET", "/gnucash/writeback", writeback_get),
     ("POST", "/gnucash/writeback", writeback_apply),
     ("GET", "/gnucash/writeback/settings", writeback_settings_get),

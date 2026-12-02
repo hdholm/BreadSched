@@ -127,6 +127,7 @@ from ..gen.services.dashboard_config import DashboardSettings, SaveDashboardConf
 from ..gen.services.entry_input import EntryAccount, EntryAmount, ReadEntryTrade
 from ..gen.services.exchange_rates import CurrencyChoice, SaveExchangeRate
 from ..gen.services.expense_explorer import ExpenseExplorer
+from ..gen.services.gnucash_export import GnuCashBookFile
 from ..gen.services.gnucash_writeback import ApplyWriteback, WritebackApplied, WritebackPlan
 from ..gen.services.historical_estimates import (
     AcceptedEstimate,
@@ -1420,6 +1421,9 @@ class HttpBookClient:
         return from_data(SavedSecurityPrice, found, "saved")
 
     # ------------------------------------------------------ GnuCash write-back
+
+    def gnucash_book(self) -> GnuCashBookFile:
+        return from_data(GnuCashBookFile, self._call("GET", "/gnucash/book"))
 
     def writeback_preview(self) -> WritebackPlan:
         return from_data(WritebackPlan, self._call("GET", "/gnucash/writeback"))

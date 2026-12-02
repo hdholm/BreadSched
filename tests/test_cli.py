@@ -115,6 +115,26 @@ class TestExport:
         assert result["rows"] == 4
         assert "Opening balance" in out_file.read_text()
 
+    def test_export_writes_a_new_gnucash_book_and_says_what_is_left_out(
+        self, capsys, stocked, tmp_path
+    ):
+        out_file = tmp_path / "moved.gnucash"
+        result = run_json(capsys, "export", stocked, str(out_file), "--format", "gnucash")
+        assert (result["transactions"], result["output"]) == (2, str(out_file))
+        assert result["left_out"][-1].startswith("In every book:")
+        assert out_file.read_bytes()[:2] == b"\x1f\x8b"
+        # It never writes over a file without being told to.
+        code = main(["export", stocked, str(out_file), "--format", "gnucash"])
+        assert code != 0 and "already exists" in capsys.readouterr().err
+        assert (
+            run_json(capsys, "export", stocked, str(out_file), "--format", "gnucash", "--replace")[
+                "transactions"
+            ]
+            == 2
+        )
+        code = main(["export", stocked, str(out_file), "--format", "gnucash", "--start", "2026-01"])
+        assert code != 0 and "CSV export" in capsys.readouterr().err
+
 
 class TestGnuCashSubcommands:
     def test_info_reports_the_container_format(self, capsys, gnucash_sqlite_path):
@@ -351,3 +371,31 @@ class TestBackupAndRestore:
         code, _ = run(capsys, "restore", backup, destination, "--overwrite")
         assert code == 0
         assert Path(str(destination) + ".pre-restore.bak").exists()
+
+
+class TestBreadletPackages:
+    def test_a_package_is_added_listed_and_removed(self, capsys, tmp_path):
+        from breadlet_fixtures import make_wheel
+
+        from breadsched.gen.plug import PluginManager
+
+        wheel = make_wheel(tmp_path)
+        try:
+            added = run_json(capsys, "breadlets", "add", str(wheel))
+            assert (added["name"], added["breadlets"]) == ("hello-breadlet", ["report:hello"])
+            listed = run_json(capsys, "breadlets", "--kind", "report")
+            assert [item["name"] for item in listed["packages"]] == ["hello-breadlet"]
+            assert any(
+                item["source"] == "added: hello-breadlet 1.0" for item in listed["breadlets"]
+            )
+            # Adding it again is refused unless it is to replace it.
+            assert main(["breadlets", "add", str(wheel)]) != 0
+            assert "already added" in capsys.readouterr().err
+            assert run_json(capsys, "breadlets", "add", str(wheel), "--replace")["version"] == "1.0"
+        finally:
+            removed = run_json(capsys, "breadlets", "remove", "hello-breadlet")
+            PluginManager.reload()
+        assert removed["name"] == "hello-breadlet"
+        assert run_json(capsys, "breadlets")["packages"] == []
+        assert main(["breadlets", "remove", "hello-breadlet"]) != 0
+        assert "not an added package" in capsys.readouterr().err

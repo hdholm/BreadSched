@@ -374,7 +374,14 @@ breadsched export household.breadsched october.csv --account "Assets:Checking" \
 
 `gnucash` reads a GnuCash book (`info`, `accounts`, or `transactions`, with
 `--account GUID`) without importing it or needing GnuCash installed. `export` writes
-a book's transactions as CSV, optionally for one account and a date range.
+a book's transactions as CSV, optionally for one account and a date range. With
+`--format gnucash` it writes the whole book as a new GnuCash book instead, and lists
+what it left out (see [Move to GnuCash](#move-to-gnucash)); it does not replace an
+existing file unless you add `--replace`:
+
+```bash
+breadsched export household.breadsched household.gnucash --format gnucash
+```
 
 To write your changes back to the imported GnuCash book, close it in GnuCash first,
 then preview and write chosen transactions or all:
@@ -425,7 +432,10 @@ for the rules.
 ### Run a report
 
 Reports, Dashboard items, importers, and exporters are all *breadlets*. `breadlets`
-lists them with the options each report takes; `report` runs one on a book:
+lists them with the options each report takes and where each came from, then the
+added breadlet packages; `breadlets add FILE` and `breadlets remove NAME` add and
+remove a package (see [Add and remove breadlets](#add-and-remove-breadlets));
+`report` runs one on a book:
 
 ```bash
 breadsched breadlets --kind report
@@ -1678,7 +1688,8 @@ schedules, or saved Plan settings.
 ## Reports and breadlets
 
 A *breadlet* is a small plug-in that shows or moves a book's information: a report,
-an item on the Dashboard, an importer, or an exporter. Every report breadlet reads
+an item on the Dashboard, an importer, or an exporter (such as **New GnuCash book**,
+which [moves a book to GnuCash](#move-to-gnucash)). Every report breadlet reads
 the book through the same book server as the rest of BreadSched, so it shows
 exactly what your role in the book allows, and it describes its output once (its
 headings, notes, charts and tables) for the desktop, the browser, the command line
@@ -1707,9 +1718,25 @@ spending** for the last six months. A range that starts before the book's first 
 starts with that month. Foreign-currency activity without an exchange rate for its
 date is left out of both, and the report says so.
 
-An add-on breadlet is a Python package installed beside BreadSched that registers
-its breadlets under the `breadsched.breadlets` entry point. BreadSched never loads a
-breadlet from a data folder or a downloaded file. How to reach Reports is in the
+### Add and remove breadlets
+
+Anyone can write a breadlet and publish it as a Python package (a *wheel*, a `.whl`
+file) that registers it under the `breadsched.breadlets` entry point. Add one you
+trust on the computer that runs BreadSched: **Edit → Preferences → Breadlets → Add
+Breadlet Package…** in the desktop ([desktop](guide/desktop.md#breadlets)), or
+`breadsched breadlets add FILE` (`--replace` for a newer version). It is kept for
+your computer account and its breadlets appear at once, marked *added*; **Remove**
+(or `breadsched breadlets remove NAME`) takes them away. Adding a breadlet runs its
+code, as installing a program does, so BreadSched first checks that the package only
+adds breadlets: it must be pure Python, keep every file in its own folder, name a
+breadlet, and not replace a module BreadSched or Python already uses, and it is
+loaded once on its own and kept only if it loads. A package installed into
+BreadSched's own Python (with `pip`) is listed as *installed* and removed with
+`pip`. The breadlets shipped with BreadSched are *built in* and cannot be removed.
+The browser lists every breadlet and added package but never adds one
+([browser](guide/web.md#breadlets)), since that would run code on the computer
+serving it. A package that fails to load is named, and the rest of BreadSched
+carries on. How to reach Reports is in the
 [Desktop guide](guide/desktop.md#reports-and-breadlets), the
 [Browser guide](guide/web.md#reports-and-breadlets), and
 [Run a report](#run-a-report) on the command line.
@@ -2503,6 +2530,35 @@ wrote it. BreadSched then reads the book back to confirm GnuCash will see exactl
 what you have, and restores the copy if anything fails. Changes you did not choose
 stay as they are in BreadSched and are offered again next time. Each release is
 tested by opening written books in GnuCash itself.
+
+### Move to GnuCash
+
+To switch from BreadSched to GnuCash, write the book as a new GnuCash book
+([desktop](guide/desktop.md#move-to-gnucash), [browser](guide/web.md#move-to-gnucash),
+[command line](#import-export-and-gnucash)). It is written as GnuCash writes its own
+books (compressed XML), so GnuCash opens it with **File → Open**, and it holds
+everything GnuCash has a place for:
+
+- every account, with its type, currency or security, code, description, notes, and
+  whether it is a placeholder or hidden, and anything else GnuCash kept on an
+  account you imported from it;
+- every currency and security, with its exchange and quote source, and every price;
+- every transaction, with its number, dates, description, notes, a linked document,
+  and each split's memo, action, amount, quantity, and reconcile mark and date; and
+- every scheduled transaction, with how often it repeats, its start, end or count,
+  the last date entered, whether it is enabled or entered automatically, its advance
+  and reminder days, and each split's account, memo, and amount or formula.
+
+What GnuCash has no place for is left out, and BreadSched lists it, with how much of
+it this book has, when it writes the file: the plan and its matches, jars, scenarios,
+savings goals, FSA claims, reimbursable expenses, the Dashboard, tags, a card's
+payment settings or a loan's terms, each account's kind and planning settings,
+reconciliation statements, and a schedule's future changes (GnuCash gets the amounts
+in force at its next date) and skipped dates. An estimate becomes a disabled
+scheduled transaction named "(estimate)", which GnuCash keeps but never enters. A
+book that came from GnuCash goes back with GnuCash's own identities for every
+account and transaction. Only the book's owner may write it, and your BreadSched
+book is not changed; keep it until you are settled in GnuCash.
 
 ### Review GnuCash changes to reconciled transactions
 

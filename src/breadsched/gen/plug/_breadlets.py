@@ -16,8 +16,10 @@ which validates it once for all of them.
 
 Breadlets shipped with BreadSched register in ``register_builtins``. A separately
 installed Python package can add more by naming a ``register(manager)`` function
-under the ``breadsched.breadlets`` entry-point group; nothing is ever loaded from a
-data folder.
+under the ``breadsched.breadlets`` entry-point group, installed into BreadSched's
+Python or added from a wheel file (``_store``: Preferences → Breadlets, or
+``breadsched breadlets add``). Nothing is loaded from a folder a person did not add
+a checked package to.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ __all__ = [
     "load_installed",
     "month_end",
     "month_start",
+    "register_point",
     "resolve_options",
 ]
 
@@ -177,18 +180,25 @@ def load_installed(manager, entry_points: Callable[[], object] | None = None) ->
     found = entry_points() if entry_points else metadata.entry_points(group=ENTRY_POINT_GROUP)
     problems: list[LoadProblem] = []
     for point in found:  # type: ignore[attr-defined]
-        source = f"installed: {getattr(point, 'name', point)}"
-        trial = type(manager)()
-        try:
-            point.load()(trial)
-        except Exception as error:  # noqa: BLE001 - a broken add-on must not stop the app
-            log.warning("breadlet package %s failed to load: %s", source, error)
-            problems.append(LoadProblem(str(getattr(point, "name", point)), str(error)))
-            continue
-        for plugin in trial.all():
-            plugin.source = source
-            manager.register(plugin)
+        problem = register_point(manager, point, f"installed: {getattr(point, 'name', point)}")
+        if problem is not None:
+            problems.append(problem)
     return problems
+
+
+def register_point(manager, point, source: str) -> LoadProblem | None:
+    """Let one entry point's ``register(manager)`` register its breadlets, each
+    marked as from ``source``; a failure is returned, and nothing it registered kept."""
+    trial = type(manager)()
+    try:
+        point.load()(trial)
+    except Exception as error:  # noqa: BLE001 - a broken add-on must not stop the app
+        log.warning("breadlet package %s failed to load: %s", source, error)
+        return LoadProblem(str(getattr(point, "name", point)), str(error))
+    for plugin in trial.all():
+        plugin.source = source
+        manager.register(plugin)
+    return None
 
 
 #: Every kind of breadlet, in the order interfaces list them.

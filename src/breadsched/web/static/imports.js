@@ -314,7 +314,43 @@ async function showImport() {
         "Review held GnuCash changes…")),
     el("div", { class:"panel panel-pad-16" }, form, result),
     await csvImportPanel(),
-    await writebackPanel());
+    await writebackPanel(),
+    gnucashExportPanel());
+}
+
+// Move to GnuCash: the whole book as a new GnuCash book (the New GnuCash book
+// exporter breadlet, through the book server; the owner's), saved as a download,
+// with what only BreadSched has listed. The book itself is not changed.
+function gnucashExportPanel() {
+  const status = el("p", { class:"note", role:"status" });
+  const leftOut = el("ul", { class:"left-out" });
+  const button = el("button", { class:"action", type:"button", onclick: async () => {
+    button.disabled = true;
+    status.textContent = "Writing the GnuCash book…";
+    try {
+      const data = await get("/api/gnucash/book");
+      const bytes = Uint8Array.from(atob(data.content), (char) => char.charCodeAt(0));
+      const link = el("a", { href:URL.createObjectURL(new Blob([bytes],
+        { type:"application/gzip" })), download:data.name });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      status.textContent = `Saved ${data.name}: ${data.summary}.`
+        + (data.left_out.length ? " GnuCash has no place for these, so they were left out:" : "");
+      leftOut.replaceChildren(...data.left_out.map((line) => el("li", {}, line)));
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  } }, "Save as a new GnuCash book…");
+  return el("div", { class:"panel panel-pad-16 gnucash-export" },
+    helpHeading("Move to GnuCash", "move-to-gnucash"),
+    el("p", { class:"note" }, "Writes everything GnuCash has a place for (accounts, "
+      + "commodities, prices, transactions, and scheduled transactions) as a new GnuCash "
+      + "book that GnuCash opens as its own. What only BreadSched has is listed, not "
+      + "written. Only the book's owner may do this; the book itself is not changed."),
+    el("div", { class:"toolbar" }, button), status, leftOut);
 }
 
 async function writebackPanel() {

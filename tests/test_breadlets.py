@@ -407,6 +407,33 @@ class TestWeb:
             "dashboard",
         }
 
+    def test_added_packages_are_listed_but_never_added_from_the_web(self, web, tmp_path):
+        """A breadlet package runs code as the host's account, so the browser only
+        reads the list: no route adds or removes one."""
+        from breadlet_fixtures import make_wheel
+
+        from breadsched.gen.plug import PluginManager, add_package, remove_package
+
+        status, listed = web("/api/breadlets")
+        assert status == 200 and listed["packages"] == []
+        add_package(make_wheel(tmp_path))
+        try:
+            PluginManager.reload()
+            status, listed = web("/api/breadlets")
+            assert [(item["name"], item["breadlets"]) for item in listed["packages"]] == [
+                ("hello-breadlet", ["report:hello"])
+            ]
+            assert {"name": "Hello", "source": "added: hello-breadlet 1.0"}.items() <= next(
+                item for item in listed["breadlets"] if item["id"] == "hello"
+            ).items()
+        finally:
+            remove_package("hello-breadlet")
+            PluginManager.reload()
+        from breadsched.web.resources import GET_ROUTES, POST_ROUTES, V1_ROUTES
+
+        paths = [*GET_ROUTES, *POST_ROUTES, *(path for _method, path, _handler in V1_ROUTES)]
+        assert not [path for path in paths if "package" in path or path.endswith("/breadlets/add")]
+
     def test_a_report_runs_with_its_options(self, web):
         status, found = web("/api/breadlet?id=spending-by-category&start=2026-02-01&end=2026-02-28")
         assert status == 200

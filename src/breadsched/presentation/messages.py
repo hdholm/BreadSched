@@ -268,6 +268,11 @@ _SERVICE_MESSAGES = {
         "The GnuCash book changed since it was last imported; import it again first"
     ),
     "writeback.source.locked": "GnuCash has the book open; close it in GnuCash first",
+    "gnucash_export.unavailable": "The New GnuCash book exporter breadlet is not installed",
+    "gnucash_export.no_currency": "The book has no currency to give GnuCash",
+    "gnucash_export.no_root": "The book has no root account",
+    "gnucash_export.exists": "A file already has that name",
+    "gnucash_export.failed": "The GnuCash book could not be written",
     "writeback.source.conflict": (
         "The GnuCash book no longer matches the preview; nothing was written"
     ),

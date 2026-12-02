@@ -167,6 +167,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def cmd_export(args: argparse.Namespace) -> int:
     from ..plugins.export.csv_export import export_transactions
 
+    if getattr(args, "format", "csv") == "gnucash":
+        return _export_gnucash(args)
+
     db = open_book(args.book, "r")
     try:
         account = resolve_account(db, args.account).handle if args.account else None
@@ -181,6 +184,36 @@ def cmd_export(args: argparse.Namespace) -> int:
         return 0
     finally:
         db.close()
+
+
+def _export_gnucash(args: argparse.Namespace) -> int:
+    """The whole book as a new GnuCash book, through the book server (its owner's)."""
+    if args.account or args.start or args.end:
+        raise CommandError("--account, --start and --end are for a CSV export")
+    target = Path(args.output)
+    if target.exists() and not args.replace:
+        raise CommandError(f"{target} already exists; give --replace to replace it")
+    with book_api(args, "r") as book:
+        found = book.gnucash_book()
+    found.save(target, replace=args.replace)
+    lines = [f"Wrote a new GnuCash book to {target}: {found.summary()}"]
+    if found.left_out:
+        lines.append("Left out, as GnuCash has no place for them:")
+        lines.extend(f"  {line}" for line in found.left_out)
+    emit(
+        {
+            "output": str(target),
+            "accounts": found.accounts,
+            "transactions": found.transactions,
+            "schedules": found.schedules,
+            "prices": found.prices,
+            "commodities": found.commodities,
+            "left_out": list(found.left_out),
+        },
+        args,
+        "\n".join(lines),
+    )
+    return 0
 
 
 def cmd_attachment_folders(args: argparse.Namespace) -> int:
@@ -486,11 +519,23 @@ def register(add: AddCommand) -> None:
     guide.add_argument("--list", action="store_true", help="list the parts")
     guide.set_defaults(func=cmd_guide)
 
-    export = add("export", "Export transactions as CSV")
+    export = add(
+        "export",
+        "Export transactions as CSV, or the whole book as a new GnuCash book (--format gnucash)",
+    )
     export.add_argument("output")
-    export.add_argument("--account")
-    export.add_argument("--start")
-    export.add_argument("--end")
+    export.add_argument(
+        "--format",
+        choices=("csv", "gnucash"),
+        default="csv",
+        help="csv: one row per split; gnucash: a new GnuCash book, to move to GnuCash",
+    )
+    export.add_argument("--account", help="CSV only: one account's transactions")
+    export.add_argument("--start", help="CSV only: from this date")
+    export.add_argument("--end", help="CSV only: through this date")
+    export.add_argument(
+        "--replace", action="store_true", help="GnuCash only: replace an existing file"
+    )
     export.set_defaults(func=cmd_export)
 
     folders = add(
