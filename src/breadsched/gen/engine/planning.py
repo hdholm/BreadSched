@@ -93,6 +93,9 @@ class PlannedSplit:
     planning_flow: PlanningFlowKind | None = None
     investment_activity: InvestmentActivityKind | None = None
     amount_source: str = ""
+    #: Whether a formula computes the amount (a loan's ``ipmt`` or ``ppmt``), so
+    #: Projection grows only the fixed legs beside it (an escrow payment).
+    formula: bool = False
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -336,6 +339,7 @@ def _scheduled_event(
             leg.split.planning_flow,
             leg.split.investment_activity,
             leg.source,
+            bool(leg.split.formula),
         )
         for leg in schedule.legs_at(when)
     )
@@ -424,6 +428,7 @@ def remainder_event(event: PlannedEvent) -> PlannedEvent | None:
                 split.planning_flow,
                 split.investment_activity,
                 "what remains of the occurrence",
+                split.formula,
             )
             for split in event.expected_splits
         ),
@@ -492,6 +497,7 @@ def _scenario_schedule_event(
             leg.split.planning_flow,
             leg.split.investment_activity,
             leg.source,
+            bool(leg.split.formula),
         )
         for leg in schedule.legs_at(when)
     )

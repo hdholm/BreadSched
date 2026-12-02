@@ -761,6 +761,60 @@ class TestMonthlyStateLedger:
         assert january.net_worth == opening_net_worth - Money("1150")
         assert january.ledger.reconciles()
 
+    def test_formula_mortgage_grows_only_its_fixed_escrow_leg(self, db, book):
+        """An imported loan payment: ``ipmt`` and ``ppmt`` formulas, a fixed escrow
+        leg, and the bank paying the rest. Expense inflation grows the escrow; the
+        loan's legs stay as the loan computes them; the bank pays the difference."""
+        escrow = Account(name="Escrow", atype=AccountType.ESCROW, parent=book.assets)
+        mortgage = Account(name="Mortgage", atype=AccountType.LOAN, parent=book.liabilities)
+        loan = "rate / 12 : i : 360 : principal : 0 : 0"
+        payment = ScheduledTransaction(
+            name="Mortgage payment",
+            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 15)),
+            splits=[
+                ScheduledSplit(mortgage.handle, formula=f"ppmt({loan})"),
+                ScheduledSplit(book.utilities, formula=f"ipmt({loan})"),
+                ScheduledSplit(escrow.handle, Money("450")),
+                ScheduledSplit(
+                    book.checking, formula="-(pmt(rate / 12 : 360 : principal : 0 : 0)) - 450"
+                ),
+            ],
+        )
+        payment.variables = {"rate": "0.06", "principal": "320000"}
+        with db.transaction("Mortgage example") as txn:
+            db.add_account(escrow, txn)
+            db.add_account(mortgage, txn)
+            db.add_transaction(
+                Transaction.simple(
+                    date(2025, 12, 31), "Opening cash", book.checking, book.opening, "500000"
+                ),
+                txn,
+            )
+            db.add_scheduled(payment, txn)
+
+        result = projection.project(
+            db,
+            Scenario(
+                name="Inflation",
+                start=date(2026, 1, 1),
+                years=2,
+                assumptions=flat_assumptions(expense_inflation="0.10"),
+            ),
+        )
+        first, second = result.rows[0], result.rows[12]
+        scheduled = payment.legs_at(date(2027, 1, 15))
+        principal, interest, _escrow, paid = (leg.value.quantize(100) for leg in scheduled)
+
+        assert first.ledger.holding_movements[escrow.handle] == Money("450")
+        # A year on, the escrow has grown with expense inflation, and only it.
+        assert second.ledger.holding_movements[escrow.handle] == Money("495")
+        assert second.debt_payments == principal
+        assert second.ledger.liability_interest.get(mortgage.handle, Money(0)) == Money(0)
+        assert second.expense == interest + Money("495")
+        # The bank leg pays the loan as computed plus the grown escrow.
+        assert second.cash_close - second.cash_open == paid - Money("45")
+        assert all(row.ledger.reconciles() for row in result.rows)
+
     def test_scenario_escrow_override_explains_a_negative_balance(self, db, book):
         escrow = Account(name="Escrow", atype=AccountType.ESCROW, parent=book.assets)
         draw = ScheduledTransaction(

@@ -59,6 +59,7 @@ from breadsched.gen.services import (
     TransactionSplitInput,
     build_fixed_schedule,
     build_formula_scenario_schedule,
+    build_formula_schedule,
     delete_account,
     delete_assumption_period,
     delete_scenario,
@@ -87,6 +88,7 @@ from breadsched.gen.services import (
     suppress_scenario_schedule,
     transaction_currency,
 )
+from breadsched.presentation.messages import service_error_message
 
 
 def _transaction_request(db, book, **changes) -> SaveTransaction:
@@ -941,7 +943,10 @@ def test_formula_requests_preserve_owned_structure_across_baseline_and_scenario(
     common = dict(
         name="Adjusted formula loan",
         recurrence=source.recurrence,
-        formulas={0: "payment + 25", 1: "-(payment + 25)"},
+        splits=(
+            ScheduledSplit(book.utilities, formula="payment + 25"),
+            ScheduledSplit(book.checking, formula="-(payment + 25)"),
+        ),
         variables={"payment": "100"},
         growth_policy=source.growth_policy,
         skipped=(),
@@ -978,6 +983,118 @@ def test_formula_requests_preserve_owned_structure_across_baseline_and_scenario(
     ]
 
 
+def test_a_formula_loan_payment_edits_its_fixed_escrow_leg(db, book):
+    """An imported loan payment's escrow is a fixed leg beside its ``ipmt`` and
+    ``ppmt`` formulas: it is edited with every other leg. A save whose legs do not
+    balance on the next occurrence is refused, saying by how much, and the stored
+    schedule is unchanged."""
+    loan = "rate / 12 : i : 360 : principal : 0 : 0"
+    pays = "-(pmt(rate / 12 : 360 : principal : 0 : 0))"
+    source = ScheduledTransaction(
+        name="Mortgage",
+        recurrence=Recurrence(period=PeriodType.MONTH, start=date(2026, 1, 15)),
+        splits=[
+            ScheduledSplit(book.card, formula=f"ppmt({loan})"),
+            ScheduledSplit(book.utilities, formula=f"ipmt({loan})"),
+            ScheduledSplit(book.savings, Money("450"), memo="Escrow"),
+            ScheduledSplit(book.checking, formula=f"{pays} - 450"),
+        ],
+    )
+    source.variables = {"rate": "0.06", "principal": "320000"}
+    with db.transaction("Loan fixture") as txn:
+        db.add_scheduled(source, txn)
+
+    def request(escrow: str, paid: str) -> FormulaScheduleInput:
+        return FormulaScheduleInput(
+            existing_handle=source.handle,
+            name="Mortgage",
+            recurrence=source.recurrence,
+            splits=(
+                ScheduledSplit(book.card, formula=f"ppmt({loan})"),
+                ScheduledSplit(book.utilities, formula=f"ipmt({loan})"),
+                ScheduledSplit(book.savings, Money(escrow), memo="Escrow"),
+                ScheduledSplit(book.checking, formula=f"{pays} - {paid}"),
+            ),
+            variables={"rate": "0.06", "principal": "320000"},
+            enabled=True,
+            auto_create=False,
+            placeholder=False,
+            growth_policy=source.growth_policy,
+        )
+
+    refused = save_formula_schedule(db, request("500", "450"))
+    assert [error.code for error in refused.errors] == ["schedule.formula.unbalanced"]
+    assert service_error_message(refused.errors[0]) == (
+        "The legs are out of balance by 50.00 on 2026-01-15"
+    )
+    unchanged = db.get_scheduled(source.handle)
+    assert [split.amount for split in unchanged.splits][2] == Money("450")
+
+    saved = save_formula_schedule(db, request("500", "500"))
+    assert saved.ok, saved.errors
+    stored = db.get_scheduled(source.handle)
+    assert stored.splits[2].amount == Money("500")
+    assert stored.splits[2].memo == "Escrow"
+    assert stored.splits[3].formula == f"{pays} - 500"
+    assert stored.splits[0].formula == f"ppmt({loan})"
+
+
+def test_formula_schedule_legs_are_checked_before_saving(db, book):
+    """Each leg is in an account that exists, a fixed leg is not zero, a formula
+    reads, and there are two legs at least."""
+    source = ScheduledTransaction(
+        name="Formula bill",
+        recurrence=Recurrence(period=PeriodType.MONTH, start=date(2026, 1, 1)),
+        splits=[
+            ScheduledSplit(book.utilities, formula="payment"),
+            ScheduledSplit(book.checking, formula="-payment"),
+        ],
+    )
+    source.variables = {"payment": "100"}
+    with db.transaction("Formula fixture") as txn:
+        db.add_scheduled(source, txn)
+
+    def codes(*splits: ScheduledSplit) -> list[str]:
+        result = build_formula_schedule(
+            db,
+            FormulaScheduleInput(
+                existing_handle=source.handle,
+                name="Formula bill",
+                recurrence=source.recurrence,
+                splits=splits,
+                variables={"payment": "100"},
+                enabled=True,
+                auto_create=False,
+                placeholder=False,
+                growth_policy=source.growth_policy,
+            ),
+        )
+        return [error.code for error in result.errors]
+
+    assert codes(ScheduledSplit(book.utilities, formula="payment")) == ["schedule.splits.too_few"]
+    assert codes(
+        ScheduledSplit("missing", formula="payment"),
+        ScheduledSplit(book.checking, formula="-payment"),
+    ) == ["schedule.account.not_found"]
+    assert codes(
+        ScheduledSplit(book.utilities, formula="payment"),
+        ScheduledSplit(book.groceries, Money(0)),
+        ScheduledSplit(book.checking, formula="-payment"),
+    ) == ["schedule.amount.zero"]
+    assert codes(
+        ScheduledSplit(book.utilities, formula="unknown + 1"),
+        ScheduledSplit(book.checking, formula="-payment"),
+    ) == ["schedule.formula.invalid"]
+    assert (
+        codes(
+            ScheduledSplit(book.utilities, formula="payment"),
+            ScheduledSplit(book.groceries, Money("20")),
+            ScheduledSplit(book.checking, formula="-payment - 20"),
+        )
+        == []
+    )
+
+
 def test_formula_scenario_construction_can_preview_unsaved_snapshots(db, book):
     source = ScheduledTransaction(
         name="Transient formula",
@@ -998,7 +1115,10 @@ def test_formula_scenario_construction_can_preview_unsaved_snapshots(db, book):
             source_schedule=source.handle,
             name="Transient preview",
             recurrence=source.recurrence,
-            formulas={0: "payment + 25", 1: "-(payment + 25)"},
+            splits=(
+                ScheduledSplit(book.utilities, formula="payment + 25"),
+                ScheduledSplit(book.checking, formula="-(payment + 25)"),
+            ),
             variables={"payment": "100"},
             growth_policy=source.growth_policy,
             source=source,
@@ -1037,7 +1157,10 @@ def test_a_scenarios_own_formula_estimate_saves_as_itself(db, book):
         source_schedule=None,
         name="Larger share sale",
         recurrence=current.recurrence,
-        formulas={0: "12 * 150", 1: "-(12 * 150)"},
+        splits=(
+            ScheduledSplit(book.checking, formula="12 * 150"),
+            ScheduledSplit(book.brokerage, formula="-(12 * 150)"),
+        ),
         variables={},
         growth_policy=current.growth_policy,
     )

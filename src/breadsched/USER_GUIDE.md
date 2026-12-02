@@ -1158,6 +1158,20 @@ the whole transaction to move 650, and `base + 25` adds 25. A formula schedule's
 variables, such as `principal`, may be used too, so a month's adjustment can follow
 an amount that changes over time.
 
+### A schedule with formula legs
+
+A schedule whose legs include formulas, such as a loan payment created here or
+imported from GnuCash (its `ipmt` and `ppmt` legs computing interest and principal
+from `period`), is edited on the same split grid as its versions: every leg's account,
+memo, and amount, a formula typed in either amount column and the rest fixed amounts,
+with its variables (`principal=320000; rate=0.06`) beside them. A mortgage's escrow is
+such a fixed leg: when the escrow changes, type its new amount and change the paying
+leg's formula to match, for example from `-(pmt(...)) - 450` to `-(pmt(...)) - 500`.
+**Save** is refused while the legs do not balance on the next occurrence to enter,
+and the editor says by how much; nothing is balanced for you
+([desktop](guide/desktop.md#scheduled-activity),
+[browser](guide/web.md#scheduled-activity)).
+
 A new version starts from what the schedule then is: a version from a date as the
 legs in force the day before; a month's as every leg `base * 1.0`, so it is the
 usual transaction until you type a factor (`base * 1.15` for 15% more that month);
@@ -1912,8 +1926,12 @@ Schedule and scenario events have a growth policy:
 - `income` applies the income-growth assumption;
 - `inflation` applies the expense-inflation assumption.
 
-Formula schedules are fixed by default in `auto`, while a mixed gross-to-net payroll
-schedule grows as one balanced event under income growth.
+A schedule with formula legs grows only its fixed legs: a loan payment's escrow grows
+(with expense inflation in `auto`) while its interest and principal legs stay as the
+loan computes them, and its paying leg (the bank account, or a card it is charged to)
+pays the difference, so the payment stays balanced. A leg in a liability account never
+grows. A mixed gross-to-net payroll schedule grows as one balanced event under income
+growth.
 
 ## Special household workflows
 

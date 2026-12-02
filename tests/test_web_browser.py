@@ -2966,3 +2966,59 @@ def test_reports_lists_every_breadlet_and_says_where_packages_are_added(page, se
     assert "Edit → Preferences → Breadlets" in panel.inner_text()
     assert "None added." in panel.inner_text()
     assert panel.get_by_role("button", name="Add").count() == 0
+
+
+def test_a_formula_loan_payments_escrow_leg_is_edited_on_the_split_grid(page, served):
+    """An imported loan payment's escrow is a fixed leg beside its ipmt and ppmt
+    formulas: it is changed on the split grid, and legs out of balance are refused,
+    saying by how much."""
+    from breadsched.gen.lib import (
+        Money,
+        PeriodType,
+        Recurrence,
+        ScheduledSplit,
+        ScheduledTransaction,
+    )
+
+    db, _httpd = served
+    expense = next(
+        a for a in db.iter_accounts() if a.account_class.value == "expense" and not a.placeholder
+    )
+    bank = next(a for a in db.iter_accounts() if a.atype.value == "BANK" and not a.placeholder)
+    loan = "rate / 12 : i : 360 : principal : 0 : 0"
+    pays = "-(pmt(rate / 12 : 360 : principal : 0 : 0))"
+    mortgage = ScheduledTransaction(
+        name="Browser mortgage",
+        recurrence=Recurrence(PeriodType.MONTH, start=date.today().replace(day=1)),
+        splits=[
+            ScheduledSplit(expense.handle, formula=f"ipmt({loan}) + ppmt({loan})"),
+            ScheduledSplit(expense.handle, Money("450"), memo="Escrow"),
+            ScheduledSplit(bank.handle, formula=f"{pays} - 450"),
+        ],
+    )
+    mortgage.variables = {"rate": "0.06", "principal": "320000"}
+    with db.transaction("Mortgage") as txn:
+        db.add_scheduled(mortgage, txn)
+
+    _nav(page, "Scheduled")
+    edit = page.get_by_role("button", name="Edit…")
+    page.locator("tr", has_text="Browser mortgage").filter(has=edit).first.locator(edit).click()
+    dialog = page.locator(".detail-dialog", has_text="Edit formula schedule")
+    legs = dialog.locator(".version-leg")
+    legs.nth(2).wait_for()
+    increase = legs.locator("input[aria-label='Increase']")
+    assert increase.nth(0).input_value() == f"ipmt({loan}) + ppmt({loan})"
+    assert increase.nth(1).input_value() == "450.00"
+    assert increase.nth(2).input_value() == f"{pays} - 450"
+
+    increase.nth(1).fill("500.00")
+    dialog.get_by_role("button", name="Save").click()
+    page.wait_for_selector("text=out of balance by 50.00")
+    assert db.get_scheduled(mortgage.handle).splits[1].amount == Money("450")
+
+    increase.nth(2).fill(f"{pays} - 500")
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="detached")
+    stored = db.get_scheduled(mortgage.handle)
+    assert (stored.splits[1].amount, stored.splits[1].memo) == (Money("500"), "Escrow")
+    assert stored.splits[2].formula == f"{pays} - 500"

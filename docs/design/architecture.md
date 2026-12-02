@@ -85,9 +85,12 @@ Fixed schedule editors submit ``FixedScheduleInput`` rather than assembling ledg
 splits themselves. The service resolves account roles and ledger signs, balances the
 funding leg, applies planning/investment classifications, preserves safe fields from
 the existing definition, and then invokes the mutation boundary. Formula editors
-submit only the indexed expressions, variables, recurrence, and ordinary metadata
-that formula ownership permits; the service clones all protected structure. Baseline
-and scenario editors use the same construction contracts.
+submit every leg (`FormulaScheduleInput.splits`: accounts, memos, fixed amounts,
+and formulas), the variables, recurrence, and ordinary metadata; the service checks
+the legs and their balance on the next occurrence and clones everything else.
+Baseline and scenario editors use the same construction contracts. A service error
+may carry named values its wording quotes (`ServiceError.details`), such as how far
+legs are out of balance.
 
 GTK account and schedule dialog constructors only orchestrate construction. Focused
 helpers snapshot eligible choices, build related control groups, and load initial or

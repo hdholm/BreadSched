@@ -720,8 +720,12 @@ parallel transaction models:
   server's transaction or schedule document operations). A schedule's lines start
   from its splits (`SplitSheet.schedule_lines`), are checked without a message
   (`SplitSheet.check`), and are saved as signed ledger amounts
-  (`FixedScheduleInput.ledger_splits`); a formula schedule shows its formula editor
-  instead of the grid. `dialogs/scenario_schedule_dialog.ScenarioScheduleDialog` is
+  (`FixedScheduleInput.ledger_splits`). A formula schedule's legs are on the same
+  grid as a version's (`VersionSheet`): a formula typed in an amount column, the
+  other legs fixed amounts, beside a **Formula variables** field; they are saved
+  as `FormulaScheduleInput.splits`, and the form says while it is typed how far
+  they are out of balance on the next occurrence. The browser's formula schedule
+  editor types its legs on the same leg grid as its versions (`legsEditor`). `dialogs/scenario_schedule_dialog.ScenarioScheduleDialog` is
   that editor with `POSTS` false, which leaves out what only a posting carries or
   needs (kind, number, notes, tags, documents, automatic posting, days in advance),
   and saves through the scenario schedule services; it has no form of its own.

@@ -106,6 +106,7 @@ class ScenarioScheduleDialog(ScheduleDialog):
     def _formula_request(self) -> FormulaScenarioScheduleInput:  # type: ignore[override]
         recurrence = self._recurrence()
         variables = self._formula_variables()
+        legs = self._formula_legs()
         assert recurrence is not None and variables is not None
         # The scenario's own formula estimate (no baseline) is saved as itself.
         return FormulaScenarioScheduleInput(
@@ -113,7 +114,7 @@ class ScenarioScheduleDialog(ScheduleDialog):
             source_schedule=self.baseline.handle if self.baseline is not None else None,
             name=self.name_entry.get_text().strip(),
             recurrence=recurrence,
-            formulas={index: entry.get_text() for index, entry in self._formula_entries},
+            splits=tuple(legs),
             variables=variables,
             growth_policy=_GROWTH_POLICIES[self.growth_policy.get_selected()][1],
             skipped=tuple(self._skipped(recurrence) or ()),

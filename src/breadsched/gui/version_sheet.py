@@ -50,7 +50,11 @@ def is_formula(text: str) -> bool:
 
 
 class VersionSheet(SplitSheet):
-    """The legs of one version, typed on the split grid; formulas allowed."""
+    """The legs of one version, typed on the split grid; formulas allowed. A formula
+    schedule's own legs are typed on it too (``schedule_dialog``)."""
+
+    #: What the legs are the legs of, as its messages name it.
+    NOUN = "version"
 
     def load(self, splits: list[ScheduledSplit]) -> None:
         """Show ``splits`` as lines: a fixed amount in the column its sign gives, a
@@ -198,7 +202,7 @@ class VersionSheet(SplitSheet):
                 )
             )
         if len(legs) < 2:
-            self._fail("A version needs at least two legs.", "transfer", 0)
+            self._fail(f"A {self.NOUN} needs at least two legs.", "transfer", 0)
             return None
         if all(not leg.formula for leg in legs):
             total = sum((leg.amount or Money(0) for leg in legs), Money(0))

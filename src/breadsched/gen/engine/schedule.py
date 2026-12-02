@@ -20,7 +20,6 @@ from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
 from ..lib.base import create_handle
 from ..lib.commodity import CommodityPrice
-from ..lib.formula import FormulaError, evaluate
 from ..lib.money import Money
 from ..lib.recurrence import PeriodType, Recurrence, add_months
 from ..lib.schedule_versions import ResolvedLeg
@@ -44,7 +43,7 @@ __all__ = [
     "ScheduleEditorMode",
     "ScheduleSplitProjection",
     "account_payment_definitions",
-    "apply_formula_inputs",
+    "apply_formula_legs",
     "already_posted",
     "delete_definition",
     "due_occurrences",
@@ -279,39 +278,27 @@ def schedule_edit_projection(
     )
 
 
-def apply_formula_inputs(
+def apply_formula_legs(
     db: DbSQLite,
     scheduled: ScheduledTransaction,
-    formulas: dict[int, str],
+    splits: list[ScheduledSplit],
     variables: dict[str, str],
 ) -> ScheduledTransaction:
-    """Clone a formula definition and replace only its validated formula inputs."""
+    """Clone a formula schedule with its legs and variables replaced.
+
+    Every leg is the editor's, as a register's splits are: its account, memo, and a
+    fixed amount or a formula, so a loan payment's escrow leg changes beside its
+    ``ipmt`` and ``ppmt`` formulas. The service checks the legs
+    (``services.schedules``); this refuses only a schedule that is not edited as
+    a formula schedule."""
     projection = schedule_edit_projection(db, scheduled)
     if projection.editability.mode is not ScheduleEditorMode.FORMULA:
         raise ValueError(
             projection.editability.reason or "this schedule is not editable with the formula editor"
         )
-    expected = set(projection.formula_split_indices)
-    if set(formulas) != expected:
-        raise ValueError("formula updates must include every formula split and no other fields")
-    checked_variables: dict[str, str] = {}
-    for name, value in variables.items():
-        if not name.isidentifier() or not isinstance(value, str) or not value.strip():
-            raise ValueError("formula variables must use identifier names and non-empty values")
-        try:
-            evaluate(value, {})
-        except (FormulaError, ValueError, ArithmeticError) as exc:
-            raise ValueError(f"formula variable {name!r} is invalid: {exc}") from exc
-        checked_variables[name] = value.strip()
-
     candidate = ScheduledTransaction.from_dict(scheduled.serialize())
-    candidate.variables = checked_variables
-    for index, expression in formulas.items():
-        if not isinstance(expression, str) or not expression.strip():
-            raise ValueError("formula expressions cannot be blank")
-        candidate.splits[index].formula = expression.strip()
-    if problem := candidate.formula_problem():
-        raise ValueError(f"formula expressions or variables are invalid ({problem})")
+    candidate.splits = [ScheduledSplit.from_dict(split.serialize()) for split in splits]
+    candidate.variables = dict(variables)
     return candidate
 
 

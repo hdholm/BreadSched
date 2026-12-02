@@ -5082,10 +5082,14 @@ class TestScheduleEntry:
         dialog = ScheduleDialog(window, app.db, source=source)
         assert dialog.save_button.get_visible() is True
         assert dialog.save_button.get_sensitive() is True
-        # Its formulas own its splits: no split grid, only the formula editor.
-        assert dialog.splits_panel.get_visible() is False
-        assert "formula 'base'" in dialog.details.get_text()
-        assert "base = 250" in dialog.details.get_text()
+        # Its legs are on the split grid, each formula in its amount column.
+        assert dialog.splits_panel.get_visible() is True
+        assert [(line.increase, line.decrease) for line in dialog.sheet.typed_lines()] == [
+            ("base", ""),
+            ("-base", ""),
+        ]
+        assert dialog.formula_variables_entry.get_text() == "base=250"
+        assert dialog.details.get_visible() is False
 
         dialog.name_entry.set_text("Updated formula schedule")
         dialog.start_entry.set_text("2026-02-01")
@@ -5119,10 +5123,10 @@ class TestScheduleEntry:
         source.variables = {"base": "100"}
 
         dialog = ScheduleDialog(window, app.db, source=source)
-        assert len(dialog._formula_entries) == 2
         dialog.formula_variables_entry.set_text("base=120; factor=2")
-        dialog._formula_entries[0][1].set_text("base * factor")
-        dialog._formula_entries[1][1].set_text("-(base * factor)")
+        dialog.splits_panel.type_line(0, increase="base * factor")
+        dialog.splits_panel.type_line(1, increase="-(base * factor)")
+        dialog._validate()
         assert dialog.save_button.get_sensitive() is True
 
         rebuilt = dialog.build()
@@ -5136,9 +5140,57 @@ class TestScheduleEntry:
             (bank.handle, Money("-240")),
         ]
 
-        dialog._formula_entries[0][1].set_text("unknown_name + 1")
+        dialog.splits_panel.type_line(0, increase="unknown_name + 1")
+        dialog._validate()
         assert dialog.save_button.get_sensitive() is False
         assert "formula" in dialog.status.get_text().lower()
+
+    def test_a_formula_loan_payment_edits_its_escrow_leg_on_the_split_grid(
+        self, app, window, populated_book
+    ):
+        """An imported loan payment's escrow is a fixed leg beside its ``ipmt`` and
+        ``ppmt`` formulas. It is changed on the split grid with the payment leg's
+        formula; legs out of balance are refused, saying by how much."""
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+
+        app.open_book(populated_book)
+        bank = app.db.get_account_by_name("Assets:Checking Account")
+        interest = app.db.get_account_by_name("Expenses:Rent")
+        escrow = app.db.get_account_by_name("Expenses:Groceries")
+        assert bank is not None and interest is not None and escrow is not None
+        loan = "rate / 12 : i : 360 : principal : 0 : 0"
+        pays = "-(pmt(rate / 12 : 360 : principal : 0 : 0))"
+        source = ScheduledTransaction(
+            name="Mortgage",
+            recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 15)),
+            splits=[
+                ScheduledSplit(interest.handle, formula=f"ipmt({loan}) + ppmt({loan})"),
+                ScheduledSplit(escrow.handle, Money("450"), memo="Escrow"),
+                ScheduledSplit(bank.handle, formula=f"{pays} - 450"),
+            ],
+        )
+        source.variables = {"rate": "0.06", "principal": "320000"}
+        with app.db.transaction("Mortgage") as txn:
+            app.db.add_scheduled(source, txn)
+
+        dialog = ScheduleDialog(window, app.db, source=app.db.get_scheduled(source.handle))
+        try:
+            assert dialog.sheet.typed_lines()[1].increase == "450.00"
+            dialog.splits_panel.type_line(1, increase="500.00")
+            dialog._validate()
+            assert dialog.save_button.get_sensitive() is False
+            assert "out of balance by 50.00" in dialog.status.get_text()
+
+            dialog.splits_panel.type_line(2, increase=f"{pays} - 500")
+            dialog._validate()
+            assert dialog.save_button.get_sensitive() is True, dialog.status.get_text()
+            dialog._on_save(None)
+        finally:
+            dialog.destroy()
+        stored = app.db.get_scheduled(source.handle)
+        assert (stored.splits[1].amount, stored.splits[1].memo) == (Money("500"), "Escrow")
+        assert stored.splits[2].formula == f"{pays} - 500"
+        assert stored.splits[0].formula == f"ipmt({loan}) + ppmt({loan})"
 
     def test_imported_loan_formula_dialog_is_bounded_and_resolves_period(
         self, app, window, populated_book, caplog
@@ -7006,16 +7058,21 @@ class TestDerivedPlanView:
         try:
             assert again._formula_mode
             again.name_entry.set_text("Weekly groceries, more")
-            for _index, entry in again._formula_entries:
-                entry.set_text("2 * 160")
-            assert again.save_button.get_sensitive() is True
+            again.splits_panel.type_line(0, increase="2 * 160")
+            again.splits_panel.type_line(1, decrease="2 * 160")
+            again._validate()
+            assert again.save_button.get_sensitive() is True, again.status.get_text()
             again._on_save(None)
         finally:
             again.destroy()
         (saved,) = app.db.get_scenario(scenario.handle).schedule_overrides
         assert saved.handle == estimate.handle and saved.source_schedule is None
         assert saved.name == "Weekly groceries, more"
-        assert [split.formula for split in saved.splits] == ["2 * 160", "2 * 160"]
+        # Arithmetic without a name is an amount, as on any split grid.
+        assert [(split.formula, split.amount) for split in saved.splits] == [
+            ("", Money("320")),
+            ("", Money("-320")),
+        ]
 
     def test_scenario_dialog_can_schedule_a_direct_investment_contribution(
         self, app, window, populated_book
@@ -7160,7 +7217,7 @@ class TestDerivedPlanView:
         [saved] = app.db.get_scenario(scenario.handle).schedule_overrides
         assert saved.versions == schedule.versions
 
-    def test_scenario_formula_schedule_preserves_protected_fields(
+    def test_scenario_formula_schedule_keeps_its_legs_when_metadata_changes(
         self, app, window, populated_book
     ):
         from breadsched.gen.lib import (
@@ -7196,10 +7253,9 @@ class TestDerivedPlanView:
 
         dialog = ScenarioScheduleDialog(window, app.db, scenario, source=source, current=current)
         assert dialog.save_button.get_sensitive() is True
-        # Its formulas own its splits: no grid, and the splits listed as protected.
-        assert dialog.splits_panel.get_visible() is False
-        assert "formula 'base'" in dialog.details.get_text()
-        assert "Automatic posting" not in dialog.details.get_text()
+        # Its legs are on the split grid, formulas in their amount columns.
+        assert dialog.splits_panel.get_visible() is True
+        assert [line.increase for line in dialog.sheet.typed_lines()] == ["base", "-base"]
 
         dialog.name_entry.set_text("Updated formula fixture")
         dialog.start_entry.set_text("2026-02-01")
@@ -7245,8 +7301,9 @@ class TestDerivedPlanView:
 
         dialog = ScenarioScheduleDialog(window, app.db, scenario, source=source, current=current)
         dialog.formula_variables_entry.set_text("base=120; factor=2")
-        dialog._formula_entries[0][1].set_text("base * factor")
-        dialog._formula_entries[1][1].set_text("-(base * factor)")
+        dialog.splits_panel.type_line(0, increase="base * factor")
+        dialog.splits_panel.type_line(1, increase="-(base * factor)")
+        dialog._validate()
         assert dialog.save_button.get_sensitive() is True
 
         rebuilt = dialog.build()
@@ -7260,7 +7317,7 @@ class TestDerivedPlanView:
         assert evaluate(rebuilt.splits[0].formula, context) == 240
         assert rebuilt.source_schedule == source.handle
 
-        dialog._formula_entries[0][1].set_text("unknown_name + 1")
+        dialog.splits_panel.type_line(0, increase="unknown_name + 1")
         dialog._validate()
         assert dialog.save_button.get_sensitive() is False
         assert "formula" in dialog.status.get_text().lower()

@@ -21,6 +21,7 @@ from ..gen.lib.money import Money
 from ..gen.lib.recurrence import Recurrence
 from ..gen.lib.schedule_versions import ScheduledVersion
 from ..gen.lib.scheduled import (
+    ScheduledSplit,
     ScheduledTransaction,
     ScheduleGrowthPolicy,
 )
@@ -100,13 +101,13 @@ def fixed_request_json(request: SaveFixedSchedule) -> dict[str, Any]:
 
 
 def formula_request_json(request: FormulaScheduleInput) -> dict[str, Any]:
-    """``request`` as JSON data; split positions become text keys."""
+    """``request`` as JSON data, every leg in its stored form."""
     return {
         "existing_handle": request.existing_handle,
         "source": _source(request.source),
         "name": request.name,
         "recurrence": request.recurrence.serialize(),
-        "formulas": {str(index): formula for index, formula in request.formulas.items()},
+        "splits": [split.serialize() for split in request.splits],
         "variables": dict(request.variables),
         "enabled": request.enabled,
         "auto_create": request.auto_create,
@@ -296,11 +297,6 @@ def fixed_request_from_json(data: Any) -> SaveFixedSchedule:
 def formula_request_from_json(data: Any) -> FormulaScheduleInput:
     """A ``FormulaScheduleInput`` from untrusted JSON data, or a ``ValueError``."""
     item = _object(data, "request")
-    formulas_raw = _object(item.get("formulas"), "formulas")
-    try:
-        formulas = {int(index): str(formula) for index, formula in formulas_raw.items()}
-    except ValueError:
-        raise ValueError("formulas are keyed by split position") from None
     variables_raw = _object(item.get("variables"), "variables")
     if not all(isinstance(value, str) for value in variables_raw.values()):
         raise ValueError("each variable is text")
@@ -309,7 +305,7 @@ def formula_request_from_json(data: Any) -> FormulaScheduleInput:
         existing_handle=optional_text(item, "existing_handle"),
         name=text_field(item, "name"),
         recurrence=_recurrence(item),
-        formulas=formulas,
+        splits=_parts(item, "splits", ScheduledSplit.from_dict),
         variables={str(key): str(value) for key, value in variables_raw.items()},
         enabled=_flag(item, "enabled"),
         auto_create=_flag(item, "auto_create"),

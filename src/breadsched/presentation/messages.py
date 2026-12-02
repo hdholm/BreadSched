@@ -572,9 +572,10 @@ _SERVICE_MESSAGES = {
     "schedule.versions.unbalanced": "A version's legs do not balance",
     "schedule.versions.formula": "Check the formula in a version's leg",
     "schedule.read_only": "This imported schedule is read-only",
-    "schedule.formula.ownership": "Formula-owned schedule structure cannot be changed here",
+    "schedule.formula.ownership": "Only a schedule with formula legs is edited this way",
     "schedule.formula.variables.invalid": "Check the formula variables",
     "schedule.formula.invalid": "Check the schedule formulas",
+    "schedule.formula.unbalanced": "The legs are out of balance by {amount} on {date}",
     "schedule.estimate.invalid": "The historical-estimate adjustment is invalid",
     "schedule.investment.invalid": "Check the scheduled investment classification",
     "schedule.scenario_reference.exists": (
@@ -593,8 +594,10 @@ _SERVICE_MESSAGES = {
 
 def service_error_message(error: ServiceError) -> str:
     """Translate a machine-readable service failure at the presentation boundary."""
-    message = _SERVICE_MESSAGES.get(error.code, error.code)
-    return _translation.gettext(message)
+    message = _translation.gettext(_SERVICE_MESSAGES.get(error.code, error.code))
+    if error.details:
+        message = message.format_map(dict(error.details))
+    return message
 
 
 def service_error_codes() -> frozenset[str]:

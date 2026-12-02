@@ -49,7 +49,9 @@ from ..presentation import price_text
 from .controls import input_amount
 from .schedule_controls import (
     frequency_key,
+    legs_json,
     parse_additional_splits,
+    parse_legs,
     parse_new_version,
     parse_skipped,
     parse_versions,
@@ -135,17 +137,9 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "category_memo": simple["category_memo"] if simple else "",
                 "funding_memo": simple["funding_memo"] if simple else "",
                 "additional_splits": (simple["additional_splits"] if simple else []),
-                "formula_splits": [
-                    {
-                        "index": index,
-                        "account": item.splits[index].account,
-                        "account_name": view.names.get(
-                            item.splits[index].account, item.splits[index].account
-                        ),
-                        "formula": item.splits[index].formula,
-                    }
-                    for index in projection.formula_split_indices
-                ],
+                # Every leg as the split grid shows it; a formula schedule is
+                # edited there, its fixed legs (a loan's escrow) and formulas alike.
+                "legs": legs_json(item.splits, dict(view.names)),
                 "variables": dict(item.variables),
                 "account_handles": [split.account for split in item.splits],
                 "start": item.recurrence.start.isoformat(),
@@ -436,13 +430,13 @@ def scheduled_preview(api: Api, payload: dict) -> dict:
 def scheduled_version_start(api: Api, payload: dict) -> dict:
     """A new version for the schedule an editor describes, unsaved, filled in from
     what the schedule then is (``schedule_versions.starting_version``). A payload
-    with ``formulas`` describes a formula schedule, as its save does."""
+    with ``legs`` describes a formula schedule, as its save does."""
     kind, start, month = parse_new_version(payload)
     # A version can be added before the schedule is named; the draft needs a name.
     payload = {**payload, "name": str(payload.get("name") or "").strip() or "New schedule"}
     draft = (
         api.book.draft_formula_schedule(_formula_schedule_request(api, payload))
-        if "formulas" in payload
+        if "legs" in payload
         else api.book.draft_fixed_schedule(_fixed_schedule_request(api, payload))
     )
     return {"version": versions_json([starting_version(draft, kind, start, month)], _names(api))[0]}
@@ -462,7 +456,7 @@ def preview_rows(draft: ScheduledTransaction | ScenarioSchedule, payload: dict) 
 
 
 def scheduled_formula_save(api: Api, payload: dict) -> dict:
-    """Update formula inputs and ordinary metadata without exposing owned mechanics."""
+    """Save a formula schedule's legs, variables, and metadata."""
     saved = api.book.save_formula_schedule(_formula_schedule_request(api, payload))
     return {"handle": saved.handle, "name": saved.name}
 
@@ -473,23 +467,7 @@ def _formula_schedule_request(api: Api, payload: dict) -> FormulaScheduleInput:
     if not handle:
         raise KeyError(handle)
     existing = api.book.find_schedule(handle)
-    raw_formulas = payload.get("formulas")
-    if not isinstance(raw_formulas, list):
-        raise ValueError("formula expressions must be a list")
-    formulas: dict[int, str] = {}
-    for row in raw_formulas:
-        if not isinstance(row, dict):
-            raise ValueError("formula expressions must identify their split")
-        raw_index = row.get("index")
-        if not isinstance(raw_index, (int, str)):
-            raise ValueError("formula split index is invalid")
-        try:
-            index = int(raw_index)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("formula split index is invalid") from exc
-        if index in formulas:
-            raise ValueError("formula split indices cannot be repeated")
-        formulas[index] = str(row.get("formula") or "")
+    splits = parse_legs(payload, payload.get("legs"))
     raw_variables = payload.get("variables")
     if not isinstance(raw_variables, dict) or not all(
         isinstance(key, str) and isinstance(value, str) for key, value in raw_variables.items()
@@ -525,7 +503,7 @@ def _formula_schedule_request(api: Api, payload: dict) -> FormulaScheduleInput:
         existing_handle=existing.handle,
         name=name,
         recurrence=recurrence,
-        formulas=formulas,
+        splits=tuple(splits),
         variables=raw_variables,
         enabled=enabled,
         auto_create=auto_create,

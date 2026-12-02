@@ -789,9 +789,12 @@ The editor opens on **Basics** (name, kind, number, notes, and when it repeats);
 **Tags & documents** holds what every posting carries, as a transaction's own tab
 does; **Future changes** the schedule's versions and skipped occurrences (its tab
 counts them, so a schedule with some says so); and **Advanced** the projection
-growth, weekend rule, automatic posting, and enter and remind days. A schedule whose
-amounts are formulas shows its formulas and variables instead of the grid, and its
-versions stay editable.
+growth, weekend rule, automatic posting, and enter and remind days. A schedule with
+formula legs (a loan payment) has every leg on the same grid, a formula typed in an
+amount column as a version's is, and its **Formula variables** below; its fixed legs,
+such as escrow, change like any other. **Save** waits until the legs balance on the
+next occurrence, and the window says by how much they do not (see
+[A schedule with formula legs](../USER_GUIDE.md#a-schedule-with-formula-legs)).
 
 On **Future changes**, the list names each version (**From** a date, **Every** month,
 **On** a date **only**); choosing one shows its legs on the same split grid, where a

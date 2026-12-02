@@ -266,12 +266,74 @@ def parse_additional_splits(payload: dict) -> tuple[FixedSplitInput, ...]:
     return tuple(splits)
 
 
+def parse_legs(payload: dict, legs: object, whose: str = "the schedule's") -> list[ScheduledSplit]:
+    """Legs as the browser's split grid sends them (``legs_json``): each with its
+    account, memo, an ``amount`` or a ``formula``, and its ``direction`` (-1 for the
+    Decrease column, which negates an amount; an amount may also be signed). A
+    schedule's own legs and each version's are read here alike."""
+    if not isinstance(legs, list):
+        raise ValueError(f"{whose} legs must be a list")
+    splits = []
+    for leg in legs:
+        if not isinstance(leg, dict):
+            raise ValueError(f"{whose} leg is invalid")
+        formula = str(leg.get("formula") or "").strip()
+        amount = None
+        if not formula:
+            try:
+                amount = input_amount(payload, leg.get("amount") or "0")
+            except (ValueError, ArithmeticError):
+                raise ValueError("each leg needs an amount or a formula") from None
+            if str(leg.get("direction")) == "-1":
+                amount = -amount  # typed in the Decrease column
+        raw_purpose = str(leg.get("planning_flow") or "").strip()
+        raw_activity = str(leg.get("investment_activity") or "").strip()
+        try:
+            splits.append(
+                ScheduledSplit(
+                    str(leg.get("account") or "").strip(),
+                    amount,
+                    formula=formula,
+                    memo=str(leg.get("memo") or "").strip(),
+                    planning_flow=PlanningFlowKind(raw_purpose) if raw_purpose else None,
+                    investment_activity=(
+                        InvestmentActivityKind(raw_activity) if raw_activity else None
+                    ),
+                    direction=(-1 if formula and str(leg.get("direction")) == "-1" else 1),
+                )
+            )
+        except ValueError:
+            raise ValueError("choose a valid planning purpose or activity") from None
+    return splits
+
+
+def legs_json(splits, names: dict[str, str]) -> list[dict]:
+    """Legs as the browser's split grid reads them (see :func:`parse_legs`)."""
+    return [
+        {
+            "account": split.account,
+            "account_name": names.get(split.account, split.account),
+            "memo": split.memo,
+            "amount": (
+                str(split.amount.to_decimal())
+                if split.amount is not None and not split.formula
+                else None
+            ),
+            "formula": split.formula,
+            "direction": split.direction,
+            "planning_flow": split.planning_flow.value if split.planning_flow else None,
+            "investment_activity": (
+                split.investment_activity.value if split.investment_activity else None
+            ),
+        }
+        for split in splits
+    ]
+
+
 def parse_versions(payload: dict) -> list[ScheduledVersion]:
-    """The editor's versions: each ``{kind, start | month, legs}``, every leg with its
-    account, memo, an ``amount`` or a ``formula``, and its ``direction`` (-1 for
-    the Decrease column, which negates an amount; an amount may also be signed).
-    Validation of the whole schedule (balance, dates on the schedule) is the
-    service's."""
+    """The editor's versions: each ``{kind, start | month, legs}``, its legs as
+    :func:`parse_legs` reads them. Validation of the whole schedule (balance, dates
+    on the schedule) is the service's."""
     raw_versions = payload.get("versions") or []
     if not isinstance(raw_versions, list):
         raise ValueError("versions must be a list")
@@ -287,40 +349,7 @@ def parse_versions(payload: dict) -> list[ScheduledVersion]:
             month = int(raw["month"]) if raw.get("month") not in (None, "") else None
         except (TypeError, ValueError):
             raise ValueError("a version needs a YYYY-MM-DD date or a month from 1 to 12") from None
-        legs = raw.get("legs") or []
-        if not isinstance(legs, list):
-            raise ValueError("a version's legs must be a list")
-        splits = []
-        for leg in legs:
-            if not isinstance(leg, dict):
-                raise ValueError("a version's leg is invalid")
-            formula = str(leg.get("formula") or "").strip()
-            amount = None
-            if not formula:
-                try:
-                    amount = input_amount(payload, leg.get("amount") or "0")
-                except (ValueError, ArithmeticError):
-                    raise ValueError("each leg needs an amount or a formula") from None
-                if str(leg.get("direction")) == "-1":
-                    amount = -amount  # typed in the Decrease column
-            raw_purpose = str(leg.get("planning_flow") or "").strip()
-            raw_activity = str(leg.get("investment_activity") or "").strip()
-            try:
-                splits.append(
-                    ScheduledSplit(
-                        str(leg.get("account") or "").strip(),
-                        amount,
-                        formula=formula,
-                        memo=str(leg.get("memo") or "").strip(),
-                        planning_flow=PlanningFlowKind(raw_purpose) if raw_purpose else None,
-                        investment_activity=(
-                            InvestmentActivityKind(raw_activity) if raw_activity else None
-                        ),
-                        direction=(-1 if formula and str(leg.get("direction")) == "-1" else 1),
-                    )
-                )
-            except ValueError:
-                raise ValueError("choose a valid planning purpose or activity") from None
+        splits = parse_legs(payload, raw.get("legs") or [], "a version's")
         try:
             versions.append(ScheduledVersion(kind, splits, start=start, month=month))
         except ValueError as exc:
@@ -357,25 +386,7 @@ def versions_json(versions, names: dict[str, str]) -> list[dict]:
             "start": version.start.isoformat() if version.start else None,
             "month": version.month,
             "label": version.label(),
-            "legs": [
-                {
-                    "account": split.account,
-                    "account_name": names.get(split.account, split.account),
-                    "memo": split.memo,
-                    "amount": (
-                        str(split.amount.to_decimal())
-                        if split.amount is not None and not split.formula
-                        else None
-                    ),
-                    "formula": split.formula,
-                    "direction": split.direction,
-                    "planning_flow": split.planning_flow.value if split.planning_flow else None,
-                    "investment_activity": (
-                        split.investment_activity.value if split.investment_activity else None
-                    ),
-                }
-                for split in version.splits
-            ],
+            "legs": legs_json(version.splits, names),
         }
         for version in versions
     ]
