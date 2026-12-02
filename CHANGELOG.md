@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.2.0
+
+The seventeenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.12.1.0 still opens a book this version has used.
+
 - **Pending bills and Scheduled's lists offer the same columns, and you choose their
   order.** The Dashboard's Pending bills and Expected income and Scheduled's
   Upcoming, Commitments and account payments, and Estimates lists can each show
