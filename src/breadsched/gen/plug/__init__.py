@@ -18,9 +18,23 @@ from ._import_state import (
     remembered_import_source,
 )
 from ._manager import DASHBOARD, EXPORTER, IMPORTER, REPORT, Plugin, PluginManager
+from ._store import (
+    AddedPackage,
+    BreadletPackageError,
+    add_package,
+    added_packages,
+    remove_package,
+    store_location,
+)
 
 __all__ = [
+    "AddedPackage",
     "BREADLET_KINDS",
+    "BreadletPackageError",
+    "add_package",
+    "added_packages",
+    "remove_package",
+    "store_location",
     "BreadletOption",
     "BreadletOptionError",
     "DASHBOARD",

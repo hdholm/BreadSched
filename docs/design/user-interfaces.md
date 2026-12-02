@@ -428,6 +428,9 @@ date (directly or through a helper given it) is made with `attach_date_keys`, an
 no module but `gui.date_text` imports `parse_entry_date` or `DATE_KEYS`.
 `attach_date_keys` reads keys in the capture phase: a `Gtk.Entry`'s inner `Gtk.Text`
 inserts a typed character before it would bubble up to the entry. Its
+**Breadlets** tab is `dialogs.breadlet_settings.BreadletSettings` (every breadlet,
+and adding and removing breadlet packages at once, not on Save; see
+[Breadlets](breadlets.md#add-ons)). Its
 **Dashboard** tab is `dialogs.dashboard_settings.DashboardSettings`, the open book's
 Dashboard settings (horizons, sections, groups through the book server's
 `save_dashboard_settings`, and each table's columns in the view settings), so all

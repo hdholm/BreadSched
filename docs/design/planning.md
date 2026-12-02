@@ -225,10 +225,22 @@ execution boundary across native books and generated GnuCash SQLite/XML books:
 | Skips, one-time adjustments, local formula inputs | Persist exactly | BreadSched-owned and retained on source refresh | Retained as local context only |
 | Split planning/investment classifications | Persist exactly | Retain only when the account identifies one split unambiguously before and after refresh | Never guess across ambiguous/restructured splits |
 
-GnuCash may express one schedule as a union of multiple recurrence rows. BreadSched
-has no equivalent recurrence union, so both importers retain all rows,
-report one actionable reason, and prevent planning or posting. Selecting the first
-row would be a lossy semantic change, even when that row is independently supported.
+GnuCash may express one schedule as a union of multiple recurrence rows. Its
+twice a month is such a union: two `month` (or `end of month`) rows with the same
+multiplier and weekend rule on different days, the second starting on its first day
+after the first (`gnucash_common.twice_a_month`, for both importers), which is
+exactly a `SEMI_MONTH` recurrence and is imported as one. For any other union
+BreadSched has no equivalent, so both importers retain all rows, report one
+actionable reason, and prevent planning or posting. Selecting the first row would
+be a lossy semantic change, even when that row is independently supported.
+
+A schedule's kind (estimate or commitment) is BreadSched-owned: a source refresh
+keeps an estimate an estimate, and a disabled schedule named "... (estimate)" (how a
+book written to move to GnuCash carries one, `gnucash_common.ESTIMATE_SUFFIX`) is
+read back as that estimate under its own name. An estimate suggested from history
+keeps its evidence only while it is an estimate: made a commitment in the editor,
+the schedule service drops the evidence (`_commitment_keeps_no_evidence`) rather
+than refusing the change, as `validate_historical_estimate_adjustment` would.
 
 Unsupported source structure is data, not permission to guess. BreadSched retains
 the original formula text and source recurrence representation, exposes an

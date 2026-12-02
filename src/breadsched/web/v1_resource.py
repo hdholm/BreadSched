@@ -122,6 +122,8 @@ Resources so far, all under ``/api/v1``:
   (``SaveExchangeRate``).
 * ``GET /securities`` – each security with its latest price; ``POST /security-prices``
   (``SaveSecurityPrice``) – one dated manual price, creating the security when needed.
+* ``GET /gnucash/book`` – the book as a new GnuCash book (``GnuCashBookFile``: its
+  bytes in base64, what it holds, and what it leaves out);
 * ``GET`` and ``POST /gnucash/writeback`` (``ApplyWriteback``) – the write-back
   preview and the write; ``GET`` and ``PATCH /gnucash/writeback/settings``
   (``keep_backups``).
@@ -340,6 +342,7 @@ __all__ = [
     "attachment_remove_v1",
     "attachments_get",
     "dashboard_get",
+    "gnucash_book_get",
     "writeback_apply",
     "writeback_get",
     "writeback_settings_get",
@@ -1710,6 +1713,11 @@ def security_price_save(api: Api, _path: Path, body: dict[str, Any]) -> dict:
 @dataclass(frozen=True, slots=True)
 class _KeepBackups:
     keep_backups: int
+
+
+def gnucash_book_get(api: Api, _path: Path, query: QueryParams) -> dict:
+    query.finish()
+    return to_data(api.book.gnucash_book())
 
 
 def writeback_get(api: Api, _path: Path, query: QueryParams) -> dict:

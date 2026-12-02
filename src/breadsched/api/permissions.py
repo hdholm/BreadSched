@@ -10,7 +10,8 @@ operation cannot be added open:
 - ``READ``: everything else that reads.
 - ``ENTRY``: adding a transaction (``save_transaction`` of a new one only).
 - ``WRITE``: every other change, undo and redo included.
-- ``OWNER``: the attachment and GnuCash folders and writing back to GnuCash.
+- ``OWNER``: the attachment and GnuCash folders, writing back to GnuCash, and
+  writing the whole book as a new GnuCash book.
 
 The roles: a *viewer* reads; an *entry* user looks up and enters; an *editor* does
 both and writes; an *owner* may do anything. The computer account that runs the
@@ -92,6 +93,7 @@ _OWNER = {
     "set_source_link_folder",
     "writeback_preview",
     "writeback_keep_backups",
+    "gnucash_book",
     "set_writeback_keep_backups",
     "apply_writeback",
 }

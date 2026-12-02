@@ -186,6 +186,15 @@ this month** and **Income and spending** for the last six months, until you turn
 off under **Sections** in **Configure Dashboard…** or hide them in **Arrange**. An add-on that fails to load is named
 above the report.
 
+### Breadlets
+
+**Breadlets**, at the foot of **Reports**, lists every breadlet with its kind and
+where it came from, and the breadlet packages added on the computer that runs
+BreadSched. The browser never adds or removes a package, because that would run its
+code on that computer: add or remove one there, in the desktop's **Edit →
+Preferences → Breadlets** or with `breadsched breadlets add`. See
+[Add and remove breadlets](../USER_GUIDE.md#add-and-remove-breadlets).
+
 ## Online quotes
 
 In **Accounts**, choose **Online quotes…**. Type each security's or currency's
@@ -628,6 +637,13 @@ Close the book in GnuCash, then open **Import** and use **Write changes to
 GnuCash**. Tick the transactions to write and choose **Write selected**. **Backups
 to keep** sets how many backups are kept. See
 [Write changes back to a GnuCash book](../USER_GUIDE.md#write-changes-back-to-a-gnucash-book).
+
+### Move to GnuCash
+
+Open **Import**, and in **Move to GnuCash** choose **Save as a new GnuCash book…**.
+Your browser saves the new GnuCash book, and the panel says what it holds and lists
+what GnuCash had no place for. Only the book's owner may do this, and the book is
+not changed. See [Move to GnuCash](../USER_GUIDE.md#move-to-gnucash).
 
 ## Categorization rules
 

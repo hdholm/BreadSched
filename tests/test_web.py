@@ -6013,6 +6013,14 @@ def test_historical_estimate_draft_can_be_adjusted_before_save(client):
     )
     assert restored.amount(when=january) == Money("2100")
     assert restored.estimate_evidence == proposal["evidence"]
+    # Field report: the estimate could not be made a commitment. Now it can, and
+    # its evidence goes with the estimate it no longer is.
+    status, saved = client.post(
+        "/api/scheduled/save", {**payload, "handle": saved["handle"], "placeholder": False}
+    )
+    assert status == 200
+    committed = client.database.get_scheduled(saved["handle"])
+    assert (committed.placeholder, committed.estimate_evidence) == (False, None)
 
 
 def test_fsa_claim_can_use_multiple_allocations(client):

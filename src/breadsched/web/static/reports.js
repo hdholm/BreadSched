@@ -233,7 +233,28 @@ async function showReports() {
     el("p", { class: "note neg" }, `Add-on ${item.name} did not load: ${item.reason}`));
   const page = el("section", { class: "reports" },
     el("div", { class: "toolbar" }, el("label", {}, "Report ", picker)), describe, controls,
-    ...problems, output);
+    ...problems, output, await breadletsPanel());
   choose().catch(fail);
   return page;
+}
+
+// Every breadlet and the added breadlet packages, to read: adding one runs its code
+// as the computer account that runs BreadSched, so it is added on that computer
+// (Preferences → Breadlets, or breadsched breadlets add), never from a browser.
+async function breadletsPanel() {
+  const listed = await get("/api/breadlets");
+  const kinds = { importer:"Importer", exporter:"Exporter", report:"Report",
+    dashboard:"Dashboard item" };
+  return el("details", { class: "panel panel-pad-16 breadlets" },
+    el("summary", {}, helpHeading("Breadlets", "breadlets")),
+    el("p", { class: "note" }, "Breadlets add importers, exporters, reports, and Dashboard "
+      + "items. Add or remove a breadlet package on the computer that runs BreadSched: "
+      + "Edit → Preferences → Breadlets there, or breadsched breadlets add."),
+    el("h3", {}, "Added packages"),
+    listed.packages.length
+      ? el("ul", {}, ...listed.packages.map((item) => el("li", {},
+        `${item.name} ${item.version}: ${item.breadlets.join(", ")}`)))
+      : el("p", { class: "note" }, "None added."),
+    table(["Breadlet", "Kind", "From"], listed.breadlets.map((item) =>
+      [item.name, kinds[item.kind] || item.kind, item.source])));
 }

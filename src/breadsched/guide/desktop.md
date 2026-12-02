@@ -429,8 +429,19 @@ opens with its full controls.
 
 The Dashboard is made of dashboard breadlets: its own sections, then **Spending this
 month** and **Income and spending** for the last six months, until you turn them off
-in **Edit → Preferences → Dashboard** or hide them in **Arrange Dashboard**. An add-on installed as a Python package adds its own
-breadlets; one that fails to load is named at the top of its report.
+in **Edit → Preferences → Dashboard** or hide them in **Arrange Dashboard**. A
+breadlet package you add adds its own breadlets (see [Breadlets](#breadlets)); one
+that fails to load is named at the top of its report.
+
+### Breadlets
+
+**Edit → Preferences → Breadlets** lists every breadlet, with its kind and where it
+came from (*built in*, *installed* with Python's `pip`, or *added* here), and the
+packages you added. **Add breadlet package…** chooses a breadlet's `.whl` file; its
+breadlets appear at once (a newer version replaces the one added before), and
+**Remove** beside a package takes it away. If BreadSched refuses a package, the
+reason appears beside the button. Add only breadlets you trust: adding one runs its
+code. See [Add and remove breadlets](../USER_GUIDE.md#add-and-remove-breadlets).
 
 ## Online quotes
 
@@ -1158,6 +1169,13 @@ the transactions to write and choose **Write selected**. **Backups to keep** set
 many backups are kept. See
 [Write changes back to a GnuCash book](../USER_GUIDE.md#write-changes-back-to-a-gnucash-book).
 
+### Move to GnuCash
+
+Choose **File → Export to a New GnuCash Book…**, then where to save it. BreadSched
+writes the whole book as a new GnuCash book and then says what it holds and what
+GnuCash had no place for. Open it in GnuCash with **File → Open**. Your BreadSched
+book is not changed. See [Move to GnuCash](../USER_GUIDE.md#move-to-gnucash).
+
 ## Categorization rules
 
 Choose **Actions → Categorization Rules…**. Enter an example description under
@@ -1189,14 +1207,17 @@ Net Worth History use the system print dialog too: Expense Explorer prints
 spending and income over time with their charts, the selected category's trend
 chart and the period with merchant detail, and the chosen Income detail. If the system print dialog cannot be used,
 these open in your web browser instead. Use **File → Export Transactions** for
-transaction data.
+transaction data, and **File → Export to a New GnuCash Book…** for the whole book
+(see [Move to GnuCash](#move-to-gnucash)).
 
 ## Preferences
 
 **Edit → Preferences…** (Ctrl+,) gathers the settings that are not part of day-to-day
-work, on two tabs. **Dashboard** holds the open book's Dashboard settings (see
-[Configure the Dashboard](#configure-the-dashboard)). **General** holds the rest,
-kept in your own settings, not in a book:
+work, on three tabs. **Dashboard** holds the open book's Dashboard settings (see
+[Configure the Dashboard](#configure-the-dashboard)). **Breadlets** lists the
+breadlets and adds and removes breadlet packages at once (see
+[Breadlets](#breadlets)). **General** holds the rest, kept in your own settings,
+not in a book:
 
 - **Dates**: **Show dates as** chooses how every date is shown: as your computer's
   locale writes them (the default), `2026-03-15`, `03/15/2026`, `15/03/2026`, or

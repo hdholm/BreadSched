@@ -354,6 +354,81 @@ def test_multiple_source_recurrences_are_preserved_but_never_executed(
     assert any("excluded from planning and posting" in item for item in result.warnings)
 
 
+def _second_rule(source_kind, db, tmp_path, gnucash_sqlite_path, period, mult, start):
+    """Import the fixture's monthly schedule (from the 1st) with a second rule."""
+    if source_kind == "sqlite":
+        path = gnucash_sqlite_path.path
+        handle = gnucash_sqlite_path.ids.sched
+        with sqlite3.connect(path) as conn:
+            conn.execute(
+                "INSERT INTO recurrences (obj_guid,recurrence_mult,"
+                "recurrence_period_type,recurrence_period_start,"
+                "recurrence_weekend_adjust) VALUES (?,?,?,?,?)",
+                (handle, mult, period, start.strftime("%Y%m%d"), "none"),
+            )
+        gnucash_sqlite.import_book(db, path)
+        return db.get_scheduled(handle)
+    source = create_xml_book(tmp_path / "twice.gnucash", compress=False)
+    path = tmp_path / "twice.gnucash"
+    recurrence = (
+        '      <gnc:recurrence version="1.0.0">\n'
+        f"        <recurrence:mult>{mult}</recurrence:mult>\n"
+        f"        <recurrence:period_type>{period}</recurrence:period_type>\n"
+        f"        <recurrence:start><gdate>{start.isoformat()}</gdate></recurrence:start>\n"
+        "      </gnc:recurrence>\n"
+    )
+    path.write_text(
+        source.body.replace("    </sx:schedule>", recurrence + "    </sx:schedule>"),
+        encoding="utf-8",
+    )
+    gnucash_xml.import_book(db, path)
+    return db.get_scheduled(source.schedule)
+
+
+@pytest.mark.parametrize("source_kind", ["sqlite", "xml"])
+def test_gnucash_twice_a_month_is_read_as_twice_a_month(
+    db, tmp_path, gnucash_sqlite_path, source_kind
+):
+    """GnuCash has no twice-a-month period: it writes two monthly rules (the 1st and
+    the 15th, or a day and the month end). Such a pair is read as twice a month, to
+    plan and post like any other schedule, rather than kept for inspection only."""
+    imported = _second_rule(
+        source_kind, db, tmp_path, gnucash_sqlite_path, "month", 1, date(2026, 1, 15)
+    )
+    assert imported.unsupported_reason == "" and imported.usable
+    assert imported.recurrence.period is PeriodType.SEMI_MONTH
+    assert imported.recurrence.occurrences(date(2026, 2, 28)) == [
+        date(2026, 1, 1),
+        date(2026, 1, 15),
+        date(2026, 2, 1),
+        date(2026, 2, 15),
+    ]
+
+
+@pytest.mark.parametrize("source_kind", ["sqlite", "xml"])
+def test_gnucash_twice_a_month_with_the_month_end(db, tmp_path, gnucash_sqlite_path, source_kind):
+    imported = _second_rule(
+        source_kind, db, tmp_path, gnucash_sqlite_path, "end of month", 1, date(2026, 1, 31)
+    )
+    assert imported.recurrence.period is PeriodType.SEMI_MONTH
+    assert imported.recurrence.occurrences(date(2026, 2, 28))[-2:] == [
+        date(2026, 2, 1),
+        date(2026, 2, 28),
+    ]
+
+
+@pytest.mark.parametrize("source_kind", ["sqlite", "xml"])
+def test_two_monthly_rules_that_are_not_twice_a_month_stay_for_inspection(
+    db, tmp_path, gnucash_sqlite_path, source_kind
+):
+    # Every other month on the 15th beside monthly on the 1st is no single rule.
+    imported = _second_rule(
+        source_kind, db, tmp_path, gnucash_sqlite_path, "month", 2, date(2026, 1, 15)
+    )
+    assert "multiple recurrence rules" in imported.unsupported_reason
+    assert imported.usable is False
+
+
 def test_source_refresh_retains_only_breadsched_owned_schedule_state(db, gnucash_sqlite_path):
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     imported = db.get_scheduled(gnucash_sqlite_path.ids.sched)

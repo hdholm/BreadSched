@@ -86,6 +86,8 @@ HELP_TOPICS: dict[str, str] = {
     "import": "Import files",
     "held-import": "Review held GnuCash changes",
     "writeback": "Write changes back to GnuCash",
+    "move-to-gnucash": "Move to GnuCash",
+    "breadlets": "Breadlets",
     "reconcile": "Reconcile a statement",
     "online-quotes": "Online quotes",
     "specific-lots": "Choose the lots a sale sells",

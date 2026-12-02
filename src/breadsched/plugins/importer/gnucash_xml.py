@@ -26,12 +26,15 @@ from ...gen.utils.logs import get_logger
 from .gnucash_common import (
     ImportResult,
     ImportSink,
+    SourceRule,
     balance_template_splits,
     money_from_fraction,
     parse_amount_text,
     parse_gnc_date,
     preserve_breadsched_schedule_state,
+    reconcile_date_of,
     recurrence_interval,
+    twice_a_month,
 )
 
 __all__ = ["import_book", "NS"]
@@ -438,6 +441,10 @@ def _read_transaction(element: ET.Element, sink: ImportSink) -> None:
                 "memo": _text(split, "split:memo"),
                 "action": _text(split, "split:action"),
                 "reconcile": _text(split, "split:reconciled-state", "n"),
+                "reconcile_date": reconcile_date_of(
+                    _text(split, "split:reconciled-state", "n"),
+                    _text(split, "split:reconcile-date/ts:date"),
+                ),
             }
         )
     if not splits:
@@ -601,7 +608,11 @@ def _read_schedule(
         remind_days=int(_text(element, "sx:advanceRemindDays", "0") or 0),
     )
     schedule.last_posted = _gdate(element.find("sx:last", NS))
-    if len(recurrence_nodes) > 1:
+    twice = twice_a_month([_source_rule(node) for node in recurrence_nodes])
+    if twice is not None:
+        twice.end, twice.count = schedule.recurrence.end, schedule.recurrence.count
+        schedule.recurrence = twice
+    elif len(recurrence_nodes) > 1:
         schedule.source_recurrence = [
             ET.tostring(item, encoding="unicode") for item in recurrence_nodes
         ]
@@ -649,6 +660,20 @@ def _read_schedule(
     sink.result.scheduled += 1
     LOG.debug(
         "scheduled %r: %s, %d split(s)", name, schedule.recurrence.describe(), len(schedule.splits)
+    )
+
+
+def _source_rule(node: ET.Element) -> SourceRule:
+    """One ``<gnc:recurrence>`` as a rule; an unreadable one matches no pattern."""
+    start = _gdate(node.find("recurrence:start", NS)) or date.min
+    mult = _text(node, "recurrence:mult", "1")
+    return SourceRule(
+        period=_text(node, "recurrence:period_type", "").lower(),
+        mult=int(mult) if mult.isdigit() else 0,
+        start=start,
+        weekend=_WEEKEND.get(
+            _text(node, "recurrence:weekend_adj", "none").lower(), WeekendAdjust.NONE
+        ),
     )
 
 

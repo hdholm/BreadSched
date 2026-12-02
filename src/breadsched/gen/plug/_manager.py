@@ -100,11 +100,20 @@ class PluginManager:
     @classmethod
     def instance(cls) -> PluginManager:
         if cls._instance is None:
+            from ._store import load_added
+
             manager = cls()
             register_builtins(manager)
             manager.problems = load_installed(manager)
+            manager.problems += load_added(manager)
             cls._instance = manager
         return cls._instance
+
+    @classmethod
+    def reload(cls) -> PluginManager:
+        """The registry again, after a breadlet package was added or removed."""
+        cls._instance = None
+        return cls.instance()
 
     def all(self) -> list[Plugin]:
         return list(self._plugins.values())
@@ -204,6 +213,17 @@ def register_builtins(manager: PluginManager) -> None:
     )
     manager.register(
         Plugin(
+            id="gnucash-book",
+            name="New GnuCash book",
+            category=EXPORTER,
+            run=_gnucash_book,
+            description="Everything GnuCash has a place for, as a new GnuCash book "
+            "to move to GnuCash; what only BreadSched has is listed, not written",
+            extensions=[".gnucash"],
+        )
+    )
+    manager.register(
+        Plugin(
             id="csv-projection",
             name="Projection as CSV",
             category=EXPORTER,
@@ -213,6 +233,12 @@ def register_builtins(manager: PluginManager) -> None:
         )
     )
     _register_report_breadlets(manager)
+
+
+def _gnucash_book(db: Any, path: Any) -> Any:
+    from ...plugins.export.gnucash_book import export_gnucash_book
+
+    return export_gnucash_book(db, path)
 
 
 def _register_report_breadlets(manager: PluginManager) -> None:

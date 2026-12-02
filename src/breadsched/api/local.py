@@ -110,6 +110,7 @@ from ..gen.services import (
     find_account,
     find_schedule,
     find_transaction,
+    gnucash_export,
     import_review,
     ledger_reads,
     next_occurrence,
@@ -207,6 +208,7 @@ from ..gen.services.dashboard_config import DashboardSettings, SaveDashboardConf
 from ..gen.services.entry_input import EntryAccount, EntryAmount, ReadEntryTrade
 from ..gen.services.exchange_rates import CurrencyChoice, SaveExchangeRate
 from ..gen.services.expense_explorer import ExpenseExplorer
+from ..gen.services.gnucash_export import GnuCashBookFile
 from ..gen.services.gnucash_writeback import ApplyWriteback, WritebackApplied, WritebackPlan
 from ..gen.services.historical_estimates import (
     AcceptedEstimate,
@@ -906,6 +908,11 @@ class LocalBookServer:
 
     def apply_writeback(self, request: ApplyWriteback) -> WritebackApplied:
         return unwrap(writeback_service.apply_writeback(self.db, request))
+
+    # ---------------------------------------------------- moving to GnuCash
+
+    def gnucash_book(self) -> GnuCashBookFile:
+        return unwrap(gnucash_export.gnucash_book(self.db))
 
     # ------------------------------------------------------- dashboard settings
 

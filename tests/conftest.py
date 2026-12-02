@@ -69,6 +69,8 @@ def isolate_user_directory(tmp_path_factory):
         patch.setattr("breadsched.api.users.users_path", lambda: folder / "users.sqlite")
         patch.setattr("breadsched.api.users.device_token_path", lambda: folder / "device-token")
         patch.setattr("breadsched.api.discovery.runtime_directory", lambda: folder / "run")
+        # Breadlet packages a test adds go here, never into the account's own store.
+        patch.setattr("breadsched.gen.plug._store.store_directory", lambda: folder / "breadlets")
         yield
 
 

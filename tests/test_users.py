@@ -893,3 +893,26 @@ def test_a_tokens_use_is_written_down_at_most_once_a_minute(tmp_path):
     assert noted() == first
     assert changes(start + users.USE_NOTED_EVERY) == 1
     assert noted() != first
+
+
+def test_only_the_owner_moves_the_book_to_gnucash(hosted, tmp_path):
+    """The whole book as a new GnuCash book is the owner's to take, over HTTP as in
+    process; the bytes arrive as written, and GnuCash's file reads back whole."""
+    from breadsched.api import ApiError
+    from breadsched.gen.services.imports import ImportBook, import_book
+
+    directory = UserDirectory()
+    book_id = hosted.db.get_metadata("book.id")
+    editor = HttpBookClient(hosted.base, person(directory, "eddie", "editor", book_id))
+    with pytest.raises(ApiError) as caught:
+        editor.gnucash_book()
+    assert (caught.value.status, caught.value.code) == (403, "book.permission.denied")
+
+    found = HttpBookClient(hosted.base, device_token()).gnucash_book()
+    saved = found.save(tmp_path / found.name)
+    assert saved.read_bytes()[:2] == b"\x1f\x8b"  # a compressed GnuCash XML book
+    moved = DbSQLite.create_memory()
+    assert import_book(moved, ImportBook(source=str(saved), notify=False)).value is not None
+    assert len(list(moved.iter_transactions())) == found.transactions
+    assert found.transactions == len(list(hosted.db.iter_transactions()))
+    assert found.left_out[-1].startswith("In every book:")

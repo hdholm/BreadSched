@@ -98,6 +98,16 @@ then listens on the loopback interface with the same per-server token, trusted-H
 and trusted-Origin checks as the web server, and publishes the same user-only server
 record.
 
+A breadlet package runs its code in BreadSched's process, so only the person whose
+computer account runs BreadSched adds one, on that computer: the desktop's
+**Preferences → Breadlets** or `breadsched breadlets add`. No web route adds or
+removes a package (a test keeps it so), since that would let anyone signed in to a
+host run code as the host's account. `gen.plug._store` keeps only a pure-Python
+wheel whose files all stay inside its own folder, that unpacks to at most 64 MiB,
+names a breadlet, and takes no module name already in use (so it cannot stand in for
+BreadSched's or Python's own modules; its folder is also last on the import path);
+it is loaded once on its own, and kept only if it loads and registers a breadlet.
+
 Security hardening belongs in normal acceptance criteria, including transport-level
 regression tests for rejected foreign origins/hosts, missing tokens, and invalid
 write content types.

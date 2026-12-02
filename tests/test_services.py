@@ -1,5 +1,6 @@
 """Application-service contracts shared by presentation adapters."""
 
+from dataclasses import replace
 from datetime import date
 
 from breadsched.gen.engine.activity import PlanMeasure, ReportingPeriod
@@ -857,12 +858,14 @@ def test_fixed_request_constructs_identical_baseline_and_scenario_splits(db, boo
 def test_fixed_construction_can_preview_an_unsaved_source_snapshot(db, book):
     source = _monthly_schedule(book)
     source.estimate_evidence = {"history_start": "2025-01-01"}
+    source.placeholder = True
     definition = FixedScheduleInput(
         name="Adjusted preview",
         recurrence=source.recurrence,
         category=book.utilities,
         funding=book.checking,
         amount=Money("125"),
+        placeholder=True,
     )
 
     result = build_fixed_schedule(
@@ -875,6 +878,17 @@ def test_fixed_construction_can_preview_an_unsaved_source_snapshot(db, book):
     assert result.value.handle == source.handle
     assert result.value.estimate_evidence == source.estimate_evidence
     assert db.get_scheduled(source.handle) is None
+
+    # Made a commitment, it is no longer a historical estimate: the evidence for the
+    # draft it began as goes, and nothing refuses the change.
+    committed = build_fixed_schedule(
+        db,
+        SaveFixedSchedule(
+            replace(definition, placeholder=False), existing_handle=source.handle, source=source
+        ),
+    )
+    assert committed.ok and committed.value is not None
+    assert (committed.value.placeholder, committed.value.estimate_evidence) == (False, None)
 
 
 def test_fixed_construction_preserves_a_proven_repeated_account(db, book):

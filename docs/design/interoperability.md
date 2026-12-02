@@ -270,7 +270,8 @@ BreadSched with that view and produces one operation per transaction:
   number, split account, value, quantity, memo, action, or added or removed
   splits, unless a GnuCash split of the transaction is reconciled (`y`) or in a
   lot, when only reconcile state may change. A removed split's slots go with it.
-- **reconcile state** `n`/`c`/`y`; the reconcile date is set when a split becomes
+- **reconcile state** `n`/`c`/`y` (imported with GnuCash's reconcile date, except
+  for a split BreadSched reconciled, which keeps its own); the reconcile date is set when a split becomes
   `y`.
 - **delete**: a GUID in this book's inventory that BreadSched no longer has,
   unless it was skipped on import (it was never here), reconciled in GnuCash, or in
@@ -331,6 +332,78 @@ ticked handles through `apply_writeback`; the web adapter
 (`web/gnucash_writeback_resource.py`: `GET /api/gnucash/writeback`,
 `POST /api/gnucash/writeback`, `POST /api/gnucash/writeback/settings`) only
 parses JSON, and a route test proves rejected requests change neither book.
+
+## Moving to GnuCash
+
+`plugins/export/gnucash_book.export_gnucash_book` writes a book as a **new**
+compressed GnuCash XML book, for a household moving from BreadSched to GnuCash. It
+is the **New GnuCash book** exporter breadlet (`gnucash-book`); the book server's
+`gnucash_book` (OWNER, as write-back is) runs it into a temporary folder and returns
+`gen.services.gnucash_export.GnuCashBookFile`: the bytes in base64, so every
+transport carries them as text, the counts written, and `left_out`. GTK (**File →
+Export to a New GnuCash Book…**), the browser (Import's **Move to GnuCash**,
+`GET /api/gnucash/book`), the command line (`breadsched export BOOK FILE --format
+gnucash [--replace]`), and `GET /api/v1/gnucash/book` all reach it that way, and each
+saves the file where its person chooses, on that person's computer.
+
+The writer follows GnuCash 5.5's own XML (its element order, `count-data`, slots,
+and `10:59:00 +0000` dates). Handles are GUIDs already, so an account, transaction,
+split, schedule, and price keep its GUID, and a book that came from GnuCash goes
+back with GnuCash's own identities; template accounts, template transactions, and
+the book's id are UUID-5s of the handles, so exporting twice gives the same file
+but for entry times. It writes:
+
+- every commodity used, a security with its exchange, name, fraction, and quote
+  source, and the template commodity GnuCash always writes;
+- the price database, a source GnuCash does not know written as `user:price`;
+- every account, parents first: its type (the GnuCash type it was imported with when
+  that still fits; otherwise `_TYPES`, an investment or retirement account holding a
+  security being `STOCK`), commodity and smallest fraction, code, description, and
+  `notes`, `placeholder`, and `hidden` slots, and the other slots an imported
+  account kept (`source_fields`, rebuilt into frames);
+- every transaction: currency, number, posted and entered dates, description,
+  `notes`, a linked document (`assoc_uri`: its GnuCash link, else its first
+  attachment), and each split's memo, action, reconcile state and date, value at the
+  currency's fraction, and quantity at the account's (exact otherwise, and counted);
+  a split BreadSched added for its own bookkeeping (`importer_added`) is not written;
+- every scheduled transaction: a template account and template transaction per
+  schedule, each leg's `sched-xaction` frame naming its account and its debit or
+  credit formula and numeric (a GnuCash formula kept; a literal amount, or a formula
+  naming `base`, `price`, or `shares`, given as the amount in force at the
+  schedule's next date, versions applied), and the `schedxaction` with its name,
+  enabled, automatic, advance and remind days, instance count, start, last date
+  entered, end or occurrence count, and recurrence (twice a month as two monthly
+  rules, a month end as `end of month`, a rule's start its first nominal date, and
+  an imported rule BreadSched could not use written back as it came).
+
+An estimate becomes a disabled scheduled transaction named "(estimate)", which
+GnuCash keeps but never enters. `left_out` names, with counts for this book, what
+only BreadSched has: estimates, a schedule's future changes and skipped or closed
+dates, scenarios, savings goals, FSA claims, reimbursable expenses, tags, plan
+matches, splits' planning purposes and investment activity, lot choices, balancing
+splits, card payment settings, loan terms, documents beyond the one GnuCash links,
+BreadSched-only formulas, and inexact amounts, and, in every book, the plan, jars,
+the Dashboard, reconciliation statements, and each account's BreadSched settings.
+The file is written beside a temporary name and moved into place; an existing file
+is replaced only when asked (a save dialog, `--replace`), and never the book itself.
+
+`tests/test_gnucash_export.py` imports the two GnuCash 5.5 fixtures, exports them,
+and requires GnuCash's own report of the exported book to equal its report of the
+original (transactions with every split, balances, and each account's type,
+commodity, code, description, notes, placeholder, and hidden), and BreadSched's
+import of it to match the book; for a book with every kind of account, a security
+with prices, a foreign currency, and a schedule of each recurrence, it also has
+GnuCash save a copy (`scripts/gnucash_book_report.py --resave`) and requires every
+scheduled transaction, formula, price, and commodity in it, and checks the split's
+reconcile date as GnuCash reads it. A moved book imports back: into the BreadSched
+book it came from, after a transaction is entered in it (by GnuCash itself where its
+bindings are installed, else written into the XML), every transaction and schedule
+is unchanged, none is held for review, and only the new transaction is added; into
+a new book, every transaction comes and the estimate is an estimate. Two importer
+rules make that so: a BreadSched transaction in the book's currency (stored with
+none named) is not changed by GnuCash naming it, and a note written in BreadSched
+that the source now has word for word is not counted as a change. The CI job
+**GnuCash write-back in real GnuCash** runs these with `BREADSCHED_REQUIRE_GNUCASH`.
 
 ## Statement formats
 

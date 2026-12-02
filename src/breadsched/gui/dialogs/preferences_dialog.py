@@ -23,7 +23,9 @@ over toolbars:
 
 Those are the **General** tab. The **Dashboard** tab holds every Dashboard
 setting of the open book (:class:`~.dashboard_settings.DashboardSettings`): its
-horizons, the items shown, the account groups, and each table's columns.
+horizons, the items shown, the account groups, and each table's columns. The
+**Breadlets** tab (:class:`~.breadlet_settings.BreadletSettings`) lists every
+breadlet and adds and removes breadlet packages, at once rather than on Save.
 
 **Save** writes them all; **Cancel** (or Escape) changes nothing. Either asks
 first when an account was chosen in a Dashboard group's picker but not added.
@@ -45,6 +47,7 @@ from ..widgets.bounded import BoundedWindow, scroll_body
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import SETTING as DATE_SETTING
 from ..widgets.window_sizes import forget_sizes
+from .breadlet_settings import BreadletSettings
 from .dashboard_settings import DashboardSettings
 from .users_dialog import UsersDialog
 
@@ -74,6 +77,10 @@ class PreferencesDialog(BoundedWindow):
             getattr(grid, f"set_margin_{side}")(12)
         self.notebook.append_page(grid, Gtk.Label(label="General"))
         self.notebook.append_page(self._dashboard_page(), Gtk.Label(label="Dashboard"))
+        self.breadlets = BreadletSettings(self._breadlets_changed)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(self.breadlets, f"set_margin_{side}")(12)
+        self.notebook.append_page(self.breadlets, Gtk.Label(label="Breadlets"))
         row = 0
 
         def heading(text: str) -> None:
@@ -216,6 +223,12 @@ class PreferencesDialog(BoundedWindow):
             self.set_book_path(file.get_path() or "")
 
         dialog.open(self, None, chosen)
+
+    def _breadlets_changed(self) -> None:
+        """A breadlet package was added or removed: draw the Dashboard again."""
+        view = self._dashboard_view()
+        if view is not None and getattr(view, "db", None) is not None:
+            view.refresh()
 
     # -------------------------------------------------------------- dashboard
 

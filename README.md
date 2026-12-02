@@ -27,7 +27,8 @@ own role.
 BreadSched covers the household-finance workflows for which a person might
 otherwise use GnuCash, KMyMoney, HomeBank, ActualBudget, beancount, Firefly III, or
 Quicken Classic, without business accounting. It keeps working beside GnuCash:
-GnuCash books import again whenever you like, and changes can be written back.
+GnuCash books import again whenever you like, changes can be written back, and a
+book can be moved to GnuCash whole, as a new GnuCash book.
 
 BreadSched is **beta** software: used daily, but new. Keep backups (it makes one
 before every upgrade of a book), read each release's notes, and please report what
@@ -132,7 +133,8 @@ GnuCash; a book backup does not include that folder.
 BreadSched is in beta: its features are in daily use, but it is new, so keep
 independent backups. GnuCash import is essentially
 one-way; changes reach a GnuCash book (SQLite or XML) only through an explicit,
-previewed write-back. If you keep using GnuCash, follow the User Guide's
+previewed write-back, or as a whole new GnuCash book written to move to GnuCash,
+which lists what only BreadSched has. If you keep using GnuCash, follow the User Guide's
 [side-by-side guidance](src/breadsched/USER_GUIDE.md#keep-gnucash-and-breadsched-side-by-side)
 to avoid duplicate or overwritten transactions. Re-import keeps statements you
 reconcile in BreadSched and holds GnuCash changes to those transactions for a
