@@ -2058,10 +2058,14 @@ class TestItServes:
         assert [split.amount for split in restored_planning.splits] == [Money("140"), Money("-140")]
         assert [split.amount for split in restored_transfer.splits] == [Money("95"), Money("-95")]
 
-    def test_web_formula_editor_validates_inputs_and_protects_owned_fields(self, client):
+    def test_web_formula_editor_saves_every_leg_and_refuses_unbalanced_legs(self, client):
+        """A formula schedule is edited on the split grid: its formula legs and its
+        fixed legs (a loan's escrow) alike. Legs out of balance are refused, saying
+        by how much, and the stored schedule is unchanged."""
         _status, data = client.get("/api/scheduled")
         category = next(a for a in data["accounts"] if a["name"].endswith(":Rent"))
         funding = next(a for a in data["accounts"] if a["name"].endswith(":Checking"))
+        fee = next(a for a in data["accounts"] if a not in (category, funding))
         source = ScheduledTransaction(
             name="Formula fixture",
             recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 15)),
@@ -2082,74 +2086,78 @@ class TestItServes:
         _status, definitions = client.get("/api/scheduled")
         row = next(item for item in definitions["definitions"] if item["handle"] == source.handle)
         assert row["editor_mode"] == "formula"
-        assert [item["index"] for item in row["formula_splits"]] == [0, 1]
+        assert [(leg["account"], leg["formula"], leg["amount"]) for leg in row["legs"]] == [
+            (category["handle"], "base", None),
+            (funding["handle"], "-base", None),
+        ]
 
-        status, _saved = client.post(
-            "/api/scheduled/formula-save",
-            {
+        def body(paid: str) -> dict:
+            return {
                 "handle": source.handle,
                 "name": "Formula fixture updated",
-                "formulas": [
-                    {"index": 0, "formula": "base * factor"},
-                    {"index": 1, "formula": "-(base * factor)"},
+                "legs": [
+                    {"account": category["handle"], "formula": "base * factor"},
+                    {"account": fee["handle"], "amount": "20.00", "memo": "Escrow"},
+                    {"account": funding["handle"], "formula": paid},
                 ],
                 "variables": {"base": "120", "factor": "2"},
                 "frequency": "monthly",
                 "start": "2026-02-15",
                 "weekend": "none",
-                "splits": [{"account": "crafted", "amount": "999"}],
-            },
+            }
+
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            client.post("/api/scheduled/formula-save", body("-(base * factor)"))
+        assert caught.value.code == 400
+        assert json.loads(caught.value.read())["error"] == (
+            "The legs are out of balance by 20.00 on 2026-02-15"
+        )
+        unchanged = client.database.get_scheduled(source.handle)
+        assert unchanged is not None and unchanged.name == "Formula fixture"
+
+        # A save without versions keeps them; these, of the two legs before, no
+        # longer balance beside the new fixed leg, so they are refused too.
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            client.post("/api/scheduled/formula-save", body("-(base * factor) - 20"))
+        assert json.loads(caught.value.read())["code"] == "schedule.versions.unbalanced"
+
+        status, _saved = client.post(
+            "/api/scheduled/formula-save", {**body("-(base * factor) - 20"), "versions": []}
         )
         assert status == 200
         restored = client.database.get_scheduled(source.handle)
         assert restored is not None
         assert restored.name == "Formula fixture updated"
         assert restored.recurrence.start == date(2026, 2, 15)
-        assert [split.account for split in restored.splits] == [
-            category["handle"],
-            funding["handle"],
+        assert [(split.account, split.formula, split.amount) for split in restored.splits] == [
+            (category["handle"], "base * factor", None),
+            (fee["handle"], "", Money("20")),
+            (funding["handle"], "-(base * factor) - 20", None),
         ]
+        assert restored.splits[1].memo == "Escrow"
         assert restored.variables == {"base": "120", "factor": "2"}
-        # A save without versions keeps them.
-        assert [version.serialize() for version in restored.versions] == [
-            version.serialize() for version in source.versions
-        ]
+        assert restored.versions == []
 
         # A formula schedule's new month version starts from its own legs.
         _status, started = client.post(
             "/api/scheduled/version-start",
-            {
-                "handle": source.handle,
-                "name": restored.name,
-                "formulas": [
-                    {"index": 0, "formula": "base * factor"},
-                    {"index": 1, "formula": "-(base * factor)"},
-                ],
-                "variables": {"base": "120", "factor": "2"},
-                "frequency": "monthly",
-                "start": "2026-02-15",
-                "weekend": "none",
-                "new_version": {"kind": "month", "month": 12},
-            },
+            {**body("-(base * factor) - 20"), "new_version": {"kind": "month", "month": 12}},
         )
-        assert [
-            (leg["account"], leg["formula"], leg["direction"]) for leg in started["version"]["legs"]
-        ] == [
-            (category["handle"], "base * 1.0", 1),
-            (funding["handle"], "base * 1.0", -1),
+        assert [leg["account"] for leg in started["version"]["legs"]] == [
+            category["handle"],
+            fee["handle"],
+            funding["handle"],
         ]
 
         with pytest.raises(urllib.error.HTTPError) as caught:
             client.post(
                 "/api/scheduled/formula-save",
                 {
-                    "handle": source.handle,
-                    "name": restored.name,
-                    "formulas": [{"index": 0, "formula": "unknown + 1"}],
-                    "variables": {},
-                    "frequency": "monthly",
-                    "start": "2026-02-15",
-                    "weekend": "none",
+                    **body("-(base * factor) - 20"),
+                    "legs": [
+                        {"account": category["handle"], "formula": "unknown + 1"},
+                        {"account": funding["handle"], "formula": "-1"},
+                    ],
                 },
             )
         assert caught.value.code == 400

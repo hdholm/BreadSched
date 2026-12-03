@@ -11,6 +11,8 @@ class ServiceError:
 
     code: str
     fields: tuple[str, ...] = ()
+    #: Named values its wording quotes, such as how far legs are out of balance.
+    details: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

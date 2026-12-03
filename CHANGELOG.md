@@ -8,6 +8,15 @@ GitHub releases.
 
 ## Unreleased
 
+- **A loan payment's escrow can be changed.** A schedule with formula legs, such as
+  a mortgage payment imported from GnuCash with its `ipmt` and `ppmt` legs, is now
+  edited on the same split grid as any schedule, in the desktop and the browser:
+  every leg's account, memo, and amount, a formula typed in an amount column and
+  the rest fixed amounts, so its escrow leg changes as the escrow does. Saving is
+  refused while the legs do not balance on the next occurrence, saying by how much;
+  correct the paying leg's formula to match. In a projection the escrow, and any
+  other fixed leg, now grows with expense inflation, while the loan's legs stay as
+  the loan computes them and the bank leg pays the difference.
 - **The toolbar follows the tab you choose** ([#491](https://github.com/hdholm/BreadSched/issues/491)).
   Going from a register tab to a Projection tab, or back, could leave the toolbar
   named for the view you left, with that view's commands. The desktop now arranges

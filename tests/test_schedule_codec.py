@@ -133,7 +133,11 @@ def test_a_formula_request_survives_json_unchanged():
         existing_handle="loan",
         name="Loan",
         recurrence=RECURRENCE,
-        formulas={0: "payment + 25", 1: "-(payment + 25)"},
+        splits=(
+            ScheduledSplit("utilities", formula="payment + 25", memo="Loan"),
+            ScheduledSplit("escrow", Money("450"), memo="Escrow"),
+            ScheduledSplit("checking", formula="-(payment + 25) - 450", direction=-1),
+        ),
         variables={"payment": "100"},
         enabled=True,
         auto_create=False,
@@ -144,10 +148,13 @@ def test_a_formula_request_survives_json_unchanged():
         remind_days=4,
     )
     encoded = formula_request_json(request)
-    assert set(encoded["formulas"]) == {"0", "1"}
     decoded = formula_request_from_json(_over_the_wire(encoded))
     assert formula_request_json(decoded) == encoded
-    assert decoded.formulas == {0: "payment + 25", 1: "-(payment + 25)"}
+    assert [split.serialize() for split in decoded.splits] == [
+        split.serialize() for split in request.splits
+    ]
+    assert decoded.splits[1].amount == Money("450")
+    assert decoded.splits[2].direction == -1
 
 
 @pytest.mark.parametrize(
@@ -179,7 +186,10 @@ def test_a_malformed_formula_request_is_refused():
                 existing_handle="loan",
                 name="Loan",
                 recurrence=RECURRENCE,
-                formulas={0: "1"},
+                splits=(
+                    ScheduledSplit("utilities", formula="1"),
+                    ScheduledSplit("checking", formula="-1"),
+                ),
                 variables={},
                 enabled=True,
                 auto_create=False,
@@ -189,7 +199,8 @@ def test_a_malformed_formula_request_is_refused():
         )
     )
     for key, value, message in (
-        ("formulas", {"first": "1"}, "split position"),
+        ("splits", {"first": "1"}, "splits"),
+        ("splits", [{"formula": "1"}], "splits"),
         ("variables", {"payment": 100}, "variable"),
         ("name", None, "name"),
     ):

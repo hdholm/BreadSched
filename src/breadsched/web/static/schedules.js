@@ -136,7 +136,7 @@ async function showScheduled() {
             onclick:()=>openScheduledEditor(data, s) }, "Edit…")
         : s.editor_mode === "formula" && s.editable
         ? el("button", { class:"action", type:"button",
-            onclick:()=>openFormulaScheduleEditor(s, data) }, "Edit formulas…")
+            onclick:()=>openFormulaScheduleEditor(s, data) }, "Edit…")
         : el("span", { class:"muted" }, "Read-only"),
       s.account_linked ? null : s.simple ? el("button", { class:"action", type:"button",
         onclick:()=>openScheduledEditor(data, {
@@ -598,15 +598,17 @@ function openFormulaScheduleEditor(source, data) {
     ["previous","Friday before"],["next","Monday after"]], source.weekend || "none");
   const skipped = occurrenceTimelineEditor("Skip occurrences", source.skipped || [], false, ()=>{});
   const referenced = new Set(source.account_handles || []);
-  const versions = versionsEditor(
-    (data?.accounts || []).filter((a) => !a.hidden || referenced.has(a.handle)),
-    source.versions || [],
+  const accounts = (data?.accounts || []).filter((a) => !a.hidden || referenced.has(a.handle));
+  const versions = versionsEditor(accounts, source.versions || [],
     async (chosen) => (await post("/api/scheduled/version-start",
       { ...formulaBody(), new_version:chosen })).version);
-  const formulaInputs = (source.formula_splits || []).map((item) => ({
-    item,
-    input:el("input", {value:item.formula, required:"required", spellcheck:"false"}),
-  }));
+  // Every leg on the split grid: the loan's formulas and its fixed legs (escrow).
+  const legs = legsEditor(accounts, source.legs || []);
+  const splits = el("fieldset", {class:"timeline-editor"}, el("legend", {}, "Splits"),
+    el("p", {class:"note"}, "Type each leg as a register's split. An amount may be a formula, such as ipmt(rate/12 : period : 360 : principal : 0 : 0); the rest are fixed amounts, such as an escrow payment. The legs must balance on the next occurrence."),
+    legs.node,
+    el("div", {class:"toolbar compact"},
+      el("button", {class:"action", type:"button", onclick:() => legs.add()}, "Add leg")));
   const variableText = Object.entries(source.variables || {}).sort(([a],[b])=>a.localeCompare(b))
     .map(([name,value])=>`${name}=${value}`).join("; ");
   form.append(
@@ -618,7 +620,7 @@ function openFormulaScheduleEditor(source, data) {
     field("Projection growth", select("growth_policy", [
       ["auto","Automatic from schedule contents"],["none","No growth - fixed nominal amount"],
       ["income","Income growth"],["inflation","Expense inflation"]], source.growth_policy || "auto")),
-    ...formulaInputs.map(({item,input})=>field(`Formula — ${item.account_name}`, input)),
+    splits,
     field("Variables (name=value; …)", el("input", {name:"variables", value:variableText,
       placeholder:"principal=200000; rate=0.05", spellcheck:"false"})),
     skipped.node,
@@ -661,7 +663,7 @@ function openFormulaScheduleEditor(source, data) {
     return {
       handle:source.handle, name:values.name, enabled:values.enabled === "true",
       placeholder:values.kind === "estimate", growth_policy:values.growth_policy,
-      formulas:formulaInputs.map(({item,input})=>({index:item.index, formula:input.value})),
+      legs:legs.values("Splits", "a schedule"),
       variables, skipped:skipped.values(), versions:versions.values(),
       frequency:values.frequency, interval:values.interval, start:values.start,
       end:values.end || null, count:values.count || null, weekend:values.weekend,
@@ -682,7 +684,7 @@ function openFormulaScheduleEditor(source, data) {
     el("button", {class:"action primary", type:"submit"}, "Save")));
   backdrop.append(el("section", {class:"detail-dialog wide"},
     el("div", {class:"detail-heading"}, el("h2", {}, "Edit formula schedule")),
-    el("p", {class:"note"}, "Formula expressions, variables, versions, recurrence, and metadata are editable. Split accounts remain protected."),
+    el("p", {class:"note"}, "Every leg, its variables, versions, recurrence, and details are editable."),
     form));
   document.body.append(backdrop);
   refreshOccurrences();

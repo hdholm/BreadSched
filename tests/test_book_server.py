@@ -447,22 +447,40 @@ def test_saving_a_formula_schedule_from_an_editor_alike(target, book):
     with target.db.transaction("Formula fixture") as txn:
         target.db.add_scheduled(loan, txn)
 
-    api.save_formula_schedule(
-        FormulaScheduleInput(
+    def request(paid: str) -> FormulaScheduleInput:
+        return FormulaScheduleInput(
             existing_handle=loan.handle,
             name="Adjusted loan",
             recurrence=loan.recurrence,
-            formulas={0: "payment + 25", 1: "-(payment + 25)"},
+            splits=(
+                ScheduledSplit(book.utilities, formula="payment + 25"),
+                ScheduledSplit(book.groceries, Money("10"), memo="Fee"),
+                ScheduledSplit(book.checking, formula=paid),
+            ),
             variables={"payment": "100"},
             enabled=True,
             auto_create=False,
             placeholder=False,
             growth_policy=loan.growth_policy,
         )
-    )
+
+    # Legs out of balance are refused, saying by how much, and nothing is written.
+    before = _snapshot(target.db)
+    with pytest.raises(ApiError) as refused:
+        api.save_formula_schedule(request("-(payment + 25)"))
+    assert refused.value.code == "schedule.formula.unbalanced"
+    assert str(refused.value) == "The legs are out of balance by 10.00 on 2026-01-01"
+    assert _snapshot(target.db) == before
+
+    api.save_formula_schedule(request("-(payment + 25) - 10"))
     stored = target.db.get_scheduled(loan.handle)
     assert stored.name == "Adjusted loan"
-    assert [split.formula for split in stored.splits] == ["payment + 25", "-(payment + 25)"]
+    assert [split.formula for split in stored.splits] == [
+        "payment + 25",
+        "",
+        "-(payment + 25) - 10",
+    ]
+    assert (stored.splits[1].amount, stored.splits[1].memo) == (Money("10"), "Fee")
 
 
 def _transaction(book, description="Shop", amount="12.00", **overrides):
@@ -3617,7 +3635,7 @@ def test_a_malformed_editor_save_is_refused_without_writing(remote):
     for route, body in (
         ("/api/v1/schedules/fixed", {"definition": {"name": "Gym", "amount": 45}}),
         ("/api/v1/schedules/fixed", {"definition": []}),
-        ("/api/v1/schedules/formula", {"formulas": {"first": "1"}}),
+        ("/api/v1/schedules/formula", {"splits": {"first": "1"}}),
     ):
         status, payload, _ = _raw(remote, "POST", route, body)
         assert (status, payload["code"]) == (400, "request.invalid"), route
@@ -3742,7 +3760,10 @@ def test_editors_previews_save_nothing_alike(target, book):
             existing_handle=loan.handle,
             name="Previewed",
             recurrence=loan.recurrence,
-            formulas={0: "payment + 25", 1: "-(payment + 25)"},
+            splits=(
+                ScheduledSplit(book.utilities, formula="payment + 25"),
+                ScheduledSplit(book.checking, formula="-(payment + 25)"),
+            ),
             variables={"payment": "100"},
             enabled=True,
             auto_create=False,

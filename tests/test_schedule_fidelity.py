@@ -525,7 +525,12 @@ def test_imported_formula_edits_round_trip_and_source_refresh_respects_ownership
         index: "base + period" if index == positive else "-(base + period)"
         for index in projection.formula_split_indices
     }
-    edited = schedule.apply_formula_inputs(db, imported, formulas, {"base": "120"})
+    legs = []
+    for index, split in enumerate(imported.splits):
+        leg = ScheduledSplit.from_dict(split.serialize())
+        leg.formula = formulas[index]
+        legs.append(leg)
+    edited = schedule.apply_formula_legs(db, imported, legs, {"base": "120"})
     edited.skipped = [edited.recurrence.start]
     with db.transaction("Edit imported formula inputs") as txn:
         db.commit_scheduled(edited, txn)

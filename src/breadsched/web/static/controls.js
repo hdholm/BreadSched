@@ -20,23 +20,19 @@ function versionLabel(version) {
   return `From ${version.start}`;
 }
 
-function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
-  const list = el("div", { class:"versions" });
-  const message = el("p", { class:"note error", role:"status" });
-  const kind = el("select", { "aria-label":"New version" },
-    VERSION_KINDS.map(([value, label]) => el("option", { value }, label)));
-  const when = el("input", { type:"date", "aria-label":"Version date" });
-  const month = el("select", { "aria-label":"Version month" },
-    VERSION_MONTHS.map((name, index) => el("option", { value:String(index + 1) }, name)));
-  const showWhen = () => { when.hidden = kind.value === "month"; month.hidden = kind.value !== "month"; };
-  kind.addEventListener("change", showWhen);
+// Legs typed as a register's splits: an account, a memo, and an amount in the
+// Increase or Decrease column, where an amount with a name in it is a formula.
+// A version's legs and a formula schedule's own (a loan payment's ipmt and ppmt
+// beside its escrow) are typed here alike.
+function legsEditor(accounts, initial, onChanged=()=>{}) {
+  const rows = el("div", { class:"version-legs" });
   const accountOptions = (handle) => {
     const choices = accounts.some((entry) => entry.handle === handle) || !handle
       ? accounts : [{ handle, name:handle }, ...accounts];
     return choices.map((entry) => el("option", {
       value:entry.handle, selected:entry.handle === handle ? "selected" : null }, entry.name));
   };
-  const legRow = (rows, leg={}) => {
+  const legRow = (leg={}) => {
     const formula = leg.formula || "";
     const amount = leg.amount == null ? "" : String(leg.amount);
     const negative = formula ? Number(leg.direction) < 0 : amount.startsWith("-");
@@ -60,19 +56,55 @@ function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
       control.addEventListener("change", onChanged));
     rows.append(row);
   };
+  (initial || []).forEach((leg) => legRow(leg));
+  return {
+    node:rows,
+    add:() => { legRow(); onChanged(); },
+    // The legs as the server reads them; what names them (label) begins each error.
+    values:(label, noun="a version") => {
+      const legs = Array.from(rows.querySelectorAll(".version-leg")).map((row) => {
+        const [account] = row.querySelectorAll("select");
+        const [memo, increase, decrease] = row.querySelectorAll("input");
+        const up = increase.value.trim();
+        const down = decrease.value.trim();
+        if (up && down) throw new Error(`${label}: enter each leg in one column.`);
+        const text = up || down;
+        const leg = { account:account.value, memo:memo.value.trim(),
+          planning_flow:row.dataset.planningFlow || null,
+          investment_activity:row.dataset.investmentActivity || null };
+        if (isVersionFormula(text)) return { ...leg, formula:text, direction:down ? -1 : 1 };
+        return { ...leg, amount:text || "0", direction:down ? -1 : 1 };
+      });
+      if (legs.length < 2) throw new Error(`${label}: ${noun} needs at least two legs.`);
+      return legs;
+    },
+  };
+}
+
+function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
+  const list = el("div", { class:"versions" });
+  const message = el("p", { class:"note error", role:"status" });
+  const kind = el("select", { "aria-label":"New version" },
+    VERSION_KINDS.map(([value, label]) => el("option", { value }, label)));
+  const when = el("input", { type:"date", "aria-label":"Version date" });
+  const month = el("select", { "aria-label":"Version month" },
+    VERSION_MONTHS.map((name, index) => el("option", { value:String(index + 1) }, name)));
+  const showWhen = () => { when.hidden = kind.value === "month"; month.hidden = kind.value !== "month"; };
+  kind.addEventListener("change", showWhen);
+  // Each version's legs, by its box.
+  const legsOf = new Map();
   const addVersion = (version) => {
-    const rows = el("div", { class:"version-legs" });
+    const legs = legsEditor(accounts, version.legs, onChanged);
     const box = el("fieldset", { class:"timeline-editor version" },
-      el("legend", {}, versionLabel(version)), rows);
+      el("legend", {}, versionLabel(version)), legs.node);
+    legsOf.set(box, legs);
     box.dataset.kind = version.kind;
     box.dataset.start = version.start || "";
     box.dataset.month = version.month == null ? "" : String(version.month);
-    (version.legs || []).forEach((leg) => legRow(rows, leg));
     box.append(el("div", { class:"toolbar compact" },
+      el("button", { class:"action", type:"button", onclick:() => legs.add() }, "Add leg"),
       el("button", { class:"action", type:"button",
-        onclick:() => { legRow(rows); onChanged(); } }, "Add leg"),
-      el("button", { class:"action", type:"button",
-        onclick:() => { box.remove(); onChanged(); } }, "Remove version")));
+        onclick:() => { box.remove(); legsOf.delete(box); onChanged(); } }, "Remove version")));
     const key = (item) => [item.kind === "month" ? 1 : item.kind === "once" ? 2 : 0,
       item.kind === "month" ? String(item.month).padStart(2, "0") : item.start].join(":");
     const after = Array.from(list.children).find((other) => key(other.dataset) > key(version));
@@ -102,25 +134,11 @@ function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
   return {
     node,
     count:() => list.children.length,
-    values:() => Array.from(list.children).map((box) => {
-      const label = box.querySelector("legend").textContent;
-      const legs = Array.from(box.querySelectorAll(".version-leg")).map((row) => {
-        const [account] = row.querySelectorAll("select");
-        const [memo, increase, decrease] = row.querySelectorAll("input");
-        const up = increase.value.trim();
-        const down = decrease.value.trim();
-        if (up && down) throw new Error(`${label}: enter each leg in one column.`);
-        const text = up || down;
-        const leg = { account:account.value, memo:memo.value.trim(),
-          planning_flow:row.dataset.planningFlow || null,
-          investment_activity:row.dataset.investmentActivity || null };
-        if (isVersionFormula(text)) return { ...leg, formula:text, direction:down ? -1 : 1 };
-        return { ...leg, amount:text || "0", direction:down ? -1 : 1 };
-      });
-      if (legs.length < 2) throw new Error(`${label}: a version needs at least two legs.`);
-      return { kind:box.dataset.kind, start:box.dataset.start || null,
-        month:box.dataset.month ? Number(box.dataset.month) : null, legs };
-    }),
+    values:() => Array.from(list.children).map((box) => ({
+      kind:box.dataset.kind, start:box.dataset.start || null,
+      month:box.dataset.month ? Number(box.dataset.month) : null,
+      legs:legsOf.get(box).values(box.querySelector("legend").textContent),
+    })),
   };
 }
 

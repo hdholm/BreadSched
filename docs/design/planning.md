@@ -252,11 +252,19 @@ current recurrence and bounded formula engines can validate the result.
 
 Editable schedule presentation is an engine-owned projection, not a UI heuristic.
 The projection names the primary, funding, and additional fixed splits together
-with their ledger directions, or the exact formula split indices whose expressions
-may change. GTK and web consume that projection. Formula saves clone the complete
-definition and replace only validated expressions, named variables, recurrence,
-and ordinary metadata; split accounts and formula-owned amount timelines are never
-accepted from the request payload.
+with their ledger directions, or that the schedule is a formula schedule. GTK and
+web consume that projection. A formula schedule is edited on the split grid, every
+leg as a register's split: its account, memo, and a fixed amount or a formula typed
+in an amount column (`FormulaScheduleInput.splits`), so an imported loan payment's
+escrow leg changes beside its `ipmt` and `ppmt` formulas. The service
+(`services.schedules._formula_legs`) checks every leg — an existing account, a
+fixed amount other than zero or a formula the evaluator reads, two legs at least —
+and refuses legs that do not balance on the next occurrence to enter
+(`schedule.formula.unbalanced`, whose message names the amount and the date). The
+user corrects the paying leg's formula; nothing is balanced for them. Formula saves
+clone the complete definition and replace the legs, named variables, recurrence,
+and ordinary metadata. Every other save path keeps a formula schedule's legs as
+they are (`schedule.formula.ownership`).
 
 Import acceptance for a GnuCash formula is defined by the same bounded AST evaluator
 that executes it, not by a second character whitelist. Safe arithmetic, supported
@@ -299,7 +307,13 @@ normalized without rewriting ordinary comma-delimited function calls.
 
 Formula-driven loans own their payment arithmetic. Projection must not separately
 inflate a formula loan payment or add generic liability interest to a liability
-whose interest is already represented by schedule formulas.
+whose interest is already represented by schedule formulas. Growth scales only a
+formula schedule's fixed legs (`projection._escalated_amounts`): an escrow leg grows
+while the `ipmt` and `ppmt` legs stay as the loan computes them, and the paying leg
+(its spendable-cash leg, else a fixed liability leg such as a card) pays the
+difference, so the event stays balanced. A leg in a liability account never grows.
+Without a paying leg nothing grows. Each `PlannedSplit` carries whether a formula
+computes it (`formula`).
 
 ## Due and missed occurrences
 
@@ -668,8 +682,10 @@ Reporting periods aggregate projection state but do not drive it.
 
 Schedule growth is explicit enough to be explainable. The current model supports
 `auto`, `none`, `income`, and `inflation`; `auto` is a compatibility/default policy,
-not an excuse to hide ambiguous economics. Formula schedules default to fixed
-nominal behavior. Mixed gross-to-net payroll grows as one balanced income event.
+not an excuse to hide ambiguous economics. A formula schedule's formula legs never
+grow; its fixed legs grow (with income if one is income, else with expense
+inflation, under `auto`), its paying leg absorbing the difference. Mixed
+gross-to-net payroll grows as one balanced income event.
 
 Economic-sense tests are required in addition to bookkeeping reconciliation. A
 projection that balances mathematically can still be financially wrong.

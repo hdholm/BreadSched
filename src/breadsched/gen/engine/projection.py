@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import weakref
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -460,6 +460,11 @@ def _event_escalation_factor(
     expense inflation must scale the whole transaction rather than only the
     category leg.  Actualized events are ledger facts and one-off scenario events
     already state their intended amount, so neither is escalated.
+
+    A schedule with formula legs, such as an imported loan payment, grows only its
+    fixed legs (:func:`_escalated_amounts`): its escrow grows, its ``ipmt`` and
+    ``ppmt`` legs stay as the loan computes them. Automatically, its fixed legs
+    grow with income if one is income and with expense inflation otherwise.
     """
     if (
         event.source not in (planning.EventSource.SCHEDULED, planning.EventSource.SCENARIO_SCHEDULE)
@@ -474,12 +479,16 @@ def _event_escalation_factor(
     policy = schedule_growth_policies.get(source_handle, ScheduleGrowthPolicy.AUTO)
     if policy is ScheduleGrowthPolicy.NONE:
         return _ONE
-    if policy is ScheduleGrowthPolicy.AUTO and source_handle in formula_schedule_handles:
-        return _ONE
-
+    formula = source_handle in formula_schedule_handles
+    legs = event.expected_splits
+    if formula:
+        growing = _growing_legs(legs, accounts)
+        if not growing:
+            return _ONE
+        legs = tuple(legs[index] for index in growing)
     classes = {
         account.account_class
-        for split in event.expected_splits
+        for split in legs
         if (account := accounts.get(split.account)) is not None
     }
     if policy is ScheduleGrowthPolicy.INCOME:
@@ -491,7 +500,9 @@ def _event_escalation_factor(
         # mode the presence of income makes the whole balanced event grow with
         # income, including withholding and the net deposit.
         field = "income_growth"
-    elif AccountClass.EXPENSE in classes:
+    elif AccountClass.EXPENSE in classes or formula:
+        # A formula schedule's fixed legs beside its loan legs are costs: escrow
+        # for taxes and insurance, a fee.
         field = "expense_inflation"
     else:
         return _ONE
@@ -500,6 +511,76 @@ def _event_escalation_factor(
     months = (event.when.year - start.year) * 12 + (event.when.month - start.month)
     completed_years = max(0, months // 12)
     return timeline.escalation(field, completed_years)
+
+
+def _paying_leg(
+    splits: Sequence[planning.PlannedSplit], accounts: dict[str, Account]
+) -> int | None:
+    """The leg that pays a formula schedule: its spendable-cash leg (the largest, if
+    it has several), else a fixed leg in a liability account (the card it is
+    charged to); None when it has neither."""
+    best: int | None = None
+    best_key: tuple[int, Money] | None = None
+    for index, split in enumerate(splits):
+        account = accounts.get(split.account)
+        if account is None:
+            continue
+        if account.is_spendable_cash:
+            rank = 2
+        elif account.account_class is AccountClass.LIABILITY and not split.formula:
+            rank = 1
+        else:
+            continue
+        key = (rank, abs(split.amount))
+        if best_key is None or key > best_key:
+            best, best_key = index, key
+    return best
+
+
+def _growing_legs(
+    splits: Sequence[planning.PlannedSplit], accounts: dict[str, Account]
+) -> list[int]:
+    """The legs of a formula schedule that growth scales: its fixed amounts, other
+    than its paying leg (:func:`_paying_leg`) and any loan's; none without a
+    paying leg to pay what they grow by."""
+    payer = _paying_leg(splits, accounts)
+    if payer is None:
+        return []
+    return [
+        index
+        for index, split in enumerate(splits)
+        if index != payer
+        and not split.formula
+        and (account := accounts.get(split.account)) is not None
+        and account.account_class is not AccountClass.LIABILITY
+    ]
+
+
+def _escalated_amounts(
+    event: planning.PlannedEvent,
+    factor: Decimal,
+    accounts: dict[str, Account],
+    formula_schedule_handles: set[str],
+) -> list[Money]:
+    """Each of ``event``'s legs with the scenario's growth applied (unrounded).
+
+    Every leg of an ordinary schedule scales alike. A formula schedule's fixed legs
+    scale (:func:`_growing_legs`) and its paying leg pays the difference, so the
+    payment stays balanced while its loan legs stay as the loan computes them.
+    """
+    splits = event.splits
+    amounts = [split.amount for split in splits]
+    if factor == _ONE:
+        return amounts
+    if event.source_handle not in formula_schedule_handles:
+        return [amount * factor for amount in amounts]
+    payer = _paying_leg(splits, accounts)
+    for index in _growing_legs(splits, accounts):
+        assert payer is not None
+        grown = amounts[index] * factor
+        amounts[payer] = amounts[payer] - (grown - amounts[index])
+        amounts[index] = grown
+    return amounts
 
 
 def _record_holding_activity(
@@ -558,17 +639,18 @@ def _apply_event(
     factor = _event_escalation_factor(
         scenario, timeline, event, accounts, schedule_growth_policies, formula_schedule_handles
     )
+    amounts = _escalated_amounts(event, factor, accounts, formula_schedule_handles)
     escrow_before = {
         split.account: holdings.get(split.account, Money(0))
         for split in event.splits
         if (account := accounts.get(split.account)) is not None
         and account.atype is AccountType.ESCROW
     }
-    for planned_split in event.splits:
+    for planned_split, escalated in zip(event.splits, amounts, strict=True):
         account = accounts.get(planned_split.account)
         if account is None or account.planning.exclude_from_projection:
             continue
-        amount = (planned_split.amount * factor).quantize(fraction)
+        amount = escalated.quantize(fraction)
         cls = account.account_class
 
         if cls is AccountClass.INCOME:
@@ -612,7 +694,8 @@ def _apply_event(
                 cash = cash - amount
                 flows.cash_flow = flows.cash_flow - amount
     effective_legs = (
-        (split.account, (split.amount * factor).quantize(fraction)) for split in event.splits
+        (split.account, escalated.quantize(fraction))
+        for split, escalated in zip(event.splits, amounts, strict=True)
     )
     escrow = escrow_recognition(effective_legs, accounts)
     flows.expense = flows.expense + escrow.planning_expense_adjustment
@@ -641,7 +724,7 @@ def _whole(amount: Money, fraction: int) -> Money:
 
 def _within_holdings(
     event: planning.PlannedEvent,
-    factor: Decimal,
+    amounts: list[Money],
     accounts: dict[str, Account],
     holdings: dict[str, Money],
     fraction: int,
@@ -653,11 +736,12 @@ def _within_holdings(
     nothing. Every leg is scaled alike, so what reaches cash shrinks with it.
     Returns the scaled event and the account that limits it, or ``None`` when the
     event fits (recorded transactions are never passed here). The limit is in
-    whole units of ``fraction``, as each leg is applied.
+    whole units of ``fraction``, as each leg is applied. ``amounts`` are its legs
+    with growth applied (:func:`_escalated_amounts`).
     """
     ratio: Fraction | None = None
     limiting: Account | None = None
-    for split in event.splits:
+    for split, escalated in zip(event.splits, amounts, strict=True):
         account = accounts.get(split.account)
         if (
             account is None
@@ -665,7 +749,7 @@ def _within_holdings(
             or account.planning.exclude_from_projection
         ):
             continue
-        wanted = -(split.amount * factor)
+        wanted = -escalated
         if wanted <= 0:
             continue
         # Whole units of ``fraction``, rounded down, so the leg as applied never
@@ -1121,12 +1205,17 @@ def _project_events(
             ):
                 limited = _within_holdings(
                     event,
-                    _event_escalation_factor(
-                        scenario,
-                        timeline,
+                    _escalated_amounts(
                         event,
+                        _event_escalation_factor(
+                            scenario,
+                            timeline,
+                            event,
+                            accounts,
+                            schedule_growth_policies,
+                            formula_schedule_handles,
+                        ),
                         accounts,
-                        schedule_growth_policies,
                         formula_schedule_handles,
                     ),
                     accounts,

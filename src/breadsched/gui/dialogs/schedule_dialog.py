@@ -23,6 +23,7 @@ from ...gen.lib import (
     Money,
     PeriodType,
     Recurrence,
+    ScheduledSplit,
     ScheduledTransaction,
     ScheduleGrowthPolicy,
     WeekendAdjust,
@@ -38,6 +39,7 @@ from .. import hidden_accounts
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..split_sheet import SplitSheet
+from ..version_sheet import VersionSheet
 from ..widgets.bounded import BoundedWindow, notes_view
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import attach_date_keys, date_hint, parse_date_text, shown_date
@@ -131,9 +133,6 @@ class ScheduleDialog(BoundedWindow):
             and read_only_reason is None
             and any(split.formula for split in source.splits)
         )
-        self._formula_entries: list[tuple[int, Gtk.Entry]] = []
-        self._formula_originals: list[str] = []
-        self._formula_variables_original = ""
         self.set_default_size(760, 640)
         self._load_choices(source)
 
@@ -205,9 +204,10 @@ class ScheduleDialog(BoundedWindow):
         # Defaults set once and rarely revisited (#383).
         self.growth_policy = bounded_dropdown([label for label, _policy in _GROWTH_POLICIES])
         self.growth_policy.set_tooltip_text(
-            "Automatic uses income growth when a schedule contains income, "
-            "expense inflation for expense-only schedules, and no generic growth "
-            "for formula-driven schedules."
+            "Automatic uses income growth when a schedule contains income and "
+            "expense inflation for expense-only schedules. A schedule with formula "
+            "legs (a loan payment) grows only its fixed legs, such as escrow; the "
+            "paying leg pays the difference."
         )
         advanced.add("Projection growth", self.growth_policy)
 
@@ -264,10 +264,15 @@ class ScheduleDialog(BoundedWindow):
         return False
 
     def _build_splits(self, box: Gtk.Box) -> None:
-        """The splits on the register's grid, as the transaction editor shows them."""
+        """The splits on the register's grid, as the transaction editor shows them.
+
+        A formula schedule's legs are on it too, a formula typed in an amount column
+        as a version's is (``VersionSheet``): a loan payment's ``ipmt`` and ``ppmt``
+        legs beside its escrow, a fixed amount changed as the escrow changes."""
         book = book_server(self.db)
         context = book.transaction_editor(None)
-        self.sheet = SplitSheet(
+        sheet_kind = VersionSheet if self._formula_mode else SplitSheet
+        self.sheet = sheet_kind(
             self.db,
             book.accounts(),
             security_accounts=context.security_accounts,
@@ -282,7 +287,11 @@ class ScheduleDialog(BoundedWindow):
         )
         self.sheet.on_enter = lambda: False
         self.sheet.on_escape = self.close
-        if self.source is not None:
+        if isinstance(self.sheet, VersionSheet):
+            self.sheet.NOUN = "schedule"
+            assert self.source is not None
+            self.sheet.load(self.source.splits)
+        elif self.source is not None:
             self.sheet.schedule_lines(self.source)
         self.splits_panel = SplitsPanel(self.sheet, self._validate)
         self.grid = self.splits_panel.grid
@@ -415,17 +424,11 @@ class ScheduleDialog(BoundedWindow):
         else:
             if source is not None:
                 if self._formula_mode:
-                    # Its formulas own its splits: they are edited in the formula
-                    # editor, not on the grid.
-                    self.splits_panel.set_visible(False)
                     # Loading recurrence controls emits validation callbacks. Build
-                    # the formula controls first so those callbacks never observe a
+                    # the variables first so those callbacks never observe a
                     # half-constructed dialog.
-                    self._build_formula_editor(source)
-                    self._load_formula_source(source)
-                    self._protect_formula_fields(source)
-                else:
-                    self._load_source(source)
+                    self._build_formula_variables(source)
+                self._load_source(source)
             self._validate()
 
     def _detail_text(self, source: ScheduledTransaction, reason: str) -> str:
@@ -509,12 +512,6 @@ class ScheduleDialog(BoundedWindow):
             lines.extend(["", "Original source recurrence:", f"  {source.source_recurrence}"])
         return "\n".join(lines)
 
-    def _load_formula_source(self, source: ScheduledTransaction) -> None:
-        """Load editable schedule metadata while preserving formula-owned values."""
-        self._load_basics(source)
-        self.skipped_editor.set_values(source.skipped)
-        self.versions_editor.set_versions(source.versions)
-
     def _load_basics(self, source: ScheduledTransaction) -> None:
         """What the fixed and the formula form both show: its name, growth,
         recurrence, and, for one that posts, how and when it posts."""
@@ -547,58 +544,34 @@ class ScheduleDialog(BoundedWindow):
             self.advance_spin.set_value(source.advance_days)
             self.remind_spin.set_value(source.remind_days)
 
-    def _protect_formula_fields(self, source: ScheduledTransaction) -> None:
-        """Protect formula accounts/amount mechanics while allowing validated formulas."""
-        # Its split grid is not shown at all (``_load_initial_state``); its versions,
-        # whose legs may be formulas too, stay editable.
-        self.preview.set_visible(False)
-        self.details.set_text(
-            self._detail_text(
-                source,
-                "Split accounts remain protected. Formula expressions, named variables, "
-                "and versions may be edited when the safe formula evaluator can "
-                "validate them.",
-            )
-        )
-        self.details.set_visible(True)
-
-    def _build_formula_editor(self, source: ScheduledTransaction) -> None:
-        """Expose formula text and named variables without making split accounts editable."""
+    def _build_formula_variables(self, source: ScheduledTransaction) -> None:
+        """The named values its formulas use (a loan's principal and rate), typed as
+        ``name=value; other=value``."""
         self.formula_box.set_visible(True)
-        heading = Gtk.Label(label="Formula inputs", xalign=0)
+        heading = Gtk.Label(label="Formula variables", xalign=0)
         heading.add_css_class("heading")
         self.formula_box.append(heading)
-        self._formula_entries = []
-        self._formula_originals = []
-        for index, split in enumerate(source.splits):
-            if not split.formula:
-                continue
-            account_name = self._full_names.get(split.account, split.account)
-            row = Gtk.Box(spacing=8)
-            label = Gtk.Label(label=account_name, xalign=0)
-            label.set_hexpand(True)
-            entry = Gtk.Entry(text=split.formula)
-            entry.set_hexpand(True)
-            entry.connect("changed", self._validate)
-            row.append(label)
-            row.append(entry)
-            self.formula_box.append(row)
-            self._formula_entries.append((index, entry))
-            self._formula_originals.append(split.formula)
+        note = Gtk.Label(
+            label=(
+                "A leg's amount may be a formula, typed in either amount column, such as "
+                "ipmt(rate/12, period, 360, principal); the rest are fixed amounts, such "
+                "as an escrow payment. The legs must balance on the next occurrence."
+            ),
+            xalign=0,
+            wrap=True,
+        )
+        note.add_css_class("dim")
+        self.formula_box.append(note)
         self.formula_variables_entry = Gtk.Entry()
         self.formula_variables_entry.set_placeholder_text("name=value; other=value")
-        variables_text = "; ".join(
-            f"{key}={value}" for key, value in sorted(source.variables.items())
+        self.formula_variables_entry.set_text(
+            "; ".join(f"{key}={value}" for key, value in sorted(source.variables.items()))
         )
-        self.formula_variables_entry.set_text(variables_text)
+        self.formula_variables_entry.update_property(
+            [Gtk.AccessibleProperty.LABEL], ["Formula variables"]
+        )
         self.formula_variables_entry.connect("changed", self._validate)
-        self._formula_variables_original = variables_text
-        variables_row = Gtk.Box(spacing=8)
-        variables_label = Gtk.Label(label="Variables", xalign=0)
-        variables_label.set_hexpand(True)
-        variables_row.append(variables_label)
-        variables_row.append(self.formula_variables_entry)
-        self.formula_box.append(variables_row)
+        self.formula_box.append(self.formula_variables_entry)
 
     def _formula_variables(self) -> dict[str, str] | None:
         """Parse the compact ``name=value`` formula-variable editor."""
@@ -619,32 +592,9 @@ class ScheduleDialog(BoundedWindow):
             variables[name] = value
         return variables
 
-    def _formula_inputs_changed(self) -> bool:
-        formulas = [entry.get_text() for _index, entry in self._formula_entries]
-        return (
-            formulas != self._formula_originals
-            or self.formula_variables_entry.get_text().strip() != self._formula_variables_original
-        )
-
-    def _validate_formula_inputs(self) -> str | None:
-        variables = self._formula_variables()
-        if variables is None:
-            return "check formula variables"
-        context: dict[str, str | int] = dict(variables)
-        context.update({"period": 1, "i": 1})
-        for _index, entry in self._formula_entries:
-            formula = entry.get_text().strip()
-            if not formula:
-                return "formula expressions cannot be blank"
-            try:
-                evaluate(formula, context)
-            except (FormulaError, ValueError, ArithmeticError):
-                return "check formula expressions and variables"
-        return None
-
     def _load_source(self, source: ScheduledTransaction) -> None:
-        """Populate the fixed editor from the engine-owned split projection."""
-        # Its splits are on the grid already (``_build_splits``).
+        """Populate the editor from the schedule; its splits are on the grid
+        already (``_build_splits``)."""
         self._load_basics(source)
         self.skipped_editor.set_values(source.skipped)
         self.versions_editor.set_versions(source.versions)
@@ -753,20 +703,23 @@ class ScheduleDialog(BoundedWindow):
         if self.versions_editor.values() is None:
             problems.append(self.versions_editor.problem.rstrip(".").lower())
         if self._formula_mode:
-            if self._formula_inputs_changed():
-                formula_problem = self._validate_formula_inputs()
-                if formula_problem:
-                    problems.append(formula_problem)
-            self.save_button.set_sensitive(not problems)
-            self.status.set_text("; ".join(problems).capitalize() if problems else "")
-            return
-        split_problem = self.sheet.check(self._currency())
+            if self._formula_variables() is None:
+                problems.append("check formula variables")
+            split_problem = None
+            try:
+                self._formula_legs()
+            except ValueError as error:
+                split_problem = str(error)
+        else:
+            split_problem = self.sheet.check(self._currency())
         if split_problem is not None:
             problems.append(split_problem.rstrip(".").lower())
         draft: ScheduledTransaction | None = None
         if not problems:
             try:
-                draft = self._draft_fixed()
+                # The book server drafts it, so the form refuses what a save would:
+                # a formula schedule's legs out of balance, and by how much.
+                draft = self.build() if self._formula_mode else self._draft_fixed()
             except (ApiError, ValueError) as error:
                 problems.append(str(error).rstrip(".").lower())
 
@@ -791,17 +744,26 @@ class ScheduleDialog(BoundedWindow):
         """What the form describes, drafted by the book server for the preview."""
         return book_server(self.db).draft_fixed_schedule(self._fixed_request())
 
+    def _formula_legs(self) -> list[ScheduledSplit]:
+        """A formula schedule's legs as typed on the grid; ``ValueError`` with the
+        reason when they cannot be read, leaving the cursor where it is."""
+        sheet = self.sheet
+        assert isinstance(sheet, VersionSheet)
+        legs = sheet.legs(quiet=True)
+        if legs is None:
+            raise ValueError(sheet.problem or "Check the legs.")
+        return legs
+
     def _formula_request(self) -> FormulaScheduleInput:
         recurrence = self._recurrence()
         variables = self._formula_variables()
+        legs = self._formula_legs()
         assert self.source is not None and recurrence is not None and variables is not None
         return FormulaScheduleInput(
             existing_handle=self.source.handle if not self.creating else None,
             name=self.name_entry.get_text().strip(),
             recurrence=recurrence,
-            formulas={
-                split_index: entry.get_text() for split_index, entry in self._formula_entries
-            },
+            splits=tuple(legs),
             variables=variables,
             enabled=self.enabled_check.get_active(),
             auto_create=self.auto_check.get_active(),

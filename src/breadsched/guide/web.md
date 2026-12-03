@@ -377,8 +377,13 @@ an amount may be a formula such as `base * 1.2` (see
 add a version, choose **From a date on**, **On one date only**, or **Every year in a
 month**, its date or month, and **Add version**: it starts as the schedule then is, a
 month's as every leg `base * 1.0`. Saving refuses a version dated on or before the
-last occurrence already entered, which would never take effect. A formula schedule's **Edit formulas…** has the
-same versions editor.
+last occurrence already entered, which would never take effect. A schedule with
+formula legs (a loan payment) opens with **Edit…** too: its **Splits** are the same
+grid of legs, each formula in an amount column and the rest fixed amounts, such as
+escrow, with **Add leg** and **Remove leg**, beside its variables and the same versions
+editor. **Save** refuses legs that do not balance on the next occurrence and says by
+how much (see
+[A schedule with formula legs](../USER_GUIDE.md#a-schedule-with-formula-legs)).
 **Enter**'s two-split form offers investment activity only when one of its accounts
 is an investment or retirement account. Review the
 result before relying on a projection. Scenario-only estimates and scenario changes

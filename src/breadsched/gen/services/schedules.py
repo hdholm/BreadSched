@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from ..db.sqlite import DbSQLite
 from ..engine import estimates, investment, share_prices
@@ -17,6 +17,7 @@ from ..lib.recurrence import Recurrence
 from ..lib.scenario import Scenario, ScenarioSchedule, item_key
 from ..lib.schedule_versions import BASE, BASE_TOTAL, ScheduledVersion, VersionKind
 from ..lib.scheduled import (
+    SHARE_NAMES,
     ScheduledSplit,
     ScheduledTransaction,
     ScheduleGrowthPolicy,
@@ -138,12 +139,14 @@ class SaveFixedScenarioSchedule:
 
 @dataclass(frozen=True, slots=True)
 class FormulaScheduleInput:
-    """The only fields a formula-owned baseline definition permits adapters to edit."""
+    """A formula schedule's definition as an editor gives it: every leg (its account,
+    memo, and a fixed amount or a formula), its variables, and its metadata."""
 
     existing_handle: str | None
     name: str
     recurrence: Recurrence
-    formulas: Mapping[int, str]
+    #: Every leg, as the split grid types it; a leg's ``formula`` or ``amount``.
+    splits: tuple[ScheduledSplit, ...]
     variables: Mapping[str, str]
     enabled: bool
     auto_create: bool
@@ -170,7 +173,8 @@ class FormulaScenarioScheduleInput:
     source_schedule: str | None
     name: str
     recurrence: Recurrence
-    formulas: Mapping[int, str]
+    #: Every leg, as the split grid types it; a leg's ``formula`` or ``amount``.
+    splits: tuple[ScheduledSplit, ...]
     variables: Mapping[str, str]
     growth_policy: ScheduleGrowthPolicy
     skipped: tuple[date, ...] = ()
@@ -391,25 +395,99 @@ def _apply_posting_details(candidate: ScheduledTransaction, given) -> None:
         candidate.tags = list(given.tags)
 
 
+def _formula_legs(
+    db: DbSQLite,
+    splits: tuple[ScheduledSplit, ...],
+    variables: Mapping[str, str],
+    recurrence: Recurrence,
+    edited: ScheduledTransaction | ScenarioSchedule,
+) -> ServiceResult[tuple[list[ScheduledSplit], dict[str, str]]]:
+    """A formula schedule's legs and variables as an editor gives them, checked: at
+    least two legs, each in an existing account with a fixed amount that is not
+    zero or a formula the evaluator reads, and the legs balancing on the next
+    occurrence to enter. A loan payment's escrow is such a fixed leg beside its
+    ``ipmt`` and ``ppmt`` formulas, and changes when the escrow does."""
+    errors: list[ServiceError] = []
+    checked: dict[str, str] = {}
+    for name, value in variables.items():
+        try:
+            if not name.isidentifier() or not isinstance(value, str) or not value.strip():
+                raise ValueError(name)
+            evaluate(value, {})
+        except (FormulaError, ValueError, ArithmeticError):
+            errors.append(ServiceError("schedule.formula.variables.invalid", ("variables",)))
+            break
+        checked[name] = value.strip()
+    if len(splits) < 2:
+        errors.append(ServiceError("schedule.splits.too_few", ("splits",)))
+    legs: list[ScheduledSplit] = []
+    for index, given in enumerate(splits):
+        leg = ScheduledSplit.from_dict(given.serialize())
+        leg.formula = leg.formula.strip()
+        if leg.formula:
+            leg.amount = None
+        elif not leg.amount:
+            errors.append(ServiceError("schedule.amount.zero", (f"splits.{index}.amount",)))
+        if db.get_account(leg.account) is None:
+            errors.append(ServiceError("schedule.account.not_found", (f"splits.{index}.account",)))
+        legs.append(leg)
+    if errors:
+        return ServiceResult.failure(*errors)
+    template = ScheduledTransaction(name="check", recurrence=recurrence, splits=legs)
+    template.variables = dict(checked)
+    # A leg priced from its book's quotes resolves as the stored schedule's does.
+    template.share_values = edited.share_values
+    names = {**_formula_names(template), BASE: 1, BASE_TOTAL: 1}
+    for index, leg in enumerate(legs):
+        if not leg.formula:
+            continue
+        try:
+            evaluate(leg.formula, names)
+        except (FormulaError, ValueError, ArithmeticError):
+            errors.append(ServiceError("schedule.formula.invalid", (f"splits.{index}.formula",)))
+    if errors:
+        return ServiceResult.failure(*errors)
+    # The template's own legs balance on the next occurrence to enter (its first,
+    # for one never entered): the one its next posting would take.
+    entered_through = getattr(edited, "last_posted", None)
+    since = entered_through + timedelta(days=1) if entered_through else recurrence.start
+    until = date(min(since.year + 10, 9999), 12, 31)
+    when = next(iter(recurrence.occurrences(until, since=since)), recurrence.start)
+    # Away from its book, prices and share counts are names without values.
+    stand_ins = dict.fromkeys(SHARE_NAMES, 1) if template.share_values is None else None
+    residual = template.imbalance(stand_ins, when=when).quantize(100)
+    if residual:
+        return ServiceResult.failure(
+            ServiceError(
+                "schedule.formula.unbalanced",
+                ("splits",),
+                details=(
+                    ("amount", residual.format(parens_negative=True)),
+                    ("date", when.isoformat()),
+                ),
+            )
+        )
+    return ServiceResult.success((legs, checked))
+
+
 def build_formula_schedule(
     db: DbSQLite,
     request: FormulaScheduleInput,
 ) -> ServiceResult[ScheduledTransaction]:
-    """Clone a formula-owned definition and replace only its permitted inputs."""
+    """Clone a formula schedule and replace its legs, variables, and metadata."""
     existing = request.source
     if existing is None and request.existing_handle:
         existing = db.get_scheduled(request.existing_handle)
     if existing is None:
         return ServiceResult.failure(ServiceError("schedule.not_found", ("handle",)))
+    checked = _formula_legs(db, request.splits, request.variables, request.recurrence, existing)
+    if checked.value is None:
+        return ServiceResult.failure(*checked.errors)
+    legs, variables = checked.value
     try:
-        candidate = schedule_engine.apply_formula_inputs(
-            db,
-            existing,
-            dict(request.formulas),
-            dict(request.variables),
-        )
+        candidate = schedule_engine.apply_formula_legs(db, existing, legs, variables)
     except ValueError:
-        return ServiceResult.failure(ServiceError("schedule.formula.invalid", ("formulas",)))
+        return ServiceResult.failure(ServiceError("schedule.formula.ownership", ("splits",)))
     old_name = candidate.name
     candidate.name = request.name.strip()
     if candidate.description == old_name:
@@ -438,7 +516,7 @@ def save_formula_schedule(
     built = build_formula_schedule(db, request)
     if built.value is None:
         return ServiceResult.failure(*built.errors)
-    return save_schedule(db, SaveSchedule(built.value, request.existing_handle))
+    return save_schedule(db, SaveSchedule(built.value, request.existing_handle), legs_checked=True)
 
 
 def build_formula_scenario_schedule(
@@ -473,37 +551,13 @@ def build_formula_scenario_schedule(
     else:
         assert source is not None
         candidate = ScenarioSchedule.from_scheduled(source)
-    expected = {index for index, split in enumerate(candidate.splits) if split.formula}
-    if set(request.formulas) != expected:
-        return ServiceResult.failure(ServiceError("schedule.formula.ownership", ("formulas",)))
-    variables: dict[str, str] = {}
-    for name, value in request.variables.items():
-        if not name.isidentifier() or not value.strip():
-            return ServiceResult.failure(
-                ServiceError("schedule.formula.variables.invalid", ("variables",))
-            )
-        try:
-            evaluate(value, {})
-        except (FormulaError, ValueError, ArithmeticError):
-            return ServiceResult.failure(
-                ServiceError("schedule.formula.variables.invalid", ("variables",))
-            )
-        variables[name] = value.strip()
-    for index, expression in request.formulas.items():
-        if not expression.strip():
-            return ServiceResult.failure(
-                ServiceError("schedule.formula.invalid", (f"formulas.{index}",))
-            )
-        candidate.splits[index].formula = expression.strip()
-    candidate.variables = variables
-    check = ScheduledTransaction(
-        name=candidate.name,
-        recurrence=Recurrence.from_dict(request.recurrence.serialize()),
-        splits=[ScheduledSplit.from_dict(split.serialize()) for split in candidate.splits],
-    )
-    check.variables = dict(variables)
-    if check.formula_problem():
-        return ServiceResult.failure(ServiceError("schedule.formula.invalid", ("formulas",)))
+    if not any(split.formula for split in candidate.splits):
+        # Only a formula schedule is edited this way; a fixed one keeps its editor.
+        return ServiceResult.failure(ServiceError("schedule.formula.ownership", ("splits",)))
+    checked = _formula_legs(db, request.splits, request.variables, request.recurrence, candidate)
+    if checked.value is None:
+        return ServiceResult.failure(*checked.errors)
+    candidate.splits, candidate.variables = checked.value
     old_name = candidate.name
     candidate.name = request.name.strip()
     if candidate.description == old_name:
@@ -527,6 +581,7 @@ def save_formula_scenario_schedule(
     return save_scenario_schedule(
         db,
         SaveScenarioSchedule(request.scenario_handle, built.value),
+        legs_checked=True,
     )
 
 
@@ -638,6 +693,7 @@ def save_fixed_scenario_schedule(
     return save_scenario_schedule(
         db,
         SaveScenarioSchedule(request.scenario_handle, built.value),
+        legs_checked=True,
     )
 
 
@@ -645,7 +701,12 @@ def _candidate_errors(
     db: DbSQLite,
     candidate: ScheduledTransaction | ScenarioSchedule,
     existing: ScheduledTransaction | ScenarioSchedule | None,
+    *,
+    legs_checked: bool = False,
 ) -> list[ServiceError]:
+    """Why ``candidate`` cannot replace ``existing``. A formula schedule's legs
+    stay as they are unless ``legs_checked``: the formula editor's save checked
+    them (``_formula_legs``), every leg typed as a register's splits are."""
     errors: list[ServiceError] = []
     if share_prices.uses_share_names(candidate.splits, candidate.versions):
         # ``price`` and ``shares`` name one security: exactly one leg holds one.
@@ -682,7 +743,11 @@ def _candidate_errors(
         editability = schedule_engine.schedule_editability(db, existing)
         if not editability.editable:
             errors.append(ServiceError("schedule.read_only", ("handle",)))
-    if existing is not None and any(split.formula for split in existing.splits):
+    if (
+        not legs_checked
+        and existing is not None
+        and any(split.formula for split in existing.splits)
+    ):
         existing_indices = tuple(
             index for index, split in enumerate(existing.splits) if split.formula
         )
@@ -816,15 +881,18 @@ def _first_occurrence(
     )
 
 
-def save_schedule(db: DbSQLite, request: SaveSchedule) -> ServiceResult[SavedSchedule]:
-    """Validate and atomically create or replace one baseline schedule."""
+def save_schedule(
+    db: DbSQLite, request: SaveSchedule, *, legs_checked: bool = False
+) -> ServiceResult[SavedSchedule]:
+    """Validate and atomically create or replace one baseline schedule;
+    ``legs_checked`` as :func:`_candidate_errors` takes it."""
     candidate = ScheduledTransaction.from_dict(request.schedule.serialize())
     existing = db.get_scheduled(request.existing_handle) if request.existing_handle else None
     if request.existing_handle and existing is None:
         return ServiceResult.failure(ServiceError("schedule.not_found", ("handle",)))
     if existing is not None and candidate.handle != existing.handle:
         return ServiceResult.failure(ServiceError("schedule.identity.changed", ("handle",)))
-    errors = _candidate_errors(db, candidate, existing)
+    errors = _candidate_errors(db, candidate, existing, legs_checked=legs_checked)
     errors.extend(_advance_errors(candidate))
     # Tags are tidied and spelled as the book already spells them, as a
     # transaction's are.
@@ -1014,8 +1082,11 @@ def delete_schedule(db: DbSQLite, request: DeleteSchedule) -> ServiceResult[Save
 def save_scenario_schedule(
     db: DbSQLite,
     request: SaveScenarioSchedule,
+    *,
+    legs_checked: bool = False,
 ) -> ServiceResult[SavedScenarioSchedule]:
-    """Validate and atomically replace/add one scenario-owned recurring event."""
+    """Validate and atomically replace/add one scenario-owned recurring event;
+    ``legs_checked`` as :func:`_candidate_errors` takes it."""
     scenario = db.get_scenario(request.scenario_handle)
     if scenario is None:
         return ServiceResult.failure(ServiceError("scenario.not_found", ("scenario",)))
@@ -1043,7 +1114,7 @@ def save_scenario_schedule(
             return ServiceResult.failure(
                 ServiceError("schedule.source.not_found", ("source_schedule",))
             )
-    errors = _candidate_errors(db, candidate, existing)
+    errors = _candidate_errors(db, candidate, existing, legs_checked=legs_checked)
     if errors:
         return ServiceResult.failure(*errors)
 
