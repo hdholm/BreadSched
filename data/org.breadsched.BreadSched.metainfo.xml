@@ -36,6 +36,9 @@
   <content_rating type="oars-1.1"/>
   <!-- Every release, newest first; its notes are docs/releases/vVERSION.md. -->
   <releases>
+    <release version="2026.12.3.0" date="2026-12-03" type="development">
+      <url type="details">https://github.com/hdholm/BreadSched/releases/tag/v2026.12.3.0</url>
+    </release>
     <release version="2026.12.2.1" date="2026-12-02" type="development">
       <url type="details">https://github.com/hdholm/BreadSched/releases/tag/v2026.12.2.1</url>
     </release>
