@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.3.0
+
+The nineteenth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.12.2.1 still opens a book this version has used.
+
 - **A loan payment's escrow can be changed.** A schedule with formula legs, such as
   a mortgage payment imported from GnuCash with its `ipmt` and `ppmt` legs, is now
   edited on the same split grid as any schedule, in the desktop and the browser:
