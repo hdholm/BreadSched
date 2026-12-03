@@ -242,6 +242,7 @@ from ..gen.services.receivables import (
 )
 from ..gen.services.reconciliations import (
     AddStatementEntry,
+    ForgetStatementLine,
     ReconciliationView,
     StartReconciliation,
     ToggleCleared,
@@ -1342,6 +1343,11 @@ class LocalBookServer:
 
     def add_statement_entry(self, request: AddStatementEntry) -> SavedTransaction:
         return unwrap(reconciliations.add_statement_entry(self.db, request))
+
+    def forget_statement_line(
+        self, request: ForgetStatementLine
+    ) -> tuple[tuple[str, str, str], ...]:
+        return unwrap(reconciliations.forget_statement_line(self.db, request))
 
     def card_payment_offer(self, statement: str) -> CardPaymentOffer:
         return unwrap(card_payments.card_payment_offer(self.db, statement))

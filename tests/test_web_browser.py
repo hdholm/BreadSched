@@ -1705,6 +1705,68 @@ def test_a_statement_line_takes_a_date_of_its_own(page, served):
     assert fee.split_for(register) is not None
 
 
+def test_statement_lines_come_and_go_and_an_unadded_amount_asks_first(page, served):
+    """#492: + adds a line, − removes the chosen one (forgetting a remembered line),
+    and Start with an amount typed but not added asks before discarding it."""
+    from datetime import date
+
+    from breadsched.gen.engine import reconciliation
+    from breadsched.gen.lib import Money
+    from breadsched.gen.services import AddStatementEntry, add_statement_entry
+
+    db, _httpd = served
+    _open_register(page)
+    register = page.locator("select").first.input_value()
+    other = next(a.handle for a in db.iter_accounts() if a.handle != register and not a.placeholder)
+    added = add_statement_entry(
+        db, AddStatementEntry(register, other, date(2030, 1, 31), "Service fee", Money("-4"))
+    )
+    assert added.value is not None
+    page.get_by_role("button", name="Reconcile…").click()
+    dialog = page.locator(".detail-dialog")
+    lines = dialog.locator(".statement-line")
+    lines.first.wait_for()
+    assert lines.count() == 2
+    dialog.get_by_role("button", name="Add a line").click()
+    assert lines.count() == 3
+    assert lines.last.evaluate("node => node.classList.contains('chosen')")
+    dialog.get_by_role("button", name="Remove the chosen line").click()
+    assert lines.count() == 2
+    remembered = lines.first
+    assert remembered.get_by_label("Statement line description").input_value() == "Service fee"
+    remembered.get_by_label("Statement line amount").click()
+    dialog.get_by_role("button", name="Remove the chosen line").click()
+    # Forgotten in the book first, then taken off the page.
+    page.wait_for_function(
+        "() => document.querySelectorAll('.detail-dialog .statement-line').length === 1"
+    )
+    assert not dialog.locator(".statement-line.chosen").count()
+    assert reconciliation.remembered_lines(db, register) == ()
+
+    asked: list[str] = []
+
+    def answer(accept):
+        def handle(question):
+            asked.append(question.message)
+            question.accept() if accept else question.dismiss()
+
+        return handle
+
+    dialog.get_by_label("Statement date", exact=True).fill("2030-01-31")
+    dialog.get_by_role("textbox", name="Ending balance").fill("0")
+    lines.last.get_by_label("Statement line amount").fill("2.50")
+    page.once("dialog", answer(False))
+    dialog.get_by_role("button", name="Start reconciliation").click()
+    page.wait_for_timeout(300)
+    assert len(asked) == 1 and "(2.50)" in asked[0]
+    assert lines.last.get_by_label("Statement line amount").input_value() == "2.50"
+    assert reconciliation.open_for_account(db, register) is None
+    page.once("dialog", answer(True))
+    dialog.get_by_role("button", name="Start reconciliation").click()
+    page.wait_for_selector(".detail-dialog >> text=Funds in")
+    assert reconciliation.open_for_account(db, register) is not None
+
+
 def test_a_reconciliation_row_opens_its_transaction_in_the_register(page, served):
     """#374: Edit on a statement row saves the checks and edits the row in place."""
     db, _httpd = served

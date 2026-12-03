@@ -1234,8 +1234,23 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
     });
     const ending = el("input", {inputmode:"decimal", placeholder:"0.00"});
     let reopenButton = null;
+    // The start page's statement lines, each {node, line, amount, add} (#492).
+    const lines = [];
     const actions = [
       el("button", {class:"action primary", type:"button", onclick:async()=>{
+        // An amount typed on a line but not added is not dropped silently (#492).
+        const unadded = lines.filter((item) => !item.add.disabled && item.amount.value.trim());
+        if (unadded.length) {
+          const named = unadded.map((item) =>
+            `“${item.description.value.trim() || "a line"}” (${item.amount.value.trim()})`).join(", ");
+          if (!window.confirm(`${named} has an amount that is not in the book yet. `
+              + "Choose OK to start without it and discard the amount, or Cancel to go "
+              + "back and add it.")) {
+            unadded[0].add.focus();
+            return;
+          }
+          unadded.forEach((item) => { item.amount.value = ""; });
+        }
         try {
           await post("/api/reconciliation/start", {
             account:account.handle,
@@ -1298,12 +1313,49 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
           }
         } catch (error) { say(error.message, "error"); }
       }}, "Add");
-      return el("div", {class:"toolbar statement-line"}, description, when, other, amount, add);
+      const node = el("div", {class:"toolbar statement-line"}, description, when, other, amount, add);
+      const item = {node, line, description, amount, add};
+      // Clicking or typing in a line chooses it, for the minus button.
+      node.addEventListener("focusin", () => choose(item));
+      lines.push(item);
+      return node;
     };
+    let chosen = null;
+    const removeLine = el("button", {class:"action", type:"button", disabled:true,
+      "aria-label":"Remove the chosen line",
+      title:"Remove the chosen line; a line from a recent statement is not offered again",
+      onclick:async()=>{
+        if (!chosen) return;
+        const item = chosen;
+        if (item.line.remembered) {
+          try {
+            await post(`/api/v1/accounts/${encodeURIComponent(account.handle)}`
+              + "/statement-lines/forget",
+              {description:item.line.description, other_account:item.line.account});
+          } catch (error) { say(error.message, "error"); return; }
+        }
+        item.node.remove();
+        lines.splice(lines.indexOf(item), 1);
+        choose(null);
+      }}, "−");
+    const choose = (item) => {
+      lines.forEach((each) => each.node.classList.toggle("chosen", each === item));
+      chosen = item;
+      removeLine.disabled = !item;
+    };
+    const addLine = el("button", {class:"action", type:"button", "aria-label":"Add a line",
+      title:"Add a line to type a charge or credit into",
+      onclick:()=>{
+        const node = lineRow({description:"", account:""});
+        lineList.append(node);
+        node.querySelector("input").focus();
+      }}, "+");
     const remembered = (data.remembered_lines || []).map((line) => ({...line, remembered:true}));
     const blank = {description:"Interest", account:interest?.handle || ""};
     if (remembered.some((line) => line.description === blank.description
         && line.account === blank.account)) blank.description = "";
+    const lineList = el("div", {class:"stack statement-line-list"},
+      ...remembered.map(lineRow), lineRow(blank));
     content = el("div", {class:"stack"},
       el("p", {class:"note"},
         "Already-cleared entries start checked. Ledger states change only when the "
@@ -1311,8 +1363,10 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
       el("label", {}, "Statement date", statementDate),
       el("label", {}, "Ending balance", ending),
       el("section", {class:"statement-lines"},
-        el("h3", {}, "Add a charge or credit from the statement"),
-        ...remembered.map(lineRow), lineRow(blank)),
+        el("div", {class:"toolbar"},
+          el("h3", {}, "Add a charge or credit from the statement"),
+          el("span", {class:"spacer"}), addLine, removeLine),
+        lineList),
       el("div", {class:"toolbar"}, actions));
   } else {
     const session = data.open;

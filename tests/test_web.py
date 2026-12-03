@@ -881,6 +881,23 @@ class TestItServes:
                 "account_name": expense["full_name"],
             }
         ]
+        # #492: the start page's minus button forgets a remembered line.
+        forget = f"/api/v1/accounts/{checking['handle']}/statement-lines/forget"
+        for body in (
+            {"description": "Service fee"},
+            {"description": "Service fee", "other_account": expense["handle"], "x": 1},
+        ):
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                client.post(forget, body)
+            assert caught.value.code == 400
+        _status, unchanged = client.get(query)
+        assert unchanged["remembered_lines"] == state["remembered_lines"]
+        status, left = client.post(
+            forget, {"description": "Service fee", "other_account": expense["handle"]}
+        )
+        assert (status, left) == (200, {"remembered_lines": []})
+        _status, state = client.get(query)
+        assert state["remembered_lines"] == []
 
     def test_reconciliation_entries_come_in_the_order_asked(self, client):
         """#377: ``sort`` and ``descending`` order the statement's entries."""

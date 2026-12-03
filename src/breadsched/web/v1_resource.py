@@ -62,7 +62,9 @@ Resources so far, all under ``/api/v1``:
   ``GET /accounts/{handle}/reconciled-balance`` (``through``) – the starting balance a
   statement on that date begins from; ``POST /accounts/{handle}/statement-entries``
   (``other_account``, ``post_date``, ``description``, ``amount``) adds a statement
-  line such as interest, cleared and checked.
+  line such as interest, cleared and checked;
+  ``POST /accounts/{handle}/statement-lines/forget`` (``description``,
+  ``other_account``) stops offering a remembered line and returns those left.
 * ``GET /receivables`` (``as_of``) – receivables with their links and the forms'
   choices; ``GET /receivables/lookup`` (``reference``); ``GET /receivables/costs``
   (``start``, ``end``) – each category's gross and net cost, as the Plan shows it;
@@ -225,6 +227,7 @@ from ..api.views import (
     reconciliation_summary_json,
     reconciliation_view_json,
     register_json,
+    remembered_lines_json,
     resolution_json,
     rule_json,
     saved_account_json,
@@ -279,6 +282,7 @@ from ..gen.services.quotes import SetQuoteSource, StoreQuotes
 from ..gen.services.receivables import RecordWriteOff, SaveReceivable
 from ..gen.services.reconciliations import (
     AddStatementEntry,
+    ForgetStatementLine,
     StartReconciliation,
     ToggleCleared,
     UpdateReconciliation,
@@ -460,6 +464,7 @@ __all__ = [
     "cleared_toggle",
     "reconciliation_cancel",
     "statement_entry_add",
+    "statement_line_forget",
     "card_payment_offer_get",
     "card_payment_pay",
     "reconciliation_complete",
@@ -1104,6 +1109,15 @@ def statement_entry_add(api: Api, path: Path, body: dict[str, Any]) -> dict:
         definition=transaction_input_from_json(raw) if raw is not None else None,
     )
     return saved_transaction_json(api.book.add_statement_entry(request))
+
+
+def statement_line_forget(api: Api, path: Path, body: dict[str, Any]) -> dict:
+    """Stop offering a remembered statement line on the account (#492)."""
+    _only(body, {"description", "other_account"})
+    request = ForgetStatementLine(
+        path["handle"], str(body.get("description") or ""), _required_text(body, "other_account")
+    )
+    return {"remembered_lines": remembered_lines_json(api.book.forget_statement_line(request))}
 
 
 def card_payment_offer_get(api: Api, path: Path, query: QueryParams) -> dict:

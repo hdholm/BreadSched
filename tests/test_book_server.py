@@ -1157,6 +1157,35 @@ def test_statement_entries_and_starting_balances_alike(target, book):
     assert _snapshot(db) == before
 
 
+def test_remembered_statement_lines_are_forgotten_alike(target, book):
+    """#492: a remembered line taken off the start page is not offered again; one
+    not remembered changes nothing, and an unknown account is refused."""
+    from breadsched.gen.services.reconciliations import AddStatementEntry, ForgetStatementLine
+
+    api, db = target.api, target.db
+    for description, other in (("Fee", book.groceries), ("Interest", book.salary)):
+        api.add_statement_entry(
+            AddStatementEntry(book.checking, other, date(2026, 9, 30), description, Money("-2"))
+        )
+    assert [line[:2] for line in api.reconciliation(book.checking).remembered_lines] == [
+        ("Interest", book.salary),
+        ("Fee", book.groceries),
+    ]
+    left = api.forget_statement_line(ForgetStatementLine(book.checking, "Fee", book.groceries))
+    assert [line[:2] for line in left] == [("Interest", book.salary)]
+    assert api.reconciliation(book.checking).remembered_lines == left
+    # The added transactions stay; only the offer is gone.
+    assert sum(1 for t in db.iter_transactions() if t.description == "Fee") == 1
+
+    before = _snapshot(db), db.get_metadata(f"reconcile.lines:{book.checking}")
+    again = ForgetStatementLine(book.checking, "Fee", book.groceries)
+    assert api.forget_statement_line(again) == left
+    with pytest.raises(ApiError) as refused:
+        api.forget_statement_line(ForgetStatementLine("missing", "Fee", book.groceries))
+    assert (refused.value.status, refused.value.code) == (404, "reconciliation.account.not_found")
+    assert (_snapshot(db), db.get_metadata(f"reconcile.lines:{book.checking}")) == before
+
+
 def test_receivables_alike(target, book):
     from breadsched.gen.lib import Scenario
     from breadsched.gen.services.receivables import RecordWriteOff, SaveReceivable
