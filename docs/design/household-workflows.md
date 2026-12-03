@@ -369,7 +369,9 @@ tags), and every split in the reconciled account is cleared. The remembered line
 is the entry's description and its first other account:
 `reconciliation.remember_line` keeps the last five distinct (description, other
 account) pairs in book metadata (`reconcile.lines:<account>`), most recent first, and
-`ReconciliationView.remembered_lines` offers them again without amounts.
+`ReconciliationView.remembered_lines` offers them again without amounts;
+`forget_statement_line` (`reconciliation.forget_line`) drops one as its own undoable
+change when the start page's minus button removes it (#492).
 `default_statement_date` proposes a month after the last completed statement (a
 month end to the next month end), else the latest month end, else today once that
 month is reconciled. `services.transactions.reconciled_changes` names the reconciled

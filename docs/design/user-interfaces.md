@@ -22,8 +22,14 @@ the row overflows and greyed out at its ends; a wheel scrolls it too, and choosi
 tab brings it into view (`reveal`). The arrows are shown or hidden at idle, since the
 adjustment changes during layout. The View menu and the view icons both target the
 stateful `win.show-category` action, and `show_category()` is the single navigation
-entry point, so the active icon and menu item always agree however a view was
-reached.
+entry point. The toolbar itself is arranged by what is on screen, not by each way
+of switching (#491): both the main stack and the register tabs' stack call
+`ViewManager._follow_shown_view` on `notify::visible-child`, which reads the page
+shown (`_shown_key`: a register tab, a scenario Projection tab, or a view) and sets
+the `win.show-category` state and `_show_view_tools` from it. So a tab, a toolbar
+icon, a menu item, a key, or a jump from another view all end with the toolbar,
+active icon, and menu item for the page shown, even if bookkeeping after the switch
+(marking the tab, remembering the tabs) fails.
 
 `gui/view_catalog` holds that toolbar, the views, and every view's commands as
 plain data with no GTK import (an architecture test checks it), so the window and
@@ -56,7 +62,10 @@ toolbar icons:
   displayed view (or register tab) changes.
 - **A row's right-click menu** (`_base.attach_row_menu`, also Shift+F10 and the Menu
   key) is a `Gtk.PopoverMenu` of the view's `row` commands, narrowed per table when a
-  view has two (Review's actuals and candidates). The view (a `Gtk.Box`, which lets
+  view has two (Review's actuals and candidates). The gestures, keys, and placement
+  are `_base.attach_menu`, which takes any `Gio.Menu` and an optional `before` hook
+  that enables its items as it opens; the reconcile window uses it for its rows'
+  own commands. The view (a `Gtk.Box`, which lets
   go of every child as it goes) holds the menu, not the table: a `Gtk.ListBox` being
   disposed loops forever trying to remove a popover that is not one of its rows,
   which would hang closing the window. A right-click first selects the
@@ -133,7 +142,23 @@ reverses), and both GTK and the browser order rows with the shared
 first, ties in date order, and `after_statement` rows always last. The browser asks
 `GET /api/reconciliation?sort=…&descending=…` after saving its checks.
 The browser's reconcile table has an **Edit** per row that saves the checks and
-opens the row in the register with **Back to reconciliation**.
+opens the row in the register with **Back to reconciliation**. GTK's rows have a
+right-click menu (#492, `attach_menu` on each list, actions in the window's
+`reconcile` group): **Check** and **Uncheck** go through `check_selected`, and
+**Edit in register** (enabled for exactly one selected row) calls the main window's
+`open_register_at` and leaves the reconcile window open. A right-click on a selected
+row keeps the selection (`select_for_menu`); elsewhere it selects only that row.
+
+The start page's statement lines (`StatementLineRow`, in a single-selection
+`Gtk.ListBox`; a `div` per line in the browser) start with the account's remembered
+lines and one to type into. **+** adds a line and **−** removes the chosen one (the
+line focus last entered); a remembered line is forgotten through the book operation
+`forget_statement_line` (permission `WRITE`; `POST
+/api/v1/accounts/{handle}/statement-lines/forget`), one undoable change that rewrites
+the account's `reconcile.lines:` metadata and returns the lines left. A line not
+remembered changes nothing. Starting with an amount typed on a line that was not
+added asks first (an alert on the desktop, `confirm` in the browser): go back, or
+start and discard the amount.
 
 GTK's **Track as Reimbursable…** saves the register's unsaved typing first and
 opens the dialog over the register's own window, never over another one that was

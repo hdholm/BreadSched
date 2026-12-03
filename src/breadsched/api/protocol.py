@@ -150,6 +150,7 @@ from ..gen.services.receivables import (
 )
 from ..gen.services.reconciliations import (
     AddStatementEntry,
+    ForgetStatementLine,
     ReconciliationView,
     StartReconciliation,
     ToggleCleared,
@@ -573,6 +574,13 @@ class BookApi(Protocol):
 
     def add_statement_entry(self, request: AddStatementEntry) -> SavedTransaction:
         """Add a statement line such as interest, cleared and checked, as one change."""
+        ...
+
+    def forget_statement_line(
+        self, request: ForgetStatementLine
+    ) -> tuple[tuple[str, str, str], ...]:
+        """Stop offering a remembered statement line; returns the lines still
+        remembered, as ``ReconciliationView.remembered_lines`` has them."""
         ...
 
     def card_payment_offer(self, statement: str) -> CardPaymentOffer:

@@ -17,6 +17,21 @@ GitHub releases.
   correct the paying leg's formula to match. In a projection the escrow, and any
   other fixed leg, now grows with expense inflation, while the loan's legs stay as
   the loan computes them and the bank leg pays the difference.
+- **The toolbar follows the tab you choose** ([#491](https://github.com/hdholm/BreadSched/issues/491)).
+  Going from a register tab to a Projection tab, or back, could leave the toolbar
+  named for the view you left, with that view's commands. The desktop now arranges
+  the toolbar, and marks the current view's icon and View menu item, from whatever
+  the window shows, however you got there.
+- **Reconciling: a row menu, and statement lines that come and go**
+  ([#492](https://github.com/hdholm/BreadSched/issues/492)). On the desktop, right-click
+  statement rows (or press Shift+F10 or the Menu key) for **Check**, **Uncheck**, and
+  **Edit in register**; Check and Uncheck act on every selected row, and Edit in
+  register (one row at a time) shows the transaction in its register while the
+  statement stays open. Before a statement starts, **+** adds a line to **Add a charge
+  or credit from the statement** and **−** removes the chosen one; a line offered from
+  recent statements and removed this way is not offered again. Starting with an amount
+  typed but not added asks whether to go back and add it or to start without it. The
+  browser's start page has the same **+**, **−**, and question.
 
 ## 2026.12.2.1
 

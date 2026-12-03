@@ -133,6 +133,7 @@ _WRITE = {
     "reopen_reconciliation",
     "toggle_cleared",
     "add_statement_entry",
+    "forget_statement_line",
     "pay_card_statement",
     "accept_historical_estimate",
     "save_receivable",

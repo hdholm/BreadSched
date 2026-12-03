@@ -1018,8 +1018,12 @@ end of last month, or today once last month is reconciled. A statement already
 reconciled is not started again: starting one says so and points at its **Reopen**
 button. The charges and credits added to the last few statements (their
 description and account, not their amount) are offered again, each on its own line,
-and one more line is always there to type into; the same description and account
-are never offered twice.
+and one more line is there to type into; the same description and account are never
+offered twice. **+** adds another line and **−** removes the line you last clicked
+or typed in; removing an offered line stops it being offered on later statements
+(the entries it added stay). Starting a statement with an amount typed on a line
+but not added asks first: go back and add it, or start without it and discard the
+amount.
 
 Between statements, a register's **R** column marks entries cleared (**c**) or not
 (**n**) one at a time, and an open statement picks up the change. Reconciled

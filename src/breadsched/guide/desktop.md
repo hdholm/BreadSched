@@ -688,9 +688,12 @@ with its groups and subtotals. See
    choose **Save**. Its split in this account is added cleared, and it starts checked
    when it is dated within the statement. Lines added to recent statements are listed with
    their description and account, ready for an amount; each one added shows
-   **Added**, and the last line is always free to type into. Starting a statement
+   **Added**, and a line to type into stays free. **+** above the lines adds
+   another; **−** removes the line you last clicked or typed in, and a line from a
+   recent statement removed this way is not offered again. Starting a statement
    already reconciled points at **Reopen statement through …** instead.
-3. Choose **Start reconciliation**. Entries are listed in two columns, **Funds In**
+3. Choose **Start reconciliation**. If a line has an amount you did not add,
+   BreadSched asks first: **Go back** to add it, or **Start without it**. Entries are listed in two columns, **Funds In**
    and **Funds Out**, each with its checked total; below them are the starting,
    reconciled, and ending balances and the difference. Entries dated after the
    statement are listed below an **After** heading, shaded, in case a date is wrong.
@@ -703,8 +706,13 @@ with its groups and subtotals. See
    or uncheck it, or press Enter or Space on it. A click selects only that row, in
    both columns; Ctrl-click adds or removes a row and Shift-click selects a range in
    one column, without checking anything. Then choose **Check selected** (or
-   **Uncheck selected**) to check them all at once. Double-click a row to edit its
-   transaction; the double-click leaves its check as it was.
+   **Uncheck selected**) to check them all at once. Right-click a row (or press
+   Shift+F10 or the Menu key) for **Check**, **Uncheck**, and **Edit in register**:
+   a right-click on a selected row keeps the selection, so Check and Uncheck act on
+   every selected row; elsewhere it selects only that row. **Edit in register**,
+   for one row at a time, shows the transaction in the account's register in the
+   main window, and the statement stays open with its checks. Double-click a row to
+   edit its transaction; the double-click leaves its check as it was.
 5. Choose **Finish** to mark the checked splits reconciled.
 
 The window does not block the rest of BreadSched, nor stay on top of it: you can

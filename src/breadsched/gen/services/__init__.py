@@ -157,6 +157,7 @@ from .plan import (
 )
 from .reconciliations import (
     AddStatementEntry,
+    ForgetStatementLine,
     ReconciliationAction,
     StartReconciliation,
     ToggleCleared,
@@ -164,6 +165,7 @@ from .reconciliations import (
     add_statement_entry,
     cancel_reconciliation,
     complete_reconciliation,
+    forget_statement_line,
     reopen_reconciliation,
     start_reconciliation,
     toggle_cleared,
@@ -382,6 +384,7 @@ __all__ = [
     "PlanQueryResult",
     "ScenarioChoice",
     "AddStatementEntry",
+    "ForgetStatementLine",
     "ReconciliationAction",
     "ReviewClaimAttachment",
     "ReviewMutation",
@@ -464,6 +467,7 @@ __all__ = [
     "save_base_assumptions",
     "save_scenario_assumptions",
     "add_statement_entry",
+    "forget_statement_line",
     "card_payment_offer",
     "pay_card_statement",
     "CardPaymentOffer",

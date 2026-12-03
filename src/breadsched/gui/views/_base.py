@@ -25,6 +25,7 @@ from ..widgets.points import point_in
 __all__ = [
     "BaseView",
     "Row",
+    "attach_menu",
     "attach_row_menu",
     "column_view_row_at",
     "mark_row",
@@ -555,15 +556,12 @@ def _list_box_select(box: Gtk.ListBox):
 def attach_row_menu(owner: BaseView, widget: Gtk.Widget, names=None, select_at=None):
     """Give ``widget``'s rows a menu of ``owner``'s commands on a row.
 
-    ``owner`` is the view (a ``Gtk.Box``) and holds the menu. A right-click selects
-    the row under the pointer and opens the menu there;
-    Shift+F10 or the Menu key opens it for the row already selected. ``names``
-    narrows the view's row commands (``view_catalog.row_commands``) to those that
-    apply to this table, in the order given. A ``Gtk.ColumnView`` or
-    ``Gtk.ListBox`` needs no ``select_at``; any other widget passes one, taking a
-    point and returning whether it selected a row there. Returns the popover.
+    ``owner`` is the view (a ``Gtk.Box``) and holds the menu. ``names`` narrows the
+    view's row commands (``view_catalog.row_commands``) to those that apply to this
+    table, in the order given. The rest is :func:`attach_menu`'s. Returns the
+    popover.
     """
-    from ..gi_setup import Gdk, Gio
+    from ..gi_setup import Gio
     from ..view_catalog import row_commands, view_action_name
 
     commands = {item.name: item for item in row_commands(owner.KEY)}
@@ -571,6 +569,22 @@ def attach_row_menu(owner: BaseView, widget: Gtk.Widget, names=None, select_at=N
     for name in names if names is not None else commands:
         item = commands[name]
         menu.append(item.label, f"win.{view_action_name(owner.KEY, item)}")
+    return attach_menu(owner, widget, menu, select_at)
+
+
+def attach_menu(owner: Gtk.Box, widget: Gtk.Widget, menu, select_at=None, before=None):
+    """Open ``menu`` (a ``Gio.Menu``) on ``widget``'s rows: the one row-menu
+    behaviour of every view and of the reconcile window (#492).
+
+    A right-click selects the row under the pointer and opens the menu there;
+    Shift+F10 or the Menu key opens it for the row already selected. ``owner``, a
+    ``Gtk.Box`` that outlives the rows, holds the menu. A ``Gtk.ColumnView`` or
+    ``Gtk.ListBox`` needs no ``select_at``; any other widget passes one, taking a
+    point and returning whether it selected a row there. ``before``, if given,
+    runs as the menu opens, to enable the commands that apply. Returns the popover.
+    """
+    from ..gi_setup import Gdk
+
     popover = Gtk.PopoverMenu.new_from_model(menu)
     # The menu belongs to the view, not to the table: a Gtk.Box lets go of every
     # child as it goes, while a list box going spins forever trying to remove a
@@ -588,6 +602,8 @@ def attach_row_menu(owner: BaseView, widget: Gtk.Widget, names=None, select_at=N
 
     def open_at(x: float, y: float) -> None:
         """Open the menu at a point of ``widget`` (the view's own coordinates)."""
+        if before is not None:
+            before()
         place = point_in(widget, owner, x, y) or (x, y)
         rectangle = Gdk.Rectangle()
         rectangle.x, rectangle.y = int(place[0]), int(place[1])

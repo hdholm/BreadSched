@@ -453,6 +453,33 @@ def test_statement_lines_are_remembered_without_amounts(db, statement_book):
     assert remembered[0] == ("Line 6", expense)
 
 
+def test_a_forgotten_statement_line_is_not_offered_and_undo_brings_it_back(db, statement_book):
+    """#492: the start page's minus button forgets a remembered line, as one change."""
+    from breadsched.gen.services.reconciliations import (
+        ForgetStatementLine,
+        forget_statement_line,
+    )
+
+    bank, _cleared, pending, _future = statement_book
+    expense = pending.splits[0].account
+    for description in ("Fee", "Interest"):
+        add_statement_entry(
+            db, AddStatementEntry(bank.handle, expense, date(2026, 1, 31), description, Money("-5"))
+        )
+    result = forget_statement_line(db, ForgetStatementLine(bank.handle, " Fee ", expense))
+    assert [line[:2] for line in result.value] == [("Interest", expense)]
+    assert reconciliation.remembered_lines(db, bank.handle) == (("Interest", expense),)
+    db.undo()
+    assert reconciliation.remembered_lines(db, bank.handle) == (
+        ("Interest", expense),
+        ("Fee", expense),
+    )
+    # Forgetting a line not remembered writes nothing: there is nothing to undo.
+    revision = db.revision
+    assert forget_statement_line(db, ForgetStatementLine(bank.handle, "Rent", expense)).value
+    assert db.revision == revision
+
+
 @pytest.mark.parametrize(
     ("last", "today", "proposed"),
     [
