@@ -219,6 +219,8 @@ def test_the_service_stores_live_quotes_once(quoted_book):
 def test_the_cli_fetches_and_stores_live_quotes(tmp_path, capsys):
     path = str(tmp_path / "cli.breadsched")
     cli(["init", path])
+    # Only the quotes command's JSON is parsed below, not init's message.
+    capsys.readouterr()
     db = DbSQLite()
     db.load(path)
     with db.transaction("Fund") as txn:
