@@ -1480,7 +1480,10 @@ def test_budget_jars_open_from_the_plan_and_print_alone(page, served):
     # Each account's charts are drawn with their tables; a column names its amount.
     figure = dialog.locator(".model-chart").first
     assert figure.locator("svg path").count() >= 1
-    assert "Planned" in figure.locator("svg path title").first.text_content()
+    # Which series is drawn first depends on today's date (actual spending in the
+    # sample book is dated from it), so look for the planned series among them all.
+    titles = figure.locator("svg path title").all_text_contents()
+    assert any("Planned" in title for title in titles)
     assert figure.locator("table").count() == 1
     dialog.get_by_label("Group by").select_option("year")
     page.wait_for_selector(".jars-dialog >> text=Market estimate (estimate)")
