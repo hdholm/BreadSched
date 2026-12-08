@@ -56,12 +56,16 @@ __all__ = [
     "apply_pay_change",
     "create_paycheck_schedule",
     "delete_payroll_template",
+    "find_payroll_template",
     "list_payroll_templates",
     "paycheck",
+    "paycheck_schedule_input",
     "paychecks",
     "payroll_view",
     "preview_pay_change",
     "save_payroll_template",
+    "store_payroll_templates",
+    "template_errors",
     "template_from_schedule",
 ]
 
@@ -126,17 +130,20 @@ def list_payroll_templates(db: DbSQLite) -> list[PayrollTemplate]:
     return sorted(templates, key=lambda item: item.name.casefold())
 
 
-def _store(db: DbSQLite, templates: list[PayrollTemplate], txn: DbTxn) -> None:
+def store_payroll_templates(db: DbSQLite, templates: list[PayrollTemplate], txn: DbTxn) -> None:
+    """Write ``templates`` as the book's payroll templates, in ``txn``."""
     ordered = sorted(templates, key=lambda item: item.name.casefold())
     db.set_metadata(TEMPLATES_KEY, [item.serialize() for item in ordered], txn)
 
 
-def _find(templates: list[PayrollTemplate], name: str) -> PayrollTemplate | None:
+def find_payroll_template(templates: list[PayrollTemplate], name: str) -> PayrollTemplate | None:
+    """The template named ``name``, ignoring case."""
     wanted = name.strip().casefold()
     return next((item for item in templates if item.name.casefold() == wanted), None)
 
 
-def _template_errors(db: DbSQLite, template: PayrollTemplate) -> list[ServiceError]:
+def template_errors(db: DbSQLite, template: PayrollTemplate) -> list[ServiceError]:
+    """Why ``template`` cannot be saved: its accounts, its lines, and its pay."""
     errors: list[ServiceError] = []
     if not template.name.strip():
         errors.append(ServiceError("payroll.name.required", ("name",)))
@@ -181,29 +188,29 @@ def save_payroll_template(
     templates = list_payroll_templates(db)
     replaced = None
     if request.existing_name is not None:
-        replaced = _find(templates, request.existing_name)
+        replaced = find_payroll_template(templates, request.existing_name)
         if replaced is None:
             return ServiceResult.failure(ServiceError("payroll.template.not_found", ("name",)))
-    clash = _find(templates, template.name)
+    clash = find_payroll_template(templates, template.name)
     if clash is not None and clash is not replaced:
         return ServiceResult.failure(ServiceError("payroll.name.duplicate", ("name",)))
-    errors = _template_errors(db, template)
+    errors = template_errors(db, template)
     if errors:
         return ServiceResult.failure(*errors)
     kept = [item for item in templates if item is not replaced]
     action = "Add" if replaced is None else "Update"
     with db.transaction(f"{action} payroll template {template.name}") as txn:
-        _store(db, [*kept, template], txn)
+        store_payroll_templates(db, [*kept, template], txn)
     return ServiceResult.success(template)
 
 
 def delete_payroll_template(db: DbSQLite, name: str) -> ServiceResult[PayrollTemplate]:
     templates = list_payroll_templates(db)
-    found = _find(templates, name)
+    found = find_payroll_template(templates, name)
     if found is None:
         return ServiceResult.failure(ServiceError("payroll.template.not_found", ("name",)))
     with db.transaction(f"Delete payroll template {found.name}") as txn:
-        _store(db, [item for item in templates if item is not found], txn)
+        store_payroll_templates(db, [item for item in templates if item is not found], txn)
     return ServiceResult.success(found)
 
 
@@ -252,10 +259,21 @@ def _legs(breakdown: PaycheckBreakdown, kind: PayLegKind):
 
 def create_paycheck_schedule(db: DbSQLite, request: CreatePaycheck) -> ServiceResult[SavedSchedule]:
     """Save a new fixed paycheck schedule from a template."""
-    template = _find(list_payroll_templates(db), request.template)
+    template = find_payroll_template(list_payroll_templates(db), request.template)
     if template is None:
         return ServiceResult.failure(ServiceError("payroll.template.not_found", ("template",)))
-    errors = _template_errors(db, template)
+    definition = paycheck_schedule_input(db, template, request)
+    if definition.value is None:
+        return ServiceResult.failure(*definition.errors)
+    return save_fixed_schedule(db, SaveFixedSchedule(definition.value))
+
+
+def paycheck_schedule_input(
+    db: DbSQLite, template: PayrollTemplate, request: CreatePaycheck
+) -> ServiceResult[FixedScheduleInput]:
+    """The fixed schedule ``request`` makes from ``template``, checked but not saved:
+    gross pay into the income account, each line out of it, the rest deposited."""
+    errors = template_errors(db, template)
     if errors:
         return ServiceResult.failure(*errors)
     try:
@@ -277,19 +295,16 @@ def create_paycheck_schedule(db: DbSQLite, request: CreatePaycheck) -> ServiceRe
                 opposite_direction=account.account_class is AccountClass.LIABILITY,
             )
         )
-    return save_fixed_schedule(
-        db,
-        SaveFixedSchedule(
-            FixedScheduleInput(
-                name=request.name,
-                recurrence=request.recurrence,
-                category=template.income_account,
-                funding=template.deposit_account,
-                amount=paycheck.gross,
-                additional_splits=tuple(additional),
-                auto_create=request.auto_create,
-            )
-        ),
+    return ServiceResult.success(
+        FixedScheduleInput(
+            name=request.name,
+            recurrence=request.recurrence,
+            category=template.income_account,
+            funding=template.deposit_account,
+            amount=paycheck.gross,
+            additional_splits=tuple(additional),
+            auto_create=request.auto_create,
+        )
     )
 
 

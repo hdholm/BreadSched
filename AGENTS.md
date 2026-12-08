@@ -60,6 +60,8 @@ committing, or submitting work in this repository.
    serialize it with `breadsched.api.views`, and every new book operation declares
    its permission in `api.permissions`. A report or Dashboard breadlet is not a book operation:
    it reads through the book server it is given and declares no permission of its own.
+   A setup breadlet is not one either: it only proposes, and the book server's
+   `apply_setup` (a `WRITE` operation) writes the proposal.
 9. For web financial writes, keep request parsing and response translation in a
    presentation adapter, and leave validation and the complete database write in
    the shared service. Test that rejected inputs preserve the stored object.

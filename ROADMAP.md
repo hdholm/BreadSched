@@ -35,8 +35,14 @@ its release notes; a merge without new notes publishes nothing.
   release, so the online guide can match an installed version, keeping the guide
   usable as a standalone document and packaged for offline help; a documentation
   generator must not become a runtime requirement.
-- **First-run tour.** A guided, skippable tour for opening or importing a book,
-  reviewing the Dashboard's setup state, due items, category remaining, backup, and
+- **Setup guide beyond the United States.** The setup guide (a `setup` breadlet)
+  splits only US Social Security and Medicare out of a paycheck and lumps the rest
+  of the withholding into one income tax line. Add each supported country's payroll
+  contributions (Canada's CPP and EI, the UK's National Insurance) and a separate
+  state income tax line, from tables kept current each year, and let the guide
+  suggest savings goals and an emergency-fund target from its answers.
+- **First-run tour.** A guided, skippable tour for opening or importing a book
+  (a new book can already start from the setup guide), reviewing the Dashboard's setup state, due items, category remaining, backup, and
   Plan, using the same offline guide content with contextual GTK and web entry
   points and no tutorial transactions written into a real book.
 

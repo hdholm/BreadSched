@@ -405,6 +405,7 @@ class TestWeb:
             "exporter",
             "report",
             "dashboard",
+            "setup",
         }
 
     def test_added_packages_are_listed_but_never_added_from_the_web(self, web, tmp_path):

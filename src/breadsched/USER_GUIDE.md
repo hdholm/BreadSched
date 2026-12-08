@@ -79,7 +79,14 @@ runtime (not yet code-signed, so Windows may warn before running it; check it ag
 
 ### Create or import your first book
 
-For a new household book:
+The quickest start is the **setup guide**: it asks about your home, your work, how
+you get around, your household, and your banks and cards, then shows the accounts
+and beginning plan it would add before anything is written
+([desktop](guide/desktop.md#set-up-a-new-book),
+[browser](guide/web.md#set-up-a-new-book)). It starts the steps below for you, and
+you can run it again on a book you have started without adding anything twice.
+
+To set a new household book up by hand:
 
 1. Create the book ([desktop](guide/desktop.md#start-the-desktop-application),
    [command line](#create-check-and-recover-a-book)).
@@ -116,7 +123,10 @@ application or the browser, use the screens linked from each step. Use your own 
 invented.
 
 1. **Create the book.** A new book starts with Assets, Liabilities, Equity,
-   Income, and Expenses.
+   Income, and Expenses. The setup guide
+   ([desktop](guide/desktop.md#set-up-a-new-book),
+   [browser](guide/web.md#set-up-a-new-book)) can do steps 2 to 4 from your answers;
+   the steps say what it sets up.
 2. **Add accounts with opening balances**
    ([Organize and edit accounts](#organize-and-edit-accounts)): a checking and a
    savings account, a retirement account, and a credit card, each with its balance

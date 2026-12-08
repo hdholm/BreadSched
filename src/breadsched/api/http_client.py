@@ -205,6 +205,7 @@ from ..gen.services.schedules import (
     SaveFixedScenarioSchedule,
 )
 from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice, SecurityQuote
+from ..gen.services.setup import AppliedSetup, ApplySetup
 from ..gen.services.tax import SetTaxMarks, TaxMarks
 from ..gen.services.transaction_editing import TransactionEditorView
 from ..gen.services.transaction_search import FindResult
@@ -1187,6 +1188,10 @@ class HttpBookClient:
 
     def delete_payroll_template(self, name: str) -> PayrollTemplate:
         return self._template("DELETE", f"/payroll/templates/{quote(name, safe='')}", {})
+
+    def apply_setup(self, request: ApplySetup) -> AppliedSetup:
+        found = self._call("POST", "/setup", body=to_data(request))
+        return from_data(AppliedSetup, found["setup"], "setup")
 
     def create_paycheck(self, request: CreatePaycheck) -> SavedSchedule:
         found = self._call("POST", "/payroll/paychecks", body=to_data(request))

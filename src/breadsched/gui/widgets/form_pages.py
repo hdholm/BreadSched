@@ -38,6 +38,14 @@ class FormGrid(Gtk.Grid):
         self._next += 1
         return caption
 
+    def add_labelled(self, caption: Gtk.Label, widget: Gtk.Widget) -> None:
+        """Add one row with a label made elsewhere (shown and hidden with its field)."""
+        caption.set_valign(Gtk.Align.START)
+        self.attach(caption, 0, self._next, 1, 1)
+        widget.set_hexpand(True)
+        self.attach(widget, 1, self._next, 1, 1)
+        self._next += 1
+
     def wide(self, widget: Gtk.Widget) -> Gtk.Widget:
         """A widget across the page, label column included (a section, a list)."""
         widget.set_hexpand(True)

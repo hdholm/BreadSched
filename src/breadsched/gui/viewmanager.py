@@ -361,6 +361,11 @@ class ViewManager(Gtk.ApplicationWindow):
         choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         choices.set_halign(Gtk.Align.CENTER)
         for label, subtitle, action in (
+            (
+                "New book with the setup guide…",
+                "Answer a few questions to start its accounts and plan",
+                "app.new-guided",
+            ),
             ("New book…", "An empty chart of accounts", "app.new"),
             ("Open book…", "A book you already have", "app.open"),
             (

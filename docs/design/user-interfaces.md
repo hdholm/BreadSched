@@ -806,13 +806,19 @@ its contents to `TransactionDialog.prefill`.
 
 The browser's bar is `NAV_GROUPS` in `core.js`: **Dashboard** and **Reports** on
 their own, and menus for the rest (**Ledger**, **Schedule**, **Planning**,
-**Benefits**, **Book**), so nineteen pages take seven places. A group's button
+**Benefits**, **Book**), so twenty pages take seven places. A group's button
 names the page shown (**Ledger: Register**) and has `aria-expanded`; its menu
 closes on a choice, **Escape**, or a click elsewhere. `VIEWS` is derived from the
 groups, so a page is added in one place. The **Reports** page lists the interactive
 reports (Expense Explorer, Budget Jars, Net Worth History, Holdings, Realized Gains,
 Tax Year) and then every other report breadlet; the Plan's **Expense Explorer…**
-opens it there with the Plan's range.
+opens it there with the Plan's range. **Book → Setup Guide** asks a setup
+breadlet's questions a page at a time (only the questions the answers before them
+ask), reviews what it proposes, and writes it with **Set up the book**; an answer
+it cannot use returns to that question's page (see
+[The setup guide](breadlets.md#the-setup-guide)). The desktop's File → **Setup
+Guide…** and the start screen's **New book with the setup guide…** are the same
+steps.
 
 ## Web tables
 

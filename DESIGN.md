@@ -20,7 +20,7 @@ Contents:
 5. [Dated planning and scenarios](docs/design/planning.md)
 6. [Commitments, estimates, goals, and matching](docs/design/matching.md)
 7. [Valuation and reporting](docs/design/valuation-and-reporting.md)
-8. [Breadlets: reports, Dashboard items, and file formats as plug-ins](docs/design/breadlets.md)
+8. [Breadlets: reports, Dashboard items, setup guides, and file formats as plug-ins](docs/design/breadlets.md)
 9. [Household workflows](docs/design/household-workflows.md)
 10. [Interoperability and source ownership](docs/design/interoperability.md)
 11. [User interfaces](docs/design/user-interfaces.md)

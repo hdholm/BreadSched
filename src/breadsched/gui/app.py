@@ -240,6 +240,8 @@ class BreadSchedApplication(Gtk.Application):
         for name, handler, accel in (
             ("open", self.on_open, "<Control>o"),
             ("new", self.on_new, "<Control>n"),
+            ("new-guided", self.on_new_guided, None),
+            ("setup-guide", self.on_setup_guide, None),
             ("import", self.on_import, "<Control>i"),
             ("import-new", self.on_import_new, None),
             ("import-csv", self.on_import_csv, None),
@@ -299,6 +301,7 @@ class BreadSchedApplication(Gtk.Application):
             "fsa-claims",
             "gnucash-writeback",
             "export-gnucash",
+            "setup-guide",
             "export",
             "backup",
             "verify",
@@ -351,6 +354,7 @@ class BreadSchedApplication(Gtk.Application):
             "fsa-claims",
             "gnucash-writeback",
             "export-gnucash",
+            "setup-guide",
             "export",
             "backup",
             "verify",
@@ -403,7 +407,27 @@ class BreadSchedApplication(Gtk.Application):
         dialog = Gtk.FileDialog(title="New book", initial_name="household.breadsched")
         dialog.save(self.props.active_window, None, self._on_new_chosen)
 
-    def _on_new_chosen(self, dialog, result) -> None:
+    def on_new_guided(self, *_args) -> None:
+        """A new book, then the setup guide's questions to start its accounts and plan."""
+        dialog = Gtk.FileDialog(title="New book", initial_name="household.breadsched")
+        dialog.save(
+            self.props.active_window,
+            None,
+            lambda chooser, result: self._on_new_chosen(chooser, result, guided=True),
+        )
+
+    def on_setup_guide(self, *_args):
+        """File → Setup Guide: questions that start (or add to) the book's accounts
+        and beginning plan."""
+        if self.db is None:
+            return None
+        from .dialogs.setup_dialog import SetupGuideDialog
+
+        dialog = SetupGuideDialog(self._main_window(), self.db)
+        dialog.present()
+        return dialog
+
+    def _on_new_chosen(self, dialog, result, *, guided: bool = False) -> None:
         try:
             file = dialog.save_finish(result)
         except GLib.Error:
@@ -426,6 +450,8 @@ class BreadSchedApplication(Gtk.Application):
             self._report(f"Could not create the book: {exc}")
             return
         self.open_book(str(target))
+        if guided:
+            self.on_setup_guide()
 
     @staticmethod
     def _remove_book(target: Path) -> None:
@@ -1195,7 +1221,9 @@ def build_menu_model(actions_menu: ActionsMenu | None = None) -> Gio.Menu:
     file_menu = Gio.Menu()
     new_section = Gio.Menu()
     new_section.append("_New Book…", "app.new")
+    new_section.append("New Book with the _Setup Guide…", "app.new-guided")
     new_section.append("_Open Book…", "app.open")
+    new_section.append("Setup _Guide…", "app.setup-guide")
     file_menu.append_section(None, new_section)
     transfer = Gio.Menu()
     transfer.append("Import GnuCash Book into _New Book…", "app.import-new")

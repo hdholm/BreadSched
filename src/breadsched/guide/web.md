@@ -25,13 +25,14 @@ other pages; choose one to open it, and choose a page in it:
 - **Schedule**: **Scheduled**, **Payroll**, and **Review**.
 - **Planning**: **Plan**, **Projection**, and **Savings Goals**.
 - **Benefits**: **FSA Dashboard** and **Reimbursable Expenses**.
-- **Book**: **Account** (your sign-in and password), **Verify**, and **Guide**.
+- **Book**: **Setup Guide** (start a book's accounts and plan from a few questions),
+  **Account** (your sign-in and password), **Verify**, and **Guide**.
 
 A menu's name shows the page you are on while it is one of its pages (for example
 **Ledger: Register**); **Escape** or a click elsewhere closes it. **Guide** shows this guide: choose the overview or the desktop or browser
 part, and a link to another part opens it there. **Read online** opens the part
 shown on the BreadSched website, in a new tab, where the guide can be searched. **Help** on
-**Scheduled**, **Payroll**, **Plan**, **Projection**, **Import**, **Rules**, **Reimbursable Expenses**, and **Savings Goals**, and in the CSV statement, write-back,
+**Scheduled**, **Payroll**, **Plan**, **Projection**, **Import**, **Rules**, **Reimbursable Expenses**, **Savings Goals**, and **Setup Guide**, and in the CSV statement, write-back,
 reconciliation, due review, held GnuCash changes, Expense Explorer, and net worth
 history sections, opens this guide at that section in a new browser tab, so the
 form you were filling in stays as it was.
@@ -69,6 +70,42 @@ net worth, and net worth's composition by group, each with its exact values unde
 **Chart values**; expanding a period lists its group values. Choose a period's **Change** (or **Explain**) to list the
 postings behind it; **Download CSV** saves them with their totals, and printing the
 page includes them. See [Net worth history](../USER_GUIDE.md#net-worth-history).
+
+## Set up a new book
+
+Choose **Book → Setup Guide** to start a new book's accounts and plan from a few
+questions. **Next** and **Back** move between its pages, and **Review** shows what
+it would set up; if an answer cannot be used, the guide returns to its page and
+says why.
+
+The guide asks, a page at a time: where you live (and in the United States, your
+state); your home (rent with its amount and due day, or a mortgage with its balance,
+rate, years left, and escrow, or a home owned outright); how you get around (a
+car, an electric car, public transport, a bicycle; a car loan; a transit pass);
+who is in the household (adults, children, pets, and roughly what groceries cost a
+month); work (up to two jobs, each with its gross and take-home pay per paycheck,
+how often you are paid, the next payday, and what goes to retirement savings; a
+health care FSA election; a business); and your bank accounts and credit cards,
+separated by semicolons, each with today's balance after a colon if you know it
+(`Checking: 2,400; Savings: 10,000`). A question that depends on an earlier answer
+appears only once that answer asks for it.
+
+The review shows every account it would add, with today's balances, and the
+beginning plan: rent, paychecks with their withholding, loans, and the bills you
+gave amounts for (groceries and a transit pass as estimates). A paycheck's
+withholding is worked out from the difference between gross and take-home pay:
+retirement savings and the FSA election, Social Security and Medicare in the United
+States, and the rest as income tax. Nothing is guessed: a bill you gave no amount
+for, a loan without its balance, rate, and years, or a paycheck without its pay
+gets an account and a note under **Next steps**, not an amount. The book's currency
+follows the country while the book has no transactions.
+
+Nothing is written until you choose **Set up the book**, and then all of it is
+written as one step, which **Undo** takes back. An account the book already has is
+used as it is, so you can run the guide again on a book you have started; a bill,
+loan, or paycheck for an account that was already there is not added twice. If the
+book cannot take part of it (an account of another type with the same name, say),
+nothing is written and the guide says why.
 
 ## Accounts
 

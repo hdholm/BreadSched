@@ -8,7 +8,7 @@ const NAV_GROUPS = [
   ["Planning", ["Plan", "Projection", "Savings Goals"]],
   ["Reports"],
   ["Benefits", ["FSA Dashboard", "Reimbursable Expenses"]],
-  ["Book", ["Account", "Verify", "Guide"]],
+  ["Book", ["Setup Guide", "Account", "Verify", "Guide"]],
 ];
 const VIEWS = NAV_GROUPS.flatMap(([name, views]) => views || [name]);
 const launchParams = new URLSearchParams(window.location.search);
@@ -134,6 +134,7 @@ async function post(path, body) {
   if (!response.ok) {
     const error = new Error(payload.error || response.statusText);
     error.code = payload.code;
+    error.fields = payload.fields || [];
     throw error;
   }
   return payload;

@@ -3084,3 +3084,49 @@ def test_a_formula_loan_payments_escrow_leg_is_edited_on_the_split_grid(page, se
     stored = db.get_scheduled(mortgage.handle)
     assert (stored.splits[1].amount, stored.splits[1].memo) == (Money("500"), "Escrow")
     assert stored.splits[2].formula == f"{pays} - 500"
+
+
+def test_the_setup_guide_asks_page_by_page_and_sets_the_book_up(page, served):
+    db, _httpd = served
+    _nav(page, "Setup Guide")
+    page.wait_for_selector("text=Step 1 of 7: Where you live")
+    # The state is asked only in the United States.
+    assert page.locator('label[data-key="state"]').is_visible()
+    page.select_option('select[name="country"]', "CA")
+    assert not page.locator('label[data-key="state"]').is_visible()
+    page.get_by_role("button", name="Next").click()
+    page.wait_for_selector("text=Step 2 of 7: Your home")
+    assert page.locator('label[data-key="rent"]').is_visible()
+    assert not page.locator('label[data-key="mortgage_balance"]').is_visible()
+    page.fill('input[name="rent"]', "1,250")
+    for _step in range(4):
+        page.get_by_role("button", name="Next").click()
+    page.wait_for_selector("text=Step 6 of 7: Banks and cards")
+    page.fill('input[name="banks"]', "Setup Checking: 900")
+    page.get_by_role("button", name="Review").click()
+    page.wait_for_selector("text=Step 7 of 7: Review")
+    review = page.locator("#view").inner_text()
+    assert "Beginning plan" in review and "Setup Checking" in review and "1,250.00" in review
+    # Nothing is written before the household chooses to.
+    assert db.get_account_by_name("Assets:Bank:Setup Checking") is None
+    page.get_by_role("button", name="Set up the book").click()
+    page.wait_for_selector("text=The book is set up")
+    assert db.get_account_by_name("Assets:Bank:Setup Checking") is not None
+    from breadsched.gen.lib import Money
+
+    assert any(
+        item.name == "Rent" and any(split.amount == Money(1250) for split in item.splits)
+        for item in db.iter_scheduled()
+    )
+
+
+def test_the_setup_guide_returns_to_the_question_it_cannot_use(page):
+    _nav(page, "Setup Guide")
+    page.wait_for_selector("text=Step 1 of 7")
+    page.get_by_role("button", name="Next").click()
+    page.fill('input[name="rent"]', "a lot")
+    for _step in range(4):
+        page.get_by_role("button", name="Next").click()
+    page.get_by_role("button", name="Review").click()
+    page.wait_for_selector("text=Step 2 of 7: Your home")
+    assert "Monthly rent must be an amount" in page.locator("[role=alert]").inner_text()
