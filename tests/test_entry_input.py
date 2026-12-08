@@ -71,6 +71,34 @@ class TestDates:
     def test_shortcuts_and_forms(self, text, expected):
         assert parse_entry_date(text, BASE, TODAY) == expected
 
+    @pytest.mark.parametrize(
+        ("text", "base", "expected"),
+        [
+            # #496: a month and day without a year is the one nearest the field's date.
+            ("1/1", date(2026, 12, 4), date(2027, 1, 1)),
+            ("1/15", date(2026, 11, 1), date(2027, 1, 15)),
+            ("12/20", date(2027, 1, 5), date(2026, 12, 20)),
+            ("3/15", date(2026, 7, 1), date(2026, 3, 15)),
+            ("5/15", date(2026, 3, 1), date(2026, 5, 15)),
+            # More than six months on is nearer in the year before.
+            ("9/15", date(2026, 3, 1), date(2025, 9, 15)),
+            ("12/4", date(2026, 12, 4), date(2026, 12, 4)),
+            # Exactly halfway, the field's own year wins.
+            ("3/1", date(2027, 8, 31), date(2027, 3, 1)),
+            # The 29th of February is in the nearest leap year within a year.
+            ("2/29", date(2027, 12, 1), date(2028, 2, 29)),
+            ("2/29", date(2024, 6, 1), date(2024, 2, 29)),
+        ],
+    )
+    def test_a_month_and_day_is_in_the_nearest_year(self, text, base, expected):
+        assert parse_entry_date(text, base, TODAY) == expected
+
+    def test_a_day_first_month_and_day_is_in_the_nearest_year(self):
+        assert parse_entry_date("2/1", date(2026, 12, 4), TODAY, day_first=True) == date(2027, 1, 2)
+        assert parse_entry_date("20.12", date(2027, 1, 5), TODAY, day_first=True) == date(
+            2026, 12, 20
+        )
+
     def test_two_digit_years_fall_in_the_nearest_century(self):
         assert parse_entry_date("1/1/99", date(2026, 1, 1)) == date(1999, 1, 1)
         assert parse_entry_date("1/1/30", date(2026, 1, 1)) == date(2030, 1, 1)
@@ -81,6 +109,10 @@ class TestDates:
     def test_unreadable_text_is_refused(self, text):
         with pytest.raises(EntryInputError):
             parse_entry_date(text, BASE, TODAY)
+
+    def test_a_29th_of_february_with_no_leap_year_near_is_refused(self):
+        with pytest.raises(EntryInputError):
+            parse_entry_date("2/29", date(2026, 6, 1), TODAY)
 
     def test_moving_past_the_calendar_is_refused(self):
         with pytest.raises(EntryInputError):

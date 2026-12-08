@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A month and day is in the nearest year** ([#496](https://github.com/hdholm/BreadSched/issues/496)).
+  A date typed without a year, such as `1/5`, was always put in the year of the date
+  the field held, so in December it meant last January. It is now the nearest such
+  date: in December `1/5` is next January, and in January `12/20` is last December.
+  This holds in every date field on the desktop and in the browser's register.
+
 ## 2026.12.3.0
 
 The nineteenth beta, published as a GitHub pre-release; its Windows installer and Linux

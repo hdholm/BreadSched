@@ -163,8 +163,9 @@ in where it is. **View
 
 Every date field reads dates as the register does: a whole date as dates are shown
 (**Edit → Preferences → Dates**) or as `2026-03-15`, a month and day (`3/15`, or
-`15/3` when dates are shown day first) in this year, or `15` (this month); in a
-field holding a date, **t** is today, **+** and **-** move a day, **]** and **[** a
+`15/3` when dates are shown day first) in the year that puts it nearest the date
+the field held (or today), or `15` (this month); in a field holding a date, **t** is
+today, **+** and **-** move a day, **]** and **[** a
 month, **m** and **h** go to the month's first and last day, and **y** and **r** the
 year's. An empty field's hint shows how a date is written, such as `MM/DD/YYYY`, and
 leaving the field shows the date as every date is shown (see [How dates are

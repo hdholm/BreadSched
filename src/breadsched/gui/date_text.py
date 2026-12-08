@@ -2,8 +2,8 @@
 
 Every desktop field that takes a date, the register's included, reads it with
 :func:`~breadsched.gen.engine.entry_input.parse_entry_date`, the register's rules:
-``2026-03-15``, ``3/15/26``, ``3/15`` (this year), ``15`` (this month), and the
-single-key shortcuts (``t`` today, ``+``/``-`` a day, ``]``/``[`` a month,
+``2026-03-15``, ``3/15/26``, ``3/15`` (the nearest such date), ``15`` (this month),
+and the single-key shortcuts (``t`` today, ``+``/``-`` a day, ``]``/``[`` a month,
 ``m``/``h`` the month's first and last day, ``y``/``r`` the year's). The register
 (``gui.register_sheet``, which imports no GTK) and every other date field
 (``gui.widgets.date_entry``) apply a shortcut through the one :func:`date_key`.
