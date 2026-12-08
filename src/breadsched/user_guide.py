@@ -112,6 +112,7 @@ HELP_TOPICS: dict[str, str] = {
     "protect": "Protect and recover a book",
     "preferences": "Preferences",
     "reports": "Reports and breadlets",
+    "setup": "Set up a new book",
 }
 
 #: The interfaces that show contextual help, and the guide part each opens.

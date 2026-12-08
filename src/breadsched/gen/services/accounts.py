@@ -102,6 +102,11 @@ def delete_account(db: DbSQLite, request: DeleteAccount) -> ServiceResult[SavedA
     return ServiceResult.success(SavedAccount(account.handle, account.name))
 
 
+def new_account_errors(db: DbSQLite, account: Account) -> tuple[ServiceError, ...]:
+    """Why ``account`` cannot be added, as :func:`save_account` checks a new one."""
+    return _account_errors(db, account, None, None)
+
+
 def _account_errors(
     db: DbSQLite,
     account: Account,

@@ -59,8 +59,12 @@ from ..gen.services.savings_goals import (
 )
 from .contract import to_json
 from .protocol import Change
+from .typed_codec import from_data, to_data
 
 __all__ = [
+    "applied_setup_json",
+    "setup_preview_json",
+    "setup_proposal_from_json",
     "advance_days_from_json",
     "budget_jars_data",
     "advance_days_json",
@@ -1012,3 +1016,24 @@ def budget_jars_data(view: Any) -> dict[str, Any]:
         ],
         "problems": list(report.problems),
     }
+
+
+def setup_preview_json(preview: Any) -> dict[str, Any]:
+    """A setup breadlet's proposal, as ``apply_setup`` takes it back, and the
+    document that shows it (``plugins.breadlets.setup_preview.SetupPreview``)."""
+    return {
+        "proposal": to_data(preview.proposal),
+        "document": report_document_json(preview.document),
+    }
+
+
+def setup_proposal_from_json(data: Any) -> Any:
+    """The proposal :func:`setup_preview_json` wrote, read strictly (a ``ValueError``)."""
+    from ..gen.engine.setup import SetupProposal
+
+    return from_data(SetupProposal, data, "proposal")
+
+
+def applied_setup_json(applied: Any) -> dict[str, Any]:
+    """What ``apply_setup`` added and found already there."""
+    return to_data(applied)

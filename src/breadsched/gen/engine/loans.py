@@ -27,7 +27,14 @@ from ..lib.recurrence import PeriodType, Recurrence
 from ..lib.scheduled import ScheduledSplit, ScheduledTransaction
 from ..lib.transaction import PlanningFlowKind
 
-__all__ = ["LoanTerms", "build_schedule", "create_loan", "schedule_preview"]
+__all__ = [
+    "LoanTerms",
+    "build_schedule",
+    "create_loan",
+    "opening_balances_account",
+    "record_loan",
+    "schedule_preview",
+]
 
 #: Payments per year for each supported frequency.
 _PER_YEAR = {
@@ -160,45 +167,53 @@ def create_loan(
     reads zero and the projection shows a payment leaving every month against a
     debt that does not exist.
     """
-    schedule = build_schedule(terms)
     with db.transaction(f"Set up loan {terms.name}") as txn:
-        db.add_scheduled(schedule, txn)
+        return record_loan(db, terms, txn, opening_balance=opening_balance)
 
-        # The schedule's ipmt leg *is* this loan's interest. Leaving a rate on the
-        # account as well makes a projection charge interest twice, which turns a
-        # repaying mortgage into a growing one -- slowly enough to look plausible.
-        liability_account = db.get_account(terms.liability)
-        if liability_account is not None and liability_account.liability.annual_interest:
-            liability_account.liability.annual_interest = Decimal(0)
-            liability_account.notes = (
-                (liability_account.notes + "\n" if liability_account.notes else "")
-                + f"Interest is calculated by the {terms.name!r} scheduled "
-                "transaction, so no rate is applied to this account."
-            ).strip()
-            db.commit_account(liability_account, txn)
 
-        if opening_balance:
-            from ..lib.transaction import Transaction
+def record_loan(
+    db: DbSQLite, terms: LoanTerms, txn, *, opening_balance: bool = True
+) -> ScheduledTransaction:
+    """:func:`create_loan`'s writes, in the caller's transaction ``txn``."""
+    schedule = build_schedule(terms)
+    db.add_scheduled(schedule, txn)
 
-            liability = db.get_account(terms.liability)
-            equity = _opening_balances_account(db, txn)
-            if liability is not None and equity is not None:
-                # Dated the day before the first payment: you owe the money before
-                # you start repaying it, and a forecast beginning on the first
-                # payment date would otherwise see no debt at all.
-                opening_date = date.fromordinal(terms.start.toordinal() - 1)
-                posting = Transaction.simple(
-                    post_date=opening_date,
-                    description=f"{terms.name} opening balance",
-                    debit_account=equity,
-                    credit_account=terms.liability,
-                    amount=terms.principal,
-                )
-                db.add_transaction(posting, txn)
+    # The schedule's ipmt leg *is* this loan's interest. Leaving a rate on the
+    # account as well makes a projection charge interest twice, which turns a
+    # repaying mortgage into a growing one -- slowly enough to look plausible.
+    liability_account = db.get_account(terms.liability)
+    if liability_account is not None and liability_account.liability.annual_interest:
+        liability_account.liability.annual_interest = Decimal(0)
+        liability_account.notes = (
+            (liability_account.notes + "\n" if liability_account.notes else "")
+            + f"Interest is calculated by the {terms.name!r} scheduled "
+            "transaction, so no rate is applied to this account."
+        ).strip()
+        db.commit_account(liability_account, txn)
+
+    if opening_balance:
+        from ..lib.transaction import Transaction
+
+        liability = db.get_account(terms.liability)
+        equity = opening_balances_account(db, txn)
+        if liability is not None and equity is not None:
+            # Dated the day before the first payment: you owe the money before
+            # you start repaying it, and a forecast beginning on the first
+            # payment date would otherwise see no debt at all.
+            opening_date = date.fromordinal(terms.start.toordinal() - 1)
+            posting = Transaction.simple(
+                post_date=opening_date,
+                description=f"{terms.name} opening balance",
+                debit_account=equity,
+                credit_account=terms.liability,
+                amount=terms.principal,
+            )
+            db.add_transaction(posting, txn)
     return schedule
 
 
-def _opening_balances_account(db: DbSQLite, txn) -> str | None:
+def opening_balances_account(db: DbSQLite, txn) -> str | None:
+    """Equity:Opening Balances, added (with Equity) in ``txn`` when the book has none."""
     existing = db.get_account_by_name("Equity:Opening Balances") or (
         db.get_account_by_name("Opening Balances")
     )

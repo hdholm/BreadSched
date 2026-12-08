@@ -24,6 +24,7 @@ from ...gen.engine.dashboard import Dashboard
 from ...gen.engine.projection_result import Projection
 from ...gen.engine.realized_gains import RealizedGainsReport
 from ...gen.engine.schedule_lines import ScheduleLine
+from ...gen.engine.setup import SetupProposal
 from ...gen.engine.tax_year import TaxYearReport
 from ...gen.lib.account import AccountClass
 from ...gen.lib.money import Money
@@ -70,6 +71,7 @@ __all__ = [
     "realized_gains_layout",
     "tax_year_layout",
     "budget_jars_layout",
+    "setup_layout",
     "transaction_detail_layout",
     "chart_blocks",
     "chart_table",
@@ -1950,3 +1952,106 @@ def transaction_detail_layout(
     )
     blocks: list[Block] = [table]
     return ReportDocument(title, subtitle, (Section(tuple(blocks)),), kind="transaction-detail")
+
+
+def setup_layout(proposal: SetupProposal, existing: frozenset[str] = frozenset()) -> ReportDocument:
+    """What a setup breadlet proposes, before it is written: the accounts, by
+    outline, with today's balances, then the plan. ``existing`` holds the full
+    names (folded) of accounts the book already has, which are used as they are."""
+    from ...gen.lib.account import SEPARATOR
+
+    def kind(item) -> str:
+        return item.kind.value.title() + (" heading" if item.placeholder else "")
+
+    accounts = Table(
+        _columns("Account", "Type", "#Balance today", "Note"),
+        tuple(
+            TableRow(
+                (
+                    Cell(item.path.rpartition(SEPARATOR)[2], indent=item.path.count(SEPARATOR)),
+                    Cell(kind(item)),
+                    _amount(item.opening_balance) if item.opening_balance else Cell(""),
+                    Cell(
+                        "Already in the book"
+                        if item.path.casefold() in existing
+                        else "Paid in full from " + item.pays_from
+                        if item.pays_from
+                        else f"Elected {money_text(item.fsa_election)}"
+                        if item.fsa_election is not None
+                        else ""
+                    ),
+                ),
+                style="heading" if item.placeholder else "",
+            )
+            for item in sorted(proposal.accounts, key=lambda item: item.path.casefold())
+        ),
+        empty="No accounts.",
+    )
+    plan_rows: list[TableRow] = []
+    for paycheck in proposal.paychecks:
+        plan_rows.append(
+            TableRow(
+                (
+                    Cell(paycheck.name),
+                    Cell(f"{paycheck.recurrence.describe()}, first {paycheck.recurrence.start}"),
+                    Cell(f"{paycheck.income_account} to {paycheck.deposit_account}"),
+                    _amount(paycheck.gross),
+                )
+            )
+        )
+        for line in paycheck.lines:
+            share = f"{line.percent.normalize()}% of gross" if line.percent is not None else ""
+            plan_rows.append(
+                TableRow(
+                    (
+                        Cell(line.memo or line.account, indent=1),
+                        Cell(share),
+                        Cell(line.account),
+                        _amount(line.amount) if line.amount is not None else Cell(""),
+                    )
+                )
+            )
+    for bill in proposal.schedules:
+        plan_rows.append(
+            TableRow(
+                (
+                    Cell(bill.name, note="estimate" if bill.estimate else ""),
+                    Cell(f"{bill.recurrence.describe()}, first {bill.recurrence.start}"),
+                    Cell(f"{bill.funding} to {bill.category}"),
+                    _amount(bill.amount),
+                )
+            )
+        )
+    for loan in proposal.loans:
+        escrow = f", with {money_text(loan.escrow)} escrow" if loan.escrow is not None else ""
+        plan_rows.append(
+            TableRow(
+                (
+                    Cell(loan.name, note="loan"),
+                    Cell(
+                        f"monthly for {loan.years} years at "
+                        f"{(loan.annual_rate * 100).normalize()}%, first {loan.start}{escrow}"
+                    ),
+                    Cell(f"{loan.payment_account} to {loan.liability}"),
+                    _amount(loan.principal),
+                )
+            )
+        )
+    plan = Table(
+        _columns("Plan", "When", "Accounts", "#Amount"),
+        tuple(plan_rows),
+        empty="Nothing to plan yet: no amounts were given.",
+    )
+    subtitle = f"Balances as of {proposal.opening_date}"
+    if proposal.currency:
+        subtitle += f"; amounts in {proposal.currency}"
+    blocks: list[Block] = [
+        Heading("Accounts"),
+        accounts,
+        Heading("Beginning plan"),
+        plan,
+    ]
+    if proposal.notes:
+        blocks.append(Heading("Next steps"))
+        blocks += [Paragraph(note, bullet=True) for note in proposal.notes]
+    return ReportDocument(proposal.title, subtitle, (Section(tuple(blocks)),), kind="setup")

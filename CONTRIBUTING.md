@@ -82,11 +82,12 @@ Never put user financial data or credentials in a commit message or pull request
   [desktop consistency rules](docs/design/user-interfaces.md#desktop-consistency-rules),
   which `TestDesktopConsistency` checks in `tests/test_architecture.py` and
   `tests/test_gui.py`.
-- Add a report, a Dashboard item, or a file format as a breadlet registered in
-  `gen/plug` (shipped ones in `plugins/breadlets`, `plugins/importer`,
+- Add a report, a Dashboard item, a setup guide, or a file format as a breadlet
+  registered in `gen/plug` (shipped ones in `plugins/breadlets`, `plugins/importer`,
   `plugins/export`), so every interface lists it. A report or Dashboard breadlet
   reads only through the book server it is given and returns a `ReportDocument`
-  with each chart's exact values beside it; see
+  with each chart's exact values beside it; a setup breadlet reads the same way and
+  returns a `SetupProposal`, which only the book server's `apply_setup` writes; see
   [Breadlets](docs/design/breadlets.md).
 - Treat the repository's [`ROADMAP.md`](ROADMAP.md) as the canonical backlog of
   unfinished work. When a pull request delivers part or all of a roadmap outcome,

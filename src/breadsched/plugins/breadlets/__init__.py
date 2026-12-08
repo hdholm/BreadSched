@@ -1,4 +1,4 @@
-"""The report and dashboard breadlets shipped with BreadSched.
+"""The report, dashboard, and setup breadlets shipped with BreadSched.
 
 Each one reads the book through the book server it is given and returns a
 :class:`~breadsched.plugins.export.report_layout.ReportDocument`. The charted
@@ -6,6 +6,9 @@ reports follow HomeBank's lead: where the money went as a ring, income beside
 spending as columns, and net worth as a line, each with the exact table beside it.
 The rest present a report the application already had (budget jars, tax year,
 realized gains), so every report is reached the same way in every interface.
+
+The household setup breadlet (``household_setup``) asks a new household
+questions and proposes its starting accounts and plan instead.
 
 An add-on breadlet is written the same way; see ``docs/design/breadlets.md``.
 """
@@ -285,7 +288,8 @@ def _run_dashboard_income(book: Any, _options: Mapping[str, Any], today: date) -
 
 
 def register(manager: PluginManager) -> None:
-    """Register the shipped report and dashboard breadlets."""
+    """Register the shipped report, dashboard, and setup breadlets."""
+    from . import household_setup
     from .dashboard import register as register_dashboard
 
     # The Dashboard's own sections come first: the Dashboard shows them in order.
@@ -362,3 +366,4 @@ def register(manager: PluginManager) -> None:
         ),
     ):
         manager.register(plugin)
+    manager.register(household_setup.plugin)

@@ -457,3 +457,10 @@ th[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
   gap: 4px; align-items: center; }
 .column-chooser .column-choice .check { white-space: nowrap; }
 .column-chooser .column-choice .action { padding: 0 6px; min-width: 0; }
+
+/* The setup guide: one page of questions at a time, each on its own line. */
+.setup-guide .setup-questions { display: grid; gap: 10px; max-width: 42rem; margin: 12px 0; }
+.setup-guide .setup-questions > label { display: grid; gap: 4px; }
+.setup-guide .setup-questions > label[hidden] { display: none; }
+.setup-guide .choices { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.breadlet-options label[hidden] { display: none; }

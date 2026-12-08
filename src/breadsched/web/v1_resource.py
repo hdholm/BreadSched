@@ -89,6 +89,8 @@ Resources so far, all under ``/api/v1``:
   (``SavePayrollTemplate``) and ``DELETE /payroll/templates/{name}``;
   ``POST /payroll/paychecks`` (``CreatePaycheck``); ``POST /payroll/pay-changes/preview``
   and ``POST /payroll/pay-changes`` (``PayChange``).
+* ``POST /setup`` – writes a setup breadlet's proposal (``ApplySetup``) and answers
+  with what it added (``AppliedSetup``).
 * ``GET /fsa-claims`` (``as_of``) – claims with their standing and what they could
   link; ``GET /fsa-claims/lookup`` (``reference``); ``POST /fsa-claims``
   (``SaveClaim``); ``DELETE /fsa-claims/{handle}``; ``POST /fsa-claims/{handle}/close``
@@ -303,6 +305,7 @@ from ..gen.services.schedules import (
     SaveFixedScenarioSchedule,
 )
 from ..gen.services.security_prices import SaveSecurityPrice
+from ..gen.services.setup import ApplySetup
 from ..gen.services.tax import SetTaxMarks
 from .autocomplete_resource import entry_choices_request
 from .context import Api
@@ -433,6 +436,7 @@ __all__ = [
     "payroll_template_draft",
     "payroll_template_remove",
     "payroll_template_store",
+    "setup_apply_v1",
     "assumption_period_delete",
     "assumption_period_save",
     "base_assumptions_get",
@@ -1388,6 +1392,11 @@ def payroll_template_draft(api: Api, _path: Path, body: dict[str, Any]) -> dict:
 def payroll_template_store(api: Api, _path: Path, body: dict[str, Any]) -> dict:
     request = from_data(SavePayrollTemplate, body, "request")
     return {"template": to_data(api.book.save_payroll_template(request))}
+
+
+def setup_apply_v1(api: Api, _path: Path, body: dict[str, Any]) -> dict:
+    request = from_data(ApplySetup, body, "request")
+    return {"setup": to_data(api.book.apply_setup(request))}
 
 
 def payroll_template_remove(api: Api, path: Path, body: dict[str, Any]) -> dict:

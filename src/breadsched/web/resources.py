@@ -163,6 +163,7 @@ from .schedule_resource import (
     scheduled_save,
     scheduled_version_start,
 )
+from .setup_resource import setup_apply, setup_propose
 from .tax_resource import tax_marks_save, tax_marks_view, tax_year_report
 from .v1_resource import (
     account_balance_get,
@@ -348,6 +349,7 @@ from .v1_resource import (
     schedules_view_get,
     securities_get,
     security_price_save,
+    setup_apply_v1,
     split_allocate_v1,
     split_not_planned_v1,
     statement_entry_add,
@@ -721,6 +723,8 @@ POST_ROUTES: dict[str, PostRoute] = {
     "/api/payroll/create": payroll_create,
     "/api/payroll/change/preview": payroll_change_preview,
     "/api/payroll/change": payroll_change,
+    "/api/setup/propose": setup_propose,
+    "/api/setup/apply": setup_apply,
     "/api/rule/delete": rule_delete,
     "/api/rule/move": rule_move,
     "/api/rules/accept": rules_accept,
@@ -855,6 +859,7 @@ V1_ROUTES: tuple[tuple[str, str, Callable[..., object]], ...] = (
     ("GET", "/schedules/{handle}/paycheck", paycheck_get),
     ("POST", "/payroll/templates/draft", payroll_template_draft),
     ("POST", "/payroll/templates", payroll_template_store),
+    ("POST", "/setup", setup_apply_v1),
     ("DELETE", "/payroll/templates/{name}", payroll_template_remove),
     ("POST", "/payroll/paychecks", paycheck_create),
     ("POST", "/payroll/pay-changes/preview", pay_change_preview),

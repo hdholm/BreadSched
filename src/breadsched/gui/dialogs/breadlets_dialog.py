@@ -16,8 +16,8 @@ from .. import printing
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow
+from ..widgets.breadlet_inputs import BreadletInputs
 from ..widgets.choice import bounded_dropdown
-from ..widgets.date_entry import attach_date_keys, parse_date_text, shown_text
 from ..widgets.document_view import DocumentView
 
 __all__ = ["BreadletReportsDialog"]
@@ -43,6 +43,7 @@ class BreadletReportsDialog(BoundedWindow):
         self.breadlets: list[Plugin] = manager.by_category(REPORT)
         #: The option widgets of the chosen breadlet, by option key.
         self.inputs: dict[str, Gtk.Widget] = {}
+        self.form = BreadletInputs((), self.today)
 
         outer = self.frame("reports")
         for problem in manager.problems:
@@ -106,28 +107,11 @@ class BreadletReportsDialog(BoundedWindow):
         if plugin is None:
             return
         self.description.set_text(plugin.description)
+        self.form = BreadletInputs(plugin.options, self.today, on_activate=self.run)
         for option in plugin.options:
-            default = option.default_text(self.today)
-            self.options.append(Gtk.Label(label=option.label))
-            if option.kind == "choice":
-                widget = bounded_dropdown([label for _value, label in option.choices])
-                values = [value for value, _label in option.choices]
-                if default in values:
-                    widget.set_selected(values.index(default))
-            elif option.kind == "flag":
-                widget = Gtk.CheckButton(active=default.lower() in ("true", "yes", "1", "on"))
-            else:
-                widget = Gtk.Entry(text=default, width_chars=11)
-                if option.kind == "date":
-                    attach_date_keys(widget)
-                    # The default is ISO; show it as the desktop shows dates.
-                    widget.set_text(shown_text(default))
-                widget.connect("activate", lambda *_: self.run())
-                if option.help:
-                    widget.set_placeholder_text(option.help)
-            widget.update_property([Gtk.AccessibleProperty.LABEL], [option.label])
-            self.inputs[option.key] = widget
-            self.options.append(widget)
+            self.options.append(self.form.labels[option.key])
+            self.options.append(self.form.widgets[option.key])
+        self.inputs = self.form.widgets
         run = Gtk.Button(label="Run")
         run.connect("clicked", lambda *_: self.run())
         self.options.append(run)
@@ -135,23 +119,7 @@ class BreadletReportsDialog(BoundedWindow):
 
     def given(self) -> dict[str, str]:
         """The text of each option, as the shared option parser reads it."""
-        plugin = self.breadlet
-        given: dict[str, str] = {}
-        for option in plugin.options if plugin else ():
-            widget = self.inputs[option.key]
-            if isinstance(widget, Gtk.DropDown):
-                index = widget.get_selected()
-                given[option.key] = option.choices[index][0] if index < len(option.choices) else ""
-            elif isinstance(widget, Gtk.CheckButton):
-                given[option.key] = "true" if widget.get_active() else "false"
-            elif option.kind == "date" and widget.get_text().strip():
-                try:
-                    given[option.key] = parse_date_text(widget.get_text(), self.today).isoformat()
-                except ValueError:
-                    given[option.key] = widget.get_text()
-            else:
-                given[option.key] = widget.get_text()
-        return given
+        return self.form.given() if self.breadlet is not None else {}
 
     def run(self) -> bool:
         """Run the chosen breadlet; a refused option or book error is shown, not raised."""

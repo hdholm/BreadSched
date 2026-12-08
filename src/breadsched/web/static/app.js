@@ -7,6 +7,7 @@ const RENDERERS = {
   Rules: showRules, "Reimbursable Expenses": showReimbursables, "Savings Goals": showGoals,
   Verify: showVerify,
   Guide: showGuide,
+  "Setup Guide": showSetupGuide,
   Account: showAccount,
 };
 
@@ -14,7 +15,7 @@ const RENDERERS = {
 const VIEW_HELP = {
   Scheduled: "scheduled", Payroll: "payroll", Plan: "plan", Projection: "plan",
   Import: "import", Rules: "rules", "Reimbursable Expenses": "reimbursables",
-  "Savings Goals": "goals", Find: "find", Reports: "reports",
+  "Savings Goals": "goals", Find: "find", Reports: "reports", "Setup Guide": "setup",
 };
 
 function switchTo(name) { current = name; render(); }

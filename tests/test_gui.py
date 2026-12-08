@@ -892,6 +892,81 @@ class TestArrangeDashboard:
         assert view.placement("summary")[2] == 4
 
 
+class TestSetupGuide:
+    """File → Setup Guide: questions a page at a time, a review, then one write."""
+
+    def _fresh(self, app, tmp_path):
+        from argparse import Namespace
+
+        from breadsched.cli.book_commands import cmd_init
+
+        path = tmp_path / "new.breadsched"
+        cmd_init(Namespace(book=str(path), json=False))
+        app.open_book(str(path))
+
+    def test_the_guide_asks_page_by_page_and_sets_the_book_up(self, app, window, tmp_path):
+        from breadsched.gui.dialogs.setup_dialog import SetupGuideDialog
+
+        self._fresh(app, tmp_path)
+        assert app.lookup_action("setup-guide").get_enabled()
+        dialog = SetupGuideDialog(window, app.db, today=date(2026, 12, 8))
+        try:
+            assert dialog.heading.get_text() == "Step 1 of 7: Where you live"
+            # The state is asked only in the United States.
+            assert dialog.inputs["state"].get_visible()
+            countries = [value for value, _label in dialog.plugin.options[0].choices]
+            dialog.inputs["country"].set_selected(countries.index("CA"))
+            assert not dialog.inputs["state"].get_visible()
+            assert dialog.forward()
+            assert dialog.heading.get_text() == "Step 2 of 7: Your home"
+            assert dialog.inputs["rent"].get_visible()
+            assert not dialog.inputs["mortgage_balance"].get_visible()
+            dialog.inputs["rent"].set_text("a lot")
+            # Transit, not a car: the pass is asked, the car loan is not.
+            for value, button in dialog.form.checks["transport"]:
+                button.set_active(value == "transit")
+            assert dialog.inputs["transit_pass"].get_visible()
+            assert not dialog.inputs["car_loan"].get_visible()
+            while dialog.step < len(dialog.pages) - 1:
+                dialog.forward()
+            assert dialog.next_button.get_label() == "Review"
+            dialog.inputs["banks"].set_text("Everyday: 900")
+
+            # An answer it cannot use is said on its own page.
+            assert not dialog.forward()
+            assert dialog.heading.get_text() == "Step 2 of 7: Your home"
+            assert dialog.message.get_text() == "Monthly rent must be an amount."
+            dialog.inputs["rent"].set_text("1,250")
+            while dialog.step < len(dialog.pages) - 1:
+                dialog.forward()
+            assert dialog.forward()
+            assert dialog.heading.get_text() == "Step 7 of 7: Review"
+            assert dialog.next_button.get_label() == "Set up the book"
+            text = dialog.view.text()
+            assert "Beginning plan" in text and "Everyday" in text and "1,250.00" in text
+            assert dialog.proposal is not None and dialog.proposal.currency == "CAD"
+            # Nothing is written until the household chooses to.
+            assert app.db.get_account_by_name("Assets:Bank:Everyday") is None
+
+            assert dialog.forward()
+            assert dialog.heading.get_text() == "The book is set up"
+            assert app.db.get_account_by_name("Assets:Bank:Everyday") is not None
+            assert {item.name for item in app.db.iter_scheduled()} == {"Rent"}
+            assert dialog.dismiss_button.get_label() == "Close"
+            assert not dialog.next_button.get_visible()
+        finally:
+            dialog.destroy()
+
+    def test_the_guide_is_offered_for_a_new_book_and_on_the_file_menu(self, app, window):
+        from breadsched.gui.app import build_menu_model
+
+        actions = _menu_actions(build_menu_model())
+        assert {"app.new-guided", "app.setup-guide"} <= set(actions)
+        # Without a book there is nothing to set up.
+        assert not app.lookup_action("setup-guide").get_enabled()
+        assert app.on_setup_guide() is None
+
+
 class TestBreadletReports:
     """Reports → Breadlet Reports: a report breadlet's options, document and print."""
 
@@ -9882,7 +9957,13 @@ class TestStartScreen:
 
     def test_all_four_ways_in_are_offered(self, app, window):
         actions = _action_names(window.stack.get_child_by_name("empty"))
-        assert set(actions) >= {"app.new", "app.open", "app.import-new", "app.open-default"}
+        assert set(actions) >= {
+            "app.new",
+            "app.new-guided",
+            "app.open",
+            "app.import-new",
+            "app.open-default",
+        }
 
     def test_every_offered_action_exists(self, app, window):
         for name in _action_names(window.stack.get_child_by_name("empty")):
