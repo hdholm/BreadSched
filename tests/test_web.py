@@ -7109,6 +7109,8 @@ class TestEntryInput:
         assert client.get("/api/entry/date?text=3%2F15&base=2026-01-31")[1] == {
             "date": "2026-03-15"
         }
+        # #496: in December, a January month and day is next year's.
+        assert client.get("/api/entry/date?text=1%2F5&base=2026-12-04")[1] == {"date": "2027-01-05"}
         status, data = client.get("/api/entry/amount?text=10%2F3&number_format=dot")
         assert status == 200 and data == {"amount": "3.33"}
         assert client.get("/api/entry/amount?text=1%2C5%2B2&number_format=comma")[1] == {

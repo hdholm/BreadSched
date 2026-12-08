@@ -637,7 +637,8 @@ parallel transaction models:
   blank row and the first row.
 - **Typing.** `engine/entry_input` holds the pure rules for dates (GnuCash's
   `+`/`-`, `[`/`]`, `t`, `m`/`h`, `y`/`r`, and short forms relative to the date
-  shown), amount arithmetic (each number read in the entry's decimal convention,
+  shown: a month and day without a year is the nearest such date, in that date's
+  year, the year before, or the year after), amount arithmetic (each number read in the entry's decimal convention,
   then evaluated by the safe formula language and rounded half up to the
   currency's unit; a single number stays exact), segment-by-segment account
   completion, and Num stepping. `services/entry_input` adds what only the book

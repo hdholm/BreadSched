@@ -884,9 +884,11 @@ files, and the book itself use `2026-03-15`.
 
 The desktop and browser registers read what you type the same way:
 
-- **Dates.** Type a full date (`2026-03-15`), a month and day in this year
-  (`3/15`), a day in this month (`15`), or a two- or four-digit year after the day
-  (`3/15/27`; a two-digit year is the one nearest the date shown, within 50 years).
+- **Dates.** Type a full date (`2026-03-15`), a month and day (`3/15`, in the year
+  that puts it nearest the date shown, so `1/5` typed in December is next January
+  and `12/20` typed in January is last December), a day in this month (`15`), or a
+  two- or four-digit year after the day (`3/15/27`; a two-digit year is the one
+  nearest the date shown, within 50 years).
   On the desktop, a date shown day first (see [How dates are
   shown](#how-dates-are-shown)) is typed day first too: `15/3`, `15.3.27`.
   `2026-03-15` is read the same way everywhere.

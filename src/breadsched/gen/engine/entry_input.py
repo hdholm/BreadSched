@@ -103,6 +103,21 @@ def _full_year(text: str, base: date) -> int:
     return year
 
 
+def _nearest(month: int, day: int, base: date) -> date:
+    """The ``month``/``day`` nearest ``base``: in its year, the year before, or the
+    year after (#496). In December a January date is next year's; halfway, ``base``'s
+    own year is chosen."""
+    dates = []
+    for year in (base.year, base.year - 1, base.year + 1):
+        try:
+            dates.append(date(year, month, day))
+        except ValueError:
+            continue
+    if not dates:
+        raise ValueError(f"no {month}/{day} near {base}")
+    return min(dates, key=lambda when: abs((when - base).days))
+
+
 def parse_entry_date(
     text: str, base: date, today: date | None = None, *, day_first: bool = False
 ) -> date:
@@ -146,10 +161,11 @@ def parse_entry_date(
             return base.replace(day=int(raw))
         parts = re.fullmatch(r"(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?", raw)
         if parts:
-            year = _full_year(parts[3], base) if parts[3] else base.year
             first, second = int(parts[1]), int(parts[2])
             month, day = (second, first) if day_first else (first, second)
-            return date(year, month, day)
+            if not parts[3]:
+                return _nearest(month, day, base)
+            return date(_full_year(parts[3], base), month, day)
     except (OverflowError, ValueError) as exc:
         if isinstance(exc, EntryInputError):
             raise
