@@ -302,6 +302,36 @@ def layered_legs(
     return layer
 
 
+def amount_change_dates(schedule) -> tuple[date, ...]:
+    """The starts of ``schedule``'s ``from`` versions that change its amounts going
+    forward, in order.
+
+    ``schedule`` is a ``ScheduledTransaction`` or ``ScenarioSchedule``. A version is
+    compared, on its first occurrence, with what would otherwise be in force: one that
+    moves the same amounts through another account, or only rewords a memo, changes no
+    amount. One that cannot be compared (its formulas have no value) counts as a change.
+    """
+    dated = [item for item in sorted_versions(schedule.versions) if item.kind is VersionKind.FROM]
+    changed = []
+    for index, version in enumerate(dated):
+        start = version.start
+        assert start is not None
+        until = date(min(start.year + 10, 9999), 12, 31)
+        when = next((day for day in schedule.recurrence.occurrences(until) if day >= start), start)
+        try:
+            context = schedule.context(when)
+            before, after = (
+                sorted(leg.value for leg in layered_legs(schedule.splits, versions, context, when))
+                for versions in (dated[:index], [version])
+            )
+        except (ArithmeticError, ValueError):
+            changed.append(start)
+            continue
+        if before != after:
+            changed.append(start)
+    return tuple(changed)
+
+
 # --------------------------------------------------------------- new versions
 
 

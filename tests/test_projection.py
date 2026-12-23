@@ -1149,6 +1149,31 @@ class TestScheduledGrowthPolicy:
         assert costs[12] == Money("110.00")
         assert costs[29:31] == [Money("200.00"), Money("300.00")]
 
+    def test_a_change_that_leaves_the_amounts_alone_does_not_restart_growth(self, db, book):
+        """Paid from the card instead, or saying the same again: growth carries on."""
+        moved = ScheduledVersion(
+            "from",
+            [
+                ScheduledSplit(book.rent, Money("100.00"), memo="By card"),
+                ScheduledSplit(book.card, Money("-100.00")),
+            ],
+            start=date(2027, 7, 1),
+        )
+        costs = self._bill_with_versions(
+            db,
+            book,
+            [
+                moved,
+                self._version(book, "from", "200.00", start=date(2028, 7, 1)),
+                self._version(book, "from", "200.00", start=date(2029, 3, 1)),
+            ],
+        )
+        assert costs[17] == costs[18] == Money("110.00")
+        assert costs[24] == Money("121.00")
+        # The second change states the same 200.00, so July 2028 is still the start.
+        assert costs[30] == costs[41] == Money("200.00")
+        assert costs[42] == Money("220.00")
+
     def test_a_change_before_the_projection_grows_from_its_start(self, db, book):
         costs = self._bill_with_versions(
             db, book, [self._version(book, "from", "200.00", start=date(2025, 6, 1))]

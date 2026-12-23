@@ -1159,6 +1159,10 @@ dated version in force replaces them; that month's version, if any, applies on t
 and a one-date version on top of both. So a month's version keeps applying after a
 later dated version changes the usual amount.
 
+In a projection, a dated version that changes the amounts also restarts growth and
+inflation from its date, while a one-date version affects only that occurrence: see
+[Growth and planned changes](#growth-and-planned-changes).
+
 An amount may be a **formula**. `base` is the leg's amount in the layer below (in
 the column it is typed in, so `base * 1.2` is 20% more in either column), and
 `base_total` is the amount the transaction below moved; a leg the layer below did not
@@ -1942,11 +1946,26 @@ pays the difference, so the payment stays balanced. A leg in a liability account
 grows. A mixed gross-to-net payroll schedule grows as one balanced event under income
 growth.
 
-A planned change restarts growth. From the date of a schedule's **from** version its
-amounts are the ones you planned for that date, so they are projected as written, and
-grow again on each anniversary of that date. An amount set for **one date** is exact,
-and the occurrences after it carry on as before; a one-date formula such as
-`base * 1.2`, and a **month** version, adjust the amount as grown by then.
+#### Growth and planned changes
+
+Growth and inflation are general assumptions for when nothing better is known. A
+future change you enter on a schedule is something you do know about that time, so the
+general assumptions move aside for it:
+
+- **From a date on**, when it changes the amounts: growth stops and starts again
+  there. The new amounts are projected exactly as you entered them, without the growth
+  assumed up to then, and grow again on each anniversary of that date. If rent of
+  1,000 grows 3% a year and you enter 1,500 from July 2028, July 2028 is 1,500, and the
+  first increase after it is in July 2029.
+- **From a date on**, when the amounts stay the same (it is paid from another account,
+  or a memo changes): growth carries on as if there were no change.
+- **On one date only**: only that occurrence changes, and growth is not restarted. An
+  amount entered for it is used exactly; the next occurrence is what it would have been
+  anyway. A formula such as `base * 1.2` adjusts the amount as grown by then.
+- **Every year in a month**: adjusts the amount as grown by then, and does not restart
+  growth.
+
+So enter future amounts as you expect them to be on that date, in that year's money.
 
 ## Special household workflows
 

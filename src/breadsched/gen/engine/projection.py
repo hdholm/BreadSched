@@ -23,7 +23,7 @@ from ..lib.formula import FormulaError
 from ..lib.money import Money, Rate, money_sum
 from ..lib.recurrence import add_months
 from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
-from ..lib.schedule_versions import ScheduledVersion, VersionKind
+from ..lib.schedule_versions import ScheduledVersion, VersionKind, amount_change_dates
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
 from ..lib.transaction import InvestmentActivityKind
 from . import investment, planning, share_prices, valuation
@@ -476,17 +476,12 @@ class _ScheduleGrowth:
 
     policy: ScheduleGrowthPolicy
     versions: tuple[ScheduledVersion, ...]
+    #: When its ``from`` versions change its amounts (``amount_change_dates``).
+    changes: tuple[date, ...]
 
     def anchor(self, planned: date) -> date | None:
-        """The start of the ``from`` version in force on ``planned``, if any."""
-        return max(
-            (
-                item.start
-                for item in self.versions
-                if item.kind is VersionKind.FROM and item.start and item.applies(planned)
-            ),
-            default=None,
-        )
+        """The last change of its amounts going forward by ``planned``, if any."""
+        return max((start for start in self.changes if start <= planned), default=None)
 
     def stated(self, planned: date) -> bool:
         """Whether a ``once`` version states the amounts of the occurrence on ``planned``."""
@@ -518,7 +513,8 @@ def _event_escalation_factor(
 
     A planned change states the amounts from its date, so growth stops there and
     starts again: a schedule's ``from`` version applies as written on its date and
-    grows on that date's anniversaries, not the projection's. A ``once`` version that
+    grows on that date's anniversaries, not the projection's. One that leaves the
+    amounts alone (another account, a memo) does not interrupt growth. A ``once`` version that
     states its amounts is that occurrence exactly, never grown; the next occurrence grows
     as if it had not been there. A ``month`` version adjusts whatever is in force.
     """
@@ -1015,7 +1011,9 @@ def _project_events(
         scheduled_tx: ScheduledTransaction | ScenarioSchedule,
     ) -> None:
         schedule_growth[scheduled_tx.handle] = _ScheduleGrowth(
-            scheduled_tx.growth_policy, tuple(scheduled_tx.versions)
+            scheduled_tx.growth_policy,
+            tuple(scheduled_tx.versions),
+            amount_change_dates(scheduled_tx),
         )
         if not any(split.formula for split in scheduled_tx.splits):
             return

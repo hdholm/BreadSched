@@ -689,7 +689,8 @@ gross-to-net payroll grows as one balanced income event.
 
 A planned change states the amounts for its date, so growth is anchored there
 (`_ScheduleGrowth.anchor`, `_AssumptionTimeline.escalation_since`): factor one on the
-start of the `from` version in force, then one year's rate, as assumed then, on each
+start of the last `from` version that changes the amounts (`amount_change_dates`; one
+that only moves them to another account or rewords a memo is no anchor), then one year's rate, as assumed then, on each
 anniversary of its month. A version starting before the projection is anchored at the
 projection's start, as the template is. A `once` version whose legs state their
 amounts (`ScheduledVersion.states_amounts`) is never grown; one that adjusts `base`,
