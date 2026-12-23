@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.23.0
+
+The twentieth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.12.3.0 still opens a book this version has used.
+
 - **Find shows whole transactions.** Each transaction found is laid out as a register
   shows it: its line, then every leg, so the linked accounts are seen together. The
   legs that matched are in the **Amount** column, which the totals add as before, and
