@@ -4,7 +4,9 @@ The claim's **Healthcare payments**, **Provider refunds / credits**, and **FSA
 allocations** are sections whose arrow is closed when the window opens: each then
 shows only what the claim already holds (its linked transactions, its allocations
 and what they link). Opening a section adds the means of adding to it: the search
-and the transactions to add from, and **Add allocation**.
+and the transactions to add from, and **Add allocation**. Every transaction listed,
+linked or to add, has **Open**, which shows it in its account's register in the
+main window, this window staying open (#506).
 
 A claim with changes not saved is not left silently (#504): choosing another
 claim, **New**, or closing the window asks **Save**, **Discard**, or **Cancel**.
@@ -81,7 +83,9 @@ class _LinkList(Gtk.Box):
     """Linked splits pinned on top, and a searchable, limited list to add from.
 
     A claim's linked transactions stay in view however long the candidate list
-    is, each with **Remove**; the candidates below can be searched by date,
+    is, each with **Remove**, and every row has **Open**, which shows the
+    transaction in its account's register (#506); the candidates below can be
+    searched by date,
     description, or amount and limited to dates near the service date or within
     the claim's benefit year (#366). Earlier, every candidate since the first FSA
     year was a check box in one small scrolling box.
@@ -187,6 +191,21 @@ class _LinkList(Gtk.Box):
             "(a transaction outside this list)",
         )
 
+    def _open_button(self, link: ClaimLinkInput) -> Gtk.Button:
+        """**Open**: the transaction in its account's register, through the claims
+        window (#506)."""
+        button = Gtk.Button(label="Open")
+        button.set_tooltip_text("Show this transaction in its account's register")
+
+        def clicked(_button) -> None:
+            root = self.get_root()
+            opener = getattr(root, "open_in_register", None)
+            if opener is not None:
+                opener(link)
+
+        button.connect("clicked", clicked)
+        return button
+
     def _on_linked_activated(self, _box, row: Gtk.ListBoxRow) -> None:
         link = getattr(row.get_child(), "link", None)
         if link is not None:
@@ -205,6 +224,7 @@ class _LinkList(Gtk.Box):
             row.set_tooltip_text("Double-click to remove")
             text = Gtk.Label(label=self._label(link), xalign=0, hexpand=True, wrap=True)
             row.append(text)
+            row.append(self._open_button(link))
             remove = Gtk.Button(label="Remove")
             remove.connect("clicked", lambda _b, item=link: self.remove_link(item))
             row.append(remove)
@@ -255,6 +275,7 @@ class _LinkList(Gtk.Box):
             row.link = link
             row.set_tooltip_text("Double-click to add")
             row.append(Gtk.Label(label=label, xalign=0, hexpand=True, wrap=True))
+            row.append(self._open_button(link))
             add = Gtk.Button(label="Add")
             add.connect("clicked", lambda _b, item=link: self.add(item))
             row.append(add)
@@ -706,6 +727,26 @@ class FsaClaimsDialog(BoundedWindow):
             self.claim_select.set_selected(index)
         finally:
             self._choosing = False
+
+    def open_in_register(self, link: ClaimLinkInput) -> bool:
+        """Show a listed transaction in the register of its linked leg's account, in
+        the main window, this window left open with its unsaved choices (#506)."""
+        try:
+            transaction = book_server(self.db).find_transaction(link.transaction)
+        except ApiError as error:
+            self.status.set_text(str(error))
+            return False
+        split = next((item for item in transaction.splits if item.handle == link.split), None)
+        account = (split or transaction.splits[0]).account
+        opener = self.get_transient_for()
+        while opener is not None and not hasattr(opener, "open_register_at"):
+            opener = opener.get_transient_for()
+        if opener is None:
+            self.status.set_text("Open the main window to see the register.")
+            return False
+        opener.open_register_at(account, transaction.handle)
+        opener.present()
+        return True
 
     def show_claim(self, handle: str) -> None:
         """Show a saved claim, as Review claim on the Dashboard asks."""

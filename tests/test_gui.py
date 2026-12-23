@@ -11698,6 +11698,55 @@ class TestFsaClaimsWindow:
         finally:
             dialog.destroy()
 
+    def test_open_shows_a_listed_transaction_in_its_register(self, app, window, populated_book):
+        """#506: every transaction the claims window lists, linked or to add, has
+        Open, which shows it in its linked leg's register, the window left open
+        with its unsaved choices."""
+        from breadsched.gui.dialogs.fsa_claims_dialog import FsaClaimsDialog
+
+        db, _fsa, expense, _checking, start, made = self._book(app, populated_book)
+        dialog = FsaClaimsDialog.present_for(window, db)
+
+        def opened(box, index):
+            row = box.get_row_at_index(index).get_child()
+            button = row.get_first_child()
+            while button is not None and not (
+                isinstance(button, Gtk.Button) and button.get_label() == "Open"
+            ):
+                button = button.get_next_sibling()
+            assert button is not None
+            button.emit("clicked")
+            return window.shown_register()
+
+        try:
+            payments = dialog.payments
+            dialog.payments_section.set_expanded(True)
+            dialog.service.set_text(start.isoformat())
+            payments.range.set_selected(2)  # every date
+            wanted = self._link(made["bank"], expense.handle)
+            payments.add(wanted)
+            register = opened(payments.linked_box, 0)
+            assert register is not None and register.account_handle == expense.handle
+            assert _spin(
+                lambda: (
+                    getattr(register.cursor_transaction(), "handle", None) == made["bank"].handle
+                )
+            )
+            far = self._link(made["far"], expense.handle)
+            index = next(
+                i
+                for i in range(len(payments.visible_candidates()))
+                if payments.candidate_box.get_row_at_index(i).get_child().link == far
+            )
+            register = opened(payments.candidate_box, index)
+            assert _spin(
+                lambda: getattr(register.cursor_transaction(), "handle", None) == made["far"].handle
+            )
+            # The window stays open, its unsaved link kept.
+            assert dialog.get_visible() and payments.links() == [wanted]
+        finally:
+            dialog.destroy()
+
     def test_sections_show_only_what_is_linked_until_opened(self, app, window, populated_book):
         """The claims window was cluttered: every section showed its search and
         everything it could add. Each section's arrow is now closed when the window

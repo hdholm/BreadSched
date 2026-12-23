@@ -176,7 +176,13 @@ link list pins the linked splits above a candidate list filtered by search text 
 by range (60 days around the service date, the claim's benefit year, or all) and
 capped at `SHOWN_LIMIT` rows; a list's arrow (`_section`, a `Gtk.Expander`) shows the
 candidates only when opened, and activating a row (a double-click, not a single
-click) adds a candidate or removes a linked split. The window is a `FormPages`:
+click) adds a candidate or removes a linked split. Every row, linked or candidate,
+has **Open** (#506): `FsaClaimsDialog.open_in_register` shows the transaction in
+the register of the linked leg's account through the main window's
+`open_register_at`, leaving the claims window open. In the browser, each link list's
+selected options are listed under it (`.claim-linked`), each with **Open**, which
+uses the Find page's `jumpTo` after a `confirm` when the form differs from the claim
+as loaded. The window is a `FormPages`:
 **Claim** holds the service, provider, description, EOB amount, payments, and each
 allocation's account, year, target, and reimbursements; **Advanced** holds the EOB
 change note, the payer, provider refunds, each allocation's repayments and rejected

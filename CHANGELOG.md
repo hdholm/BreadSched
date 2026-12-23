@@ -15,6 +15,11 @@ GitHub releases.
   **New**, another claim, or closing with a changed claim. Each offers **Save**,
   **Discard**, or **Cancel**, as the register already did. In the browser, closing or
   reloading the page while a transaction is being typed asks first.
+- **An FSA claim's transactions open in their register** (#506). In the desktop's
+  FSA claims window, every transaction listed, linked or offered, has **Open**, which
+  shows it in its account's register with the claims window left open as it was. In
+  the browser's claims editor, the transactions a claim links are listed under each
+  list with **Open**; with unsaved changes to the claim it asks first.
 - **A setup guide starts a new book.** On the desktop's start screen, **New book
   with the setup guide…** (or **File → Setup Guide…** for a book already open), and
   in the browser **Book → Setup Guide**, asks a page at a time where you live, about
