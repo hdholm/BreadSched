@@ -715,6 +715,10 @@ with its groups and subtotals. See
 
 ## Reconcile a statement
 
+A fund held in shares reconciles its shares (and an account in another currency
+that currency): its ending balance, entries, and totals are in the fund's own
+places and symbol, and its start page has no charge or credit lines.
+
 1. Choose **Reconcile** in the register's toolbar or **Actions → Reconcile…**.
 2. Enter the statement date and ending balance; the date proposed is a month after
    the last statement. Compare **Starting balance**, the account's reconciled balance

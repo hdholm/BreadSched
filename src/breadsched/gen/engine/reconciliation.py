@@ -1,4 +1,10 @@
-"""Shared account-statement reconciliation workflow."""
+"""Shared account-statement reconciliation workflow.
+
+An account reconciles in its own commodity: each split's quantity, not its value
+in the transaction's currency. For an account in the book's currency the two are
+the same; a fund held in shares reconciles the shares a brokerage statement
+lists, and a foreign-currency account the amounts its own statement gives.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +18,7 @@ from ..lib.money import Money
 from ..lib.reconciliation import Reconciliation, ReconciliationEvent, ReconciliationStatus
 from ..lib.recurrence import add_months
 from ..lib.transaction import ReconcileState, Split, Transaction
+from .currency import fraction_places, reporting_currency_handle
 
 __all__ = [
     "CANDIDATE_SORTS",
@@ -26,6 +33,7 @@ __all__ = [
     "remembered_lines",
     "open_for_account",
     "reconciled_balance",
+    "statement_unit",
     "reopen",
     "set_selection",
     "sort_candidates",
@@ -135,7 +143,7 @@ def _candidate_rows(
     selected = set(reconciliation.selected_splits)
     candidates: list[ReconciliationCandidate] = []
     for transaction, split in _account_split_rows(db, reconciliation.account):
-        amount = split.value * account.sign()
+        amount = split.quantity * account.sign()
         if split.reconcile in {ReconcileState.RECONCILED, ReconcileState.FROZEN}:
             if _reconciled_through(transaction, split, through):
                 opening += amount
@@ -152,7 +160,7 @@ def _candidate_rows(
                 state=split.reconcile,
                 selected=split.handle in selected,
                 after_statement=transaction.post_date > through,
-                funds_in=split.value > 0,
+                funds_in=split.quantity > 0,
                 num=transaction.num,
             )
         )
@@ -175,8 +183,19 @@ def reconciled_balance(db: DbSQLite, account: str, through: date) -> Money:
             ReconcileState.RECONCILED,
             ReconcileState.FROZEN,
         } and _reconciled_through(transaction, split, through):
-            total += split.value * account_obj.sign()
+            total += split.quantity * account_obj.sign()
     return total
+
+
+def statement_unit(db: DbSQLite, account: str) -> tuple[str, int]:
+    """What the account's statement counts in: the commodity's symbol (empty for
+    the book's own currency, which needs none) and its decimal places."""
+    found = db.get_account(account)
+    commodity = db.get_commodity(found.commodity) if found and found.commodity else None
+    if commodity is None:
+        return "", 2
+    unit = "" if commodity.handle == reporting_currency_handle(db) else commodity.mnemonic
+    return unit, fraction_places(commodity.fraction) if commodity.fraction > 0 else 2
 
 
 #: How a statement's lists can be ordered (#377); ``date`` is the order they start in.

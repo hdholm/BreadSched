@@ -1012,6 +1012,13 @@ finish the session to mark the selected splits reconciled
 ([desktop](guide/desktop.md#reconcile-a-statement),
 [browser](guide/web.md#reconcile-a-statement)).
 
+An account reconciles in what it holds. A fund held in shares reconciles its shares:
+the ending balance is the shares the brokerage statement lists, and every entry,
+total, and difference counts shares, to the fund's own decimal places and named by
+its symbol (`14.625 TDF2050`), never what they cost. An account in another
+currency reconciles in that currency. Such an account has no quick charge or credit
+lines; enter a missing buy, sale, or fee in its register.
+
 Before you start, the starting balance is what the account has reconciled as of the
 statement date; compare it with the statement's previous balance, since a difference
 there was made before this statement. Entries are listed as Funds In (deposits, or

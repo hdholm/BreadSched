@@ -142,6 +142,10 @@ class ReconciliationView:
     #: Charges and credits added to recent statements, offered again without
     #: amounts: (description, other account, its full name), most recent first.
     remembered_lines: tuple[tuple[str, str, str], ...] = ()
+    #: What the statement counts in: the account commodity's symbol (empty for
+    #: the book's own currency) and its decimal places, as a fund's shares.
+    unit: str = ""
+    places: int = 2
 
 
 def reconciliation_view(
@@ -161,6 +165,7 @@ def reconciliation_view(
             len(claim_link_proposals(db, account=account).value or ()),
             reconciliation.default_statement_date(db, account, today or date.today()),
             _remembered(db, account),
+            *reconciliation.statement_unit(db, account),
         )
     )
 
@@ -245,6 +250,10 @@ def add_statement_entry(
     if definition is None:
         if not request.amount:
             return ServiceResult.failure(ServiceError("reconciliation.entry.amount", ("amount",)))
+        if reconciliation.statement_unit(db, request.account)[0]:
+            # An amount alone says nothing of shares or of another currency's
+            # rate: such an entry is made in full (a definition) instead.
+            return ServiceResult.failure(ServiceError("reconciliation.entry.unit", ("amount",)))
         currency = transaction_currency(db)
         value = request.amount * account.sign()
         definition = TransactionInput(

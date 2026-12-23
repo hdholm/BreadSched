@@ -744,6 +744,8 @@ def reconciliation_view_json(view: ReconciliationView) -> dict[str, Any]:
             view.default_statement_date.isoformat() if view.default_statement_date else None
         ),
         "remembered_lines": remembered_lines_json(view.remembered_lines),
+        "unit": view.unit,
+        "places": view.places,
     }
 
 
@@ -774,6 +776,8 @@ def reconciliation_view_from_json(payload: dict[str, Any]) -> ReconciliationView
             else None
         ),
         remembered_lines_from_json(payload.get("remembered_lines", ())),
+        str(payload.get("unit", "")),
+        int(payload.get("places", 2)),
     )
 
 

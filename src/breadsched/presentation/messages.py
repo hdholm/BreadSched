@@ -140,6 +140,9 @@ _SERVICE_MESSAGES = {
     "reconciliation.split.ineligible": "A selected entry is not eligible for this statement",
     "reconciliation.unbalanced": "The reconciliation is out of balance",
     "reconciliation.entry.amount": "Enter the amount on the statement, other than zero",
+    "reconciliation.entry.unit": (
+        "This account is not in the book's currency: enter the transaction in full"
+    ),
     "reconciliation.entry.account": "One split must be in the account being reconciled",
     "card.payment.statement.not_found": "That statement is no longer in the book",
     "card.payment.not_card": "Only a finished credit card statement is paid this way",

@@ -1226,13 +1226,19 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
     backdrop.remove();
     await openReconciliation(account, next);
   };
+  // A fund reconciles in shares, a foreign account in its own currency: amounts
+  // show in the account's commodity, named when it is not the book's currency.
+  const places = data.places ?? 2;
+  const shown = (value) => (data.unit
+    ? `${money(value, places)} ${data.unit}` : money(value, places));
+  const endingLabel = data.unit ? `Ending balance (${data.unit})` : "Ending balance";
   let content;
   if (!data.open) {
     // A month after the last statement, or the latest month end (#403).
     const statementDate = el("input", {
       type:"date", value:data.default_statement_date || new Date().toISOString().slice(0, 10),
     });
-    const ending = el("input", {inputmode:"decimal", placeholder:"0.00"});
+    const ending = el("input", {inputmode:"decimal", placeholder:money(0, places)});
     let reopenButton = null;
     // The start page's statement lines, each {node, line, amount, add} (#492).
     const lines = [];
@@ -1361,8 +1367,10 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
         "Already-cleared entries start checked. Ledger states change only when the "
         + "statement difference is zero and you finish."),
       el("label", {}, "Statement date", statementDate),
-      el("label", {}, "Ending balance", ending),
-      el("section", {class:"statement-lines"},
+      el("label", {}, endingLabel, ending),
+      // Quick charges and credits are amounts in the book's currency; shares or
+      // another currency are entered in the register.
+      data.unit ? null : el("section", {class:"statement-lines"},
         el("div", {class:"toolbar"},
           el("h3", {}, "Add a charge or credit from the statement"),
           el("span", {class:"spacer"}), addLine, removeLine),
@@ -1387,7 +1395,7 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
         // The check number: sometimes all a statement lists for an entry.
         el("td", {}, item.num || ""),
         el("td", {}, item.description || "(no description)"),
-        el("td", {class:`num ${cls(item.amount)}`}, money(item.amount)),
+        el("td", {class:`num ${cls(item.amount)}`}, shown(item.amount)),
         el("td", {class:"muted"}, item.after_statement ? `${state}, after statement` : state),
         // Edit opens the row's transaction in the register, checks kept (#374).
         el("td", {}, el("button", {class:"action", type:"button",
@@ -1429,11 +1437,11 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
     };
     content = el("div", {class:"stack"},
       el("p", {class:"note"}, `Statement through ${session.statement_date}`),
-      el("label", {}, "Ending balance", ending),
+      el("label", {}, endingLabel, ending),
       el("p", {class:session.balanced ? "note" : "note negative"},
-        `Prior reconciled ${money(session.opening_balance)} · Funds in `
-        + `${money(session.selected_in)} · Funds out ${money(session.selected_out)} · Checked `
-        + `${money(session.selected_balance)} · Difference ${money(session.difference)}`),
+        `Prior reconciled ${shown(session.opening_balance)} · Funds in `
+        + `${shown(session.selected_in)} · Funds out ${shown(session.selected_out)} · Checked `
+        + `${shown(session.selected_balance)} · Difference ${shown(session.difference)}`),
       table([sortHeading("✓", "checked"), sortHeading("Date", "date"),
         sortHeading("Num", "num"), sortHeading("Description", "description"),
         {label:sortHeading("Amount", "amount"), num:true}, "State", ""],

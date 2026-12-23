@@ -13018,6 +13018,55 @@ class TestReconcileWindow:
                     return column, row
         raise AssertionError(split)
 
+    def test_a_share_account_reconciles_in_shares(self, app, window, populated_book):
+        """A fund's statement gives shares: its reconcile window counts shares, with
+        the fund's own decimal places and symbol, never what the shares cost."""
+        from breadsched.gen.lib import Account, AccountType, Commodity, Split, Transaction
+
+        app.open_book(populated_book)
+        db = app.db
+        checking = db.get_account_by_name("Assets:Checking Account")
+        fund = Commodity(namespace="FUND", mnemonic="TDF2050", fullname="Target", fraction=1000)
+        shares = Account(
+            name="Target 2050",
+            atype=AccountType.INVESTMENT,
+            parent=checking.parent,
+            commodity=fund.handle,
+        )
+        with db.transaction("Fund") as txn:
+            db.add_commodity(fund, txn)
+            db.add_account(shares, txn)
+            for when, value, quantity in (
+                (date(2030, 1, 5), "250.00", "10.125"),
+                (date(2030, 1, 20), "150.00", "4.5"),
+            ):
+                buy = Transaction(post_date=when, description="Buy")
+                buy.add_split(Split(shares.handle, Money(value), quantity=Money(quantity)))
+                buy.add_split(Split(checking.handle, -Money(value)))
+                db.add_transaction(buy, txn)
+        from breadsched.gui.dialogs.reconciliation_dialog import ReconciliationDialog
+
+        dialog = ReconciliationDialog.present_for(window, db, shares)
+        try:
+            # Quick charges and credits are amounts in the book's currency.
+            assert dialog.line_rows == []
+            assert dialog.ending_balance.get_placeholder_text() == "0.000"
+            dialog.statement_date.set_text("2030-01-31")
+            dialog.ending_balance.set_text("14.625")
+            dialog.start_button.emit("clicked")
+            for row in self._rows(dialog.funds_in):
+                dialog._checks[dialog.funds_in.splits[row]].set_active(True)
+            amounts = sorted(
+                row.get_child().get_last_child().get_text() for row in self._rows(dialog.funds_in)
+            )
+            assert amounts == ["10.125 TDF2050", "4.500 TDF2050"]
+            assert dialog.totals.get_text().endswith("Difference 0.000 TDF2050")
+            assert "Reconciled 14.625 TDF2050" in dialog.totals.get_text()
+            assert dialog.finish.get_sensitive()
+            assert dialog.target_entry.get_text() == "14.625"
+        finally:
+            dialog.destroy()
+
     def test_the_window_stays_out_of_the_main_windows_way(self, app, window, populated_book):
         """It may go behind the main window (not transient for it), still belongs to the
         application, and closes when the main window does."""

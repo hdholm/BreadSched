@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A share account reconciles its shares.** Reconciling a fund (or any account
+  whose commodity is not the book's currency) counted what each entry cost, not the
+  shares a brokerage statement lists. It now counts the account's own commodity:
+  shares to the fund's decimal places and symbol, or a foreign account's own
+  currency, on the desktop and in the browser. Such an account offers no quick
+  charge or credit lines; enter those in its register.
 - **A setup guide starts a new book.** On the desktop's start screen, **New book
   with the setup guide…** (or **File → Setup Guide…** for a book already open), and
   in the browser **Book → Setup Guide**, asks a page at a time where you live, about

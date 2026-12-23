@@ -356,6 +356,10 @@ report. See
 
 ## Reconcile a statement
 
+A fund held in shares reconciles its shares (and an account in another currency
+that currency): **Ending balance** names the fund's symbol, entries and totals are
+in its own places, and there are no charge or credit lines to add.
+
 Choose **Reconcile…** in the register, enter the statement date (a month after the
 last statement is proposed) and ending balance, check entries until the difference
 is zero, and finish. Before starting, **Add a charge or credit from the statement**
