@@ -264,6 +264,25 @@ def _blank(page, label):
     return page.locator(f"tr.entry-row [aria-label='New transaction {label}']").first
 
 
+def test_leaving_the_page_with_a_transaction_being_typed_asks_first(page, served):
+    """#504: closing or reloading the page while a transaction is being typed asks
+    first (the page refuses to unload until the browser's question is answered);
+    moving to another page keeps the typing."""
+    leaving = """() => {
+        const event = new Event("beforeunload", {cancelable: true});
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+    }"""
+    _open_register(page)
+    assert page.evaluate(leaving) is False
+    _blank(page, "description").fill("Half-typed entry")
+    _nav(page, "Dashboard")
+    page.wait_for_selector("text=Pending bills")
+    assert page.evaluate(leaving) is True
+    _open_register(page)
+    assert _blank(page, "description").input_value() == "Half-typed entry"
+
+
 def test_the_blank_row_posts_on_enter_and_proposes_the_latest_match(page, served):
     """#158: type into the register's last row; Enter saves; nothing posts by itself."""
     db, _httpd = served

@@ -3,7 +3,8 @@
 The window holds the one transaction editor (``widgets/transaction_editor``) that
 every place entering or changing a transaction uses, with the window's buttons:
 **Make scheduled…** and **Delete…** for a stored transaction, **Cancel**, and
-**Save**, which stays unavailable until the splits balance. Saving closes it.
+**Save**, which stays unavailable until the splits balance. Saving closes it;
+closing it with changes not saved asks first (#504).
 """
 
 from __future__ import annotations
@@ -94,6 +95,15 @@ class TransactionDialog(BoundedWindow):
     @property
     def status(self) -> Gtk.Label:
         return self.editor.status
+
+    def unsaved_changes(self) -> bool:
+        return self.editor.dirty()
+
+    def save_changes(self) -> bool:
+        return self.editor.save()
+
+    def unsaved_question(self) -> str:
+        return self.editor.unsaved_question()
 
     def prefill(self, **values) -> None:
         self.editor.prefill(**values)

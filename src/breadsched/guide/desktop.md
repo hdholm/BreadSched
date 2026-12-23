@@ -186,7 +186,9 @@ a minus sign. An amount may be arithmetic, such as `12.50+3`. While the splits d
 not balance, the empty last line shows the rest and takes it when you give it an
 account. A line you empty of everything is no longer a split, and a new one is
 typed on the empty last line. Tab moves from cell to cell and, past the last, on to
-**Save**; Enter saves, and Escape closes the editor.
+**Save**; Enter saves, and Escape closes the editor. Closing it (Escape,
+**Cancel**, or the title bar) with changes not saved asks first: **Save**,
+**Discard**, or **Cancel** to keep editing.
 
 Categorization rules and reimbursable expenses open from **Actions →
 Categorization Rules…** and **Actions → Reimbursable Expenses…**.
@@ -908,6 +910,8 @@ fills in the other. **Enter** posts them; **Cancel** posts nothing. See
 Select a schedule (or one of its occurrences) in Scheduled and choose **Enter
 Next** to post its next occurrence now, or **Skip Next** to mark it done without
 posting; the line beside the view's title names that occurrence's date and amount. An entered transaction opens in **Posted transactions**,
+where choosing another transaction or closing the window with a correction not
+saved asks whether to save it, discard it, or stay,
 and **Edit → Undo** reverses either. In the schedule editor, **Enter in advance
 (days)** and **Remind in advance (days)** set how long before its date an
 occurrence joins the review; its rows say *(in advance)* or *(reminder)*. **Enter
@@ -1163,7 +1167,8 @@ links the FSA side too, so the claim counts as reimbursed by it.
 opened or last saved: it is greyed out on a new, empty claim and again once a save
 succeeds, with **Claim saved.** below until you change something, so you can see the
 claim was saved before closing the window. **Close claim** and **Reopen claim** keep a
-reason, and **Delete** asks first.
+reason, and **Delete** asks first. With changes not saved, **New**, choosing another
+claim, or closing the window asks first: **Save**, **Discard**, or **Cancel**.
 
 The FSA Dashboard's **FSA claims** lists every claim of a benefit year that can still
 be claimed, settled or not, so a claim already filed is easy to tell from a new one,

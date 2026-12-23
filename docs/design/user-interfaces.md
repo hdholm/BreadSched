@@ -406,6 +406,18 @@ and `test_gui.TestDesktopConsistency` on each dialog as built.
    confirm does not.
 6. **One multi-line field.** Every notes field is `notes_view()`: wrapped text in
    a framed scroller.
+7. **Nothing typed is lost silently** (#504). A window holding an edit overrides
+   `BoundedWindow.unsaved_changes` and `save_changes` (and `unsaved_question`);
+   its `close-request`, however the close came, then asks `confirm.ask_unsaved`
+   (**Cancel**, **Discard**, **Save**, Save the default) first, and
+   `BoundedWindow.confirm_leave(proceed)` asks the same before the window shows
+   another record. The transaction window and the posted transactions window ask
+   through `TransactionEditor.dirty()` (the form against `mark_clean`, taken when
+   it opens and after an opener's `prefill`); the FSA claims window through
+   `is_changed()`, before **New**, another claim, or closing. The register's own
+   question (`RegisterView.ask_unsaved`) is the same alert. In the browser, a
+   register's typing is kept per account while other pages are visited, and
+   `beforeunload` asks before the page closes or reloads with it.
 
 Windows that are documents rather than dialogs (the Reports window's tabs, the
 user guide, a register in its own window) close from the title bar and have no

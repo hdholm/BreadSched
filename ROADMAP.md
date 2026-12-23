@@ -41,6 +41,13 @@ its release notes; a merge without new notes publishes nothing.
   contributions (Canada's CPP and EI, the UK's National Insurance) and a separate
   state income tax line, from tables kept current each year, and let the guide
   suggest savings goals and an emergency-fund target from its answers.
+- **Ask before losing changes in every editor window** (#504). The register, the
+  transaction and posted transactions windows, and the FSA claims window now ask
+  **Save**, **Discard**, or **Cancel** before changes are lost, through
+  `BoundedWindow.unsaved_changes`. Give the remaining editor windows (account,
+  schedule, payroll template, savings goal, rule, scenario, and reimbursable expense
+  editors) the same check, and the browser's editors (whose **Close** still discards a
+  changed form) a shared equivalent.
 - **First-run tour.** A guided, skippable tour for opening or importing a book
   (a new book can already start from the setup guide), reviewing the Dashboard's setup state, due items, category remaining, backup, and
   Plan, using the same offline guide content with contextual GTK and web entry

@@ -2149,7 +2149,7 @@ class TestRegisterGrid:
     def test_switching_accounts_with_unsaved_typing_asks_first(
         self, app, window, populated_book, answer, switches, saved
     ):
-        from breadsched.gui.views import register as register_module
+        from breadsched.gui.widgets import confirm as unsaved_answers
 
         view = _grid_register(app, window, populated_book)
         sheet = view.sheet
@@ -2161,8 +2161,8 @@ class TestRegisterGrid:
         ):
             sheet.column = column
             sheet.set_text(text)
-        choice = {"cancel": register_module.CANCEL, "discard": register_module.DISCARD}.get(
-            answer, register_module.SAVE
+        choice = {"cancel": unsaved_answers.CANCEL, "discard": unsaved_answers.DISCARD}.get(
+            answer, unsaved_answers.SAVE
         )
         view.ask_unsaved = lambda done: done(choice)
         card = app.db.get_account_by_name("Credit Card").handle
@@ -5760,7 +5760,7 @@ class TestEditingFromTheRegister:
 
     def test_the_pencil_opens_the_transaction_under_the_cursor(self, register, app):
         """A split line belongs to its transaction: the full editor opens the whole of it."""
-        from breadsched.gui.views import register as register_module
+        from breadsched.gui.widgets import confirm as unsaved_answers
 
         sheet = register.sheet
         first = sheet.ledger_rows[0].transaction
@@ -5769,7 +5769,7 @@ class TestEditingFromTheRegister:
             assert sheet.toggle_split()
         assert sheet.rows[sheet.cursor].kind == "split"
         # Opening the editor puts back the split view first (nothing was typed).
-        register.ask_unsaved = lambda done: done(register_module.DISCARD)
+        register.ask_unsaved = lambda done: done(unsaved_answers.DISCARD)
         opened = []
         register._open_editor = lambda transaction: opened.append(transaction)
         register.open_full_editor()
@@ -8237,6 +8237,145 @@ class TestDueReview:
         assert due_book.db.summary()["txn"] == 3
         assert due_book.db.undo() is True
         assert due_book.db.summary()["txn"] == 0
+
+
+class TestUnsavedChanges:
+    """#504: a correction or entry not yet saved is never dropped silently. Moving
+    to another posted transaction, closing a transaction window, or leaving an FSA
+    claim asks Save, Discard, or Cancel."""
+
+    @staticmethod
+    def _answer(monkeypatch, choice):
+        from breadsched.gui.widgets import bounded
+
+        asked: list[str] = []
+
+        def ask(_widget, answered, *, message, detail=""):
+            asked.append(message)
+            answered(choice)
+
+        monkeypatch.setattr(bounded, "ask_unsaved", ask)
+        return asked
+
+    def _posted(self, app, window, populated_book):
+        from breadsched.gui.dialogs.posted_dialog import PostedTransactionsDialog
+
+        app.open_book(populated_book)
+        db = app.db
+        handles = [t.handle for t in db.iter_transactions()][:2]
+        dialog = PostedTransactionsDialog(window, db, handles)
+        return db, dialog
+
+    @pytest.mark.parametrize("answer", ["cancel", "discard", "save"])
+    def test_choosing_another_posted_transaction_asks_first(
+        self, app, window, populated_book, monkeypatch, answer
+    ):
+        from breadsched.gui.widgets import confirm
+
+        db, dialog = self._posted(app, window, populated_book)
+        choice = {"cancel": confirm.CANCEL, "discard": confirm.DISCARD, "save": confirm.SAVE}
+        asked = self._answer(monkeypatch, choice[answer])
+        try:
+            first, second = dialog.listed
+            assert dialog.editor.transaction.handle == first
+            assert not dialog.unsaved_changes()
+            dialog.editor.description_entry.set_text("Corrected description")
+            assert dialog.unsaved_changes()
+            dialog.select(second)
+            assert asked == ["Save your correction to this transaction?"]
+            stored = db.get_transaction(first).description
+            if answer == "cancel":
+                # Still on the correction, as typed; nothing stored.
+                assert dialog.editor.transaction.handle == first
+                assert dialog.editor.description_entry.get_text() == "Corrected description"
+                assert stored != "Corrected description"
+            else:
+                assert dialog.editor.transaction.handle == second
+                assert not dialog.unsaved_changes()
+                assert (stored == "Corrected description") is (answer == "save")
+        finally:
+            dialog.destroy()
+
+    def test_closing_with_a_correction_not_saved_asks_first(
+        self, app, window, populated_book, monkeypatch
+    ):
+        from breadsched.gui.widgets import confirm
+
+        _db, dialog = self._posted(app, window, populated_book)
+        asked = self._answer(monkeypatch, confirm.CANCEL)
+        try:
+            dialog.present()
+            dialog.close()  # nothing changed: it closes without asking
+            assert asked == [] and not dialog.get_visible()
+        finally:
+            dialog.destroy()
+        _db, dialog = self._posted(app, window, populated_book)
+        try:
+            dialog.present()
+            dialog.editor.num_entry.set_text("1001")
+            dialog.close()
+            assert asked == ["Save your correction to this transaction?"]
+            assert dialog.get_visible()
+            self._answer(monkeypatch, confirm.DISCARD)
+            dialog.close()
+            assert not dialog.get_visible()
+        finally:
+            dialog.destroy()
+
+    def test_a_transaction_window_asks_before_its_typing_is_lost(
+        self, app, window, populated_book, monkeypatch
+    ):
+        from breadsched.gui.dialogs.transaction_dialog import TransactionDialog
+        from breadsched.gui.widgets import confirm
+
+        app.open_book(populated_book)
+        db = app.db
+        stored = next(iter(db.iter_transactions()))
+        asked = self._answer(monkeypatch, confirm.CANCEL)
+        # Filled in by its opener (a statement line, say): not a change yet.
+        entering = TransactionDialog(window, db)
+        entering.prefill(description="Coffee")
+        entering.present()
+        try:
+            assert not entering.unsaved_changes()
+            entering.editor.description_entry.set_text("Coffee beans")
+            entering.close()
+            assert asked == ["Save the transaction you were entering?"]
+            assert entering.get_visible()
+        finally:
+            entering.destroy()
+        editing = TransactionDialog(window, db, transaction=stored)
+        editing.present()
+        try:
+            editing.editor.notes_view.get_buffer().set_text("A note")
+            editing._on_escape()
+            assert asked[-1] == "Save your changes to this transaction?"
+            assert editing.get_visible()
+            self._answer(monkeypatch, confirm.SAVE)
+            editing.close()
+            assert db.get_transaction(stored.handle).notes == "A note"
+            assert not editing.get_visible()
+        finally:
+            editing.destroy()
+
+    def test_leaving_a_changed_fsa_claim_asks_first(self, app, window, populated_book, monkeypatch):
+        from breadsched.gui.dialogs.fsa_claims_dialog import FsaClaimsDialog
+        from breadsched.gui.widgets import confirm
+
+        app.open_book(populated_book)
+        dialog = FsaClaimsDialog.present_for(window, app.db)
+        asked = self._answer(monkeypatch, confirm.CANCEL)
+        try:
+            assert not dialog.unsaved_changes()
+            dialog.provider.set_text("Clinic")
+            dialog.close()
+            assert asked == ["Save your changes to this claim?"]
+            assert dialog.get_visible() and dialog.provider.get_text() == "Clinic"
+            self._answer(monkeypatch, confirm.DISCARD)
+            dialog.close()
+            assert not dialog.get_visible()
+        finally:
+            dialog.destroy()
 
 
 class TestResolutionView:

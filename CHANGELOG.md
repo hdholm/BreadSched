@@ -8,6 +8,13 @@ GitHub releases.
 
 ## Unreleased
 
+- **Changes are not lost without asking** (#504). On the desktop, **Posted
+  transactions** (after posting scheduled transactions) asks whether to save a
+  correction before showing another transaction or closing; the transaction window
+  asks before closing with changes not saved; and the FSA claims window asks before
+  **New**, another claim, or closing with a changed claim. Each offers **Save**,
+  **Discard**, or **Cancel**, as the register already did. In the browser, closing or
+  reloading the page while a transaction is being typed asks first.
 - **A setup guide starts a new book.** On the desktop's start screen, **New book
   with the setup guide…** (or **File → Setup Guide…** for a book already open), and
   in the browser **Book → Setup Guide**, asks a page at a time where you live, about

@@ -95,6 +95,7 @@ async function render() {
 }
 
 document.getElementById("print-view").addEventListener("click", () => window.print());
+window.addEventListener("beforeunload", askBeforeUnload);
 ready().then(({ choices }) => {
   // Quick entry is its own page; it needs the token, and the book, too.
   document.getElementById("quick-entry").href = `/quick#${tokenFragment()}`;

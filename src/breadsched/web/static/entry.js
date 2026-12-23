@@ -100,6 +100,15 @@ function entryDirty() {
   return Object.values(state.entryDrafts || {}).some((draft) => draft && draft.dirty);
 }
 
+// Closing or reloading the page with a transaction being typed asks first (#504);
+// moving between pages keeps it, as each register's draft is kept until saved.
+// app.js listens with this at start-up.
+function askBeforeUnload(event) {
+  if (!entryDirty()) return;
+  event.preventDefault();
+  event.returnValue = "";
+}
+
 function leaveEntry(proceed) {
   // Switching accounts or editing another row asks before losing typed input.
   if (entryDirty() && !window.confirm(
