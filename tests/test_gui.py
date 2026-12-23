@@ -4017,7 +4017,7 @@ class TestColumnBehaviour:
         account = line.record.account
         assert view._format_value(account) == line.balance.format(parens_negative=True)
         assert view._format_balance(account).startswith(
-            line.book_balance.format(parens_negative=True)
+            line.book_balance.format(places=line.book_balance_places, parens_negative=True)
         )
         assert view._format_price(account) == ""
 

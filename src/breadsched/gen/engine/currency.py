@@ -39,6 +39,11 @@ def reporting_currency_label(db: DbSQLite) -> str:
     return commodity.mnemonic if commodity is not None else ""
 
 
+def fraction_places(fraction: int) -> int:
+    """The decimal places that show every multiple of 1/``fraction``: 2 for 100, 0 for 1."""
+    return len(str(fraction - 1)) if fraction > 1 else 0
+
+
 def commodity_fraction(db: DbSQLite, commodity: str | None) -> int:
     """Smallest exact subdivision for one commodity or the reporting currency."""
     found = db.get_commodity(commodity) if commodity is not None else book_currency(db)

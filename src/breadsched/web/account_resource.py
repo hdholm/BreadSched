@@ -12,6 +12,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from ..api.contract import ApiError
+from ..gen.engine.cost_basis import shares_text
 from ..gen.lib import Account, AccountType, FsaFundingYear
 from ..gen.services import SaveAccount
 from ..gen.services.security_prices import SaveSecurityPrice
@@ -79,10 +80,14 @@ def accounts(api: Api) -> list[dict]:
                 "depth": line.depth,
                 "balance": line.balance,
                 "rollup_missing_quotes": list(line.missing_quotes),
-                "book_balance": line.book_balance,
+                "book_balance": (
+                    str(line.book_balance.to_decimal(line.book_balance_places))
+                    if line.book_balance is not None
+                    else None
+                ),
                 "own_balance": line.own_balance,
                 "valuation_source": line.valuation_source,
-                "quantity": line.quantity,
+                "quantity": shares_text(line.quantity) if line.quantity is not None else None,
                 "price": line.price,
                 "price_date": line.quote_date,
                 "price_source": line.quote_source,
