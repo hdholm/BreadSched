@@ -1544,6 +1544,26 @@ function showCardPayment(backdrop, offer) {
   backdrop.replaceChildren(body);
 }
 
+// Jump, as the desktop's: an account's register, on one transaction. Find opens its
+// rows the same way.
+function jumpTo(account, transaction) {
+  if (entryDirty() && !window.confirm(
+    "Discard the transaction you were entering or editing?")) return;
+  state.entryDrafts = {};
+  state.editing = null;
+  state.account = account;
+  state.registerFilter = "";
+  current = "Register";
+  render().then(() => {
+    const row = document.querySelector(
+      `tr[data-transaction="${CSS.escape(transaction)}"]`);
+    if (!row) return;
+    row.classList.add("jumped");
+    row.scrollIntoView({ block: "center" });
+    row.querySelector("button")?.focus();
+  });
+}
+
 async function showRegister() {
   if (!state.accounts.length) state.accounts = await get("/api/accounts");
   const usable = state.accounts.filter((a) => !a.placeholder && a.depth > 0);
@@ -1577,23 +1597,6 @@ async function showRegister() {
         `/api/fsa/claim-draft?transaction=${encodeURIComponent(transaction)}`);
       await openFsaClaimsEditor(null, draft);
     } catch (error) { say(error.message, "error"); }
-  };
-  // Jump, as the desktop's: the other account's register, on the same transaction.
-  const jumpTo = (account, transaction) => {
-    if (entryDirty() && !window.confirm(
-      "Discard the transaction you were entering or editing?")) return;
-    state.entryDrafts = {};
-    state.editing = null;
-    state.account = account;
-    state.registerFilter = "";
-    render().then(() => {
-      const row = document.querySelector(
-        `tr[data-transaction="${CSS.escape(transaction)}"]`);
-      if (!row) return;
-      row.classList.add("jumped");
-      row.scrollIntoView({ block: "center" });
-      row.querySelector("button")?.focus();
-    });
   };
   const jumpControl = (row) => {
     const others = [...new Map(row.splits
@@ -1722,8 +1725,10 @@ async function showRegister() {
 
 
 // Find transactions across every register, sorted, grouped, and totalled (#382).
-// The search is the shared transaction query; rows are splits, so an amount finds
-// the leg that has it (67 finds a 67.00 charge, never check 1067).
+// The search is the shared transaction query; it matches legs, so an amount finds
+// the leg that has it (67 finds a 67.00 charge, never check 1067). Each transaction
+// found shows every leg, as a register does: matched ones in Amount, which the
+// totals add, the rest in Other legs.
 async function showFind() {
   if (!state.accounts.length) state.accounts = await get("/api/accounts");
   const saved = state.find || {};
@@ -1795,21 +1800,31 @@ async function showFind() {
     const rows = [];
     const indent = (depth) => ({ style: `padding-left:${depth * 1.5}em` });
     const splitRows = (group) => {
-      for (const row of group.rows) {
-        rows.push([row.date, row.num, row.description,
-          el("button", { class: "action", type: "button", onclick: () => {
-            state.account = row.account; switchTo("Register"); } }, row.account_name),
-          money(row.amount)]);
+      for (const entry of group.entries) {
+        rows.push(el("tr", { class: "find-transaction", "data-transaction": entry.transaction,
+          ondblclick: () => jumpTo(entry.account, entry.transaction) },
+          el("td", {}, entry.date), el("td", {}, entry.num),
+          el("td", { colspan: "4" }, entry.description)));
+        for (const leg of entry.legs) {
+          rows.push(el("tr", { class: leg.matched ? "find-leg matched" : "find-leg",
+            ondblclick: () => jumpTo(leg.account, entry.transaction) },
+            el("td", { colspan: "2" }), el("td", { class: "muted" }, leg.memo),
+            el("td", {}, el("button", { class: "action", type: "button",
+              title: "Open this register on this transaction",
+              onclick: () => jumpTo(leg.account, entry.transaction) }, leg.account_name)),
+            el("td", { class: "num" }, leg.matched ? money(leg.amount) : ""),
+            el("td", { class: "num muted" }, leg.matched ? "" : money(leg.amount))));
+        }
       }
     };
     const nested = (group) => {
       rows.push(el("tr", { class: "find-group" },
-        el("th", { colspan: "5", ...indent(group.depth) }, group.key)));
+        el("th", { colspan: "6", ...indent(group.depth) }, group.key)));
       if (group.children.length) group.children.forEach(nested);
       else splitRows(group);
       rows.push(el("tr", { class: "total" },
         el("th", { colspan: "4", ...indent(group.depth) }, `Subtotal: ${group.key}`),
-        el("td", { class: "num" }, totals(group.totals))));
+        el("td", { class: "num" }, totals(group.totals)), el("td")));
     };
     for (const group of data.groups) {
       if (grouped) nested(group); else splitRows(group);
@@ -1817,18 +1832,20 @@ async function showFind() {
     rows.push(el("tr", { class: "total" },
       el("th", { colspan: "4" },
         `Total: ${data.splits} split(s) in ${data.transactions} transaction(s)`),
-      el("td", { class: "num" }, totals(data.totals))));
+      el("td", { class: "num" }, totals(data.totals)), el("td")));
     results.replaceChildren(
       el("div", { class: "toolbar no-print" },
         el("button", { class: "action", type: "button", onclick: () => window.print() },
           "Print…")),
       el("h2", { class: "print-only" }, "Transaction detail"),
-      table(["Date", "Num", "Description", "Account", { label: "Amount", num: true }], rows));
+      table(["Date", "Num", "Description", "Account", { label: "Amount", num: true },
+        { label: "Other legs", num: true }], rows));
   };
   if (state.find) run().catch((error) => say(error.message, "error"));
   return el("div", {},
-    el("p", { class: "note" }, "Search every register. Rows are splits: an amount finds the "
-      + "leg of that size, in or out; text finds anything a transaction holds. Subtotals "
-      + "group the rows, and the last line is the total."),
+    el("p", { class: "note" }, "Search every register. An amount finds the leg of that size, "
+      + "in or out; text finds anything a transaction holds. Each transaction shows all its "
+      + "legs; the totals add the ones found, in the Amount column. Choose an account, or "
+      + "double-click a row, to open that register on the transaction."),
     el("div", { class: "panel panel-pad-16 no-print" }, form), results);
 }

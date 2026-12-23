@@ -1480,7 +1480,10 @@ def test_budget_jars_open_from_the_plan_and_print_alone(page, served):
     # Each account's charts are drawn with their tables; a column names its amount.
     figure = dialog.locator(".model-chart").first
     assert figure.locator("svg path").count() >= 1
-    assert "Planned" in figure.locator("svg path title").first.text_content()
+    # Which series is drawn first depends on today's date (actual spending in the
+    # sample book is dated from it), so look for the planned series among them all.
+    titles = figure.locator("svg path title").all_text_contents()
+    assert any("Planned" in title for title in titles)
     assert figure.locator("table").count() == 1
     dialog.get_by_label("Group by").select_option("year")
     page.wait_for_selector(".jars-dialog >> text=Market estimate (estimate)")
@@ -2182,6 +2185,16 @@ def test_find_searches_every_register_with_subtotals(page, served):
     first_account = page.locator(".find-results tbody button").first.inner_text()
     assert first_account.startswith(("Expenses:", "Income:"))
     assert page.get_by_role("button", name="Print…").is_visible()
+    # Each transaction shows all its legs, the ones found in the Amount column.
+    entry = page.locator(".find-results tr.find-transaction").first
+    transaction = db.get_transaction(entry.get_attribute("data-transaction"))
+    legs = page.locator(".find-results tr.find-leg")
+    names = [legs.nth(i).locator("button").inner_text() for i in range(len(transaction.splits))]
+    assert names == [db.full_name(db.get_account(s.account)) for s in transaction.splits]
+    # Double-clicking one opens its register on that very transaction.
+    legs.first.locator("td").first.dblclick()
+    page.wait_for_selector(f'tr.jumped[data-transaction="{transaction.handle}"]')
+    assert page.evaluate("() => state.account") == transaction.splits[0].account
 
 
 @pytest.fixture

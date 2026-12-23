@@ -687,6 +687,15 @@ grow; its fixed legs grow (with income if one is income, else with expense
 inflation, under `auto`), its paying leg absorbing the difference. Mixed
 gross-to-net payroll grows as one balanced income event.
 
+A planned change states the amounts for its date, so growth is anchored there
+(`_ScheduleGrowth.anchor`, `_AssumptionTimeline.escalation_since`): factor one on the
+start of the last `from` version that changes the amounts (`amount_change_dates`; one
+that only moves them to another account or rewords a memo is no anchor), then one year's rate, as assumed then, on each
+anniversary of its month. A version starting before the projection is anchored at the
+projection's start, as the template is. A `once` version whose legs state their
+amounts (`ScheduledVersion.states_amounts`) is never grown; one that adjusts `base`,
+and every `month` version, scales what is in force and grows with it.
+
 Economic-sense tests are required in addition to bookkeeping reconciliation. A
 projection that balances mathematically can still be financially wrong.
 

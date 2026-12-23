@@ -162,6 +162,35 @@ def test_subtotals_that_cannot_run_say_why(db, book, subtotals, words):
     assert any(words in problem for problem in query.problems())
 
 
+def test_found_transactions_carry_every_leg(db, book, activity):
+    """A found transaction shows all its legs; only the matched ones are totalled."""
+    from breadsched.gen.services.transaction_search import find_transactions
+    from breadsched.plugins.export.report_layout import transaction_detail_layout
+
+    result = find_transactions(db, TransactionQuery(accounts=(book.groceries,))).value
+    entries = result.entries(result.groups[0])
+    assert [entry.head.description for entry in entries] == ["Corner grocer", "Market"]
+    grocer = [
+        (leg.account_name, leg.amount, leg.split in entries[0].matched) for leg in entries[0].legs
+    ]
+    assert sorted(grocer) == [
+        ("Assets:Checking", Money("-67.00"), False),
+        ("Expenses:Groceries", Money("67.00"), True),
+    ]
+    # Printed, the leg not searched for is in its own column, outside the total.
+    rows = transaction_detail_layout(result).sections[0].blocks[0].rows
+    shown = {row.cells[3].text: [cell.text for cell in row.cells[4:]] for row in rows[1:3]}
+    assert shown == {
+        "Expenses:Groceries": ["+67.00", ""],
+        "Assets:Checking": ["", "(67.00)"],
+    }
+    # Grouped by account, each group matches only its own leg.
+    both = find_transactions(db, TransactionQuery(amount=Money("67"), subtotals=("account",))).value
+    for group in both.groups:
+        (entry,) = both.entries(group)
+        assert len(entry.legs) == 2 and entry.matched == {group.rows[0].split}
+
+
 def test_the_transaction_detail_layout_prints_nested_groups(db, book, activity):
     from breadsched.gen.services.transaction_search import find_transactions
     from breadsched.plugins.export.report_layout import transaction_detail_layout

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from breadsched.gen.db import backups
-from breadsched.gen.db.base import DbError
+from breadsched.gen.db.base import BookLockedError, DbError
 from breadsched.gen.db.book_lock import BookWriterLock
 from breadsched.gen.db.sqlite import DbSQLite
 from breadsched.gen.db.verification import BookIssue, BookVerification
@@ -89,6 +89,67 @@ class TestWriterLock:
         held = BookWriterLock.acquire(book)
         assert json.loads(lock.read_text())["token"] == held.token
         held.release()
+
+    @pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs Linux's /proc")
+    @pytest.mark.parametrize(
+        ("change", "outcome"),
+        [
+            # The computer's name changed since; its processes did not.
+            ({"host": "renamed", "pid": 999999}, "taken"),
+            ({"host": "renamed"}, "running"),
+            # The PID now belongs to a process that started at another time.
+            ({"started": 1}, "taken"),
+            # The computer restarted since the lock was written...
+            ({"boot": "earlier", "age": True}, "taken"),
+            # ...but a lock written after it started is another computer's.
+            ({"boot": "other"}, "unknown"),
+            ({"boot": "other", "host": "elsewhere", "age": True}, "unknown"),
+            # A sandbox numbers its own processes.
+            ({"pid_namespace": "pid:[1]", "pid": 999999}, "unknown"),
+            # A lock written before boot and start were recorded.
+            ({"boot": None, "started": None}, "running"),
+            ({"boot": None, "started": None, "age": True}, "taken"),
+        ],
+    )
+    def test_a_lock_is_replaced_only_when_its_process_is_certainly_gone(
+        self, tmp_path, monkeypatch, change, outcome
+    ):
+        """#501: neither a new host name nor a reused PID keeps a dead lock."""
+        from breadsched.gen.db import book_lock
+
+        # A computer that has run for a while, however short this one's uptime.
+        monkeypatch.setattr(book_lock, "_boot_time", lambda: 1_000_000.0)
+        monkeypatch.setattr(book_lock, "_CLOCK_SLACK", 0.0)
+        book = str(tmp_path / "book.breadsched")
+        lock = BookWriterLock.lock_path(book)
+        BookWriterLock.acquire(book)
+        content = json.loads(lock.read_text())
+        content.update({key: value for key, value in change.items() if key != "age"}, token="x")
+        lock.write_text(json.dumps(content))
+        if "age" in change:
+            os.utime(lock, (900_000.0, 900_000.0))
+        if outcome == "taken":
+            held = BookWriterLock.acquire(book)
+            assert json.loads(lock.read_text())["token"] == held.token
+            held.release()
+            return
+        with pytest.raises(BookLockedError) as refused:
+            BookWriterLock.acquire(book)
+        assert refused.value.may_be_stale is (outcome == "unknown")
+        assert str(lock) in str(refused.value)
+        assert json.loads(lock.read_text())["token"] == "x"
+
+    def test_a_lock_is_broken_only_while_it_is_the_one_asked_about(self, tmp_path):
+        book = str(tmp_path / "book.breadsched")
+        lock = BookWriterLock.lock_path(book)
+        lock.write_text(json.dumps({"pid": 1, "host": "elsewhere", "token": "x"}))
+        with pytest.raises(BookLockedError) as refused:
+            BookWriterLock.acquire(book)
+        lock.write_text(json.dumps({"pid": 2, "host": "elsewhere", "token": "y"}))
+        assert BookWriterLock.break_lock(lock, refused.value.content) is False
+        assert lock.exists()
+        assert BookWriterLock.break_lock(lock, lock.read_text()) is True
+        assert not lock.exists()
 
     def test_release_leaves_a_lock_another_writer_now_holds(self, tmp_path):
         book = str(tmp_path / "book.breadsched")

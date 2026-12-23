@@ -707,8 +707,9 @@ transactions that have every tag listed.
 **Sort by** and **Descending** order the rows. **Subtotal by** groups them by
 account, month, year, tag, description, or notes, and the two **then** choices nest
 further groups inside each, with a subtotal under every group; the last line is the
-total, per currency. A row is one split, so a transaction can appear once for each
-leg that matches. Activate a row to open its register. **Print…** prints the result
+total, per currency. Each transaction shows all its legs: the ones that match are bold,
+in **Amount**, and the rest are in **Other legs**. Double-click a leg (or press Enter)
+to open that account's register on the transaction. **Print…** prints the result
 with its groups and subtotals. See
 [Find transactions](../USER_GUIDE.md#find-transactions).
 

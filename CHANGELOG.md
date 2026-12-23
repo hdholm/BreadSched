@@ -21,6 +21,35 @@ GitHub releases.
   the book already has are used as they are, so running it again adds nothing
   twice. The guide is a breadlet of a new kind, *setup*, so an add-on can offer
   its own questions.
+
+## 2026.12.23.0
+
+The twentieth beta, published as a GitHub pre-release; its Windows installer and Linux
+packages are still not code-signed, so check them against `SHA256SUMS`. Books stay
+at native schema 16, so 2026.12.3.0 still opens a book this version has used.
+
+- **Find shows whole transactions.** Each transaction found is laid out as a register
+  shows it: its line, then every leg, so the linked accounts are seen together. The
+  legs that matched are in the **Amount** column, which the totals add as before, and
+  the rest in **Other legs**. This holds on the desktop, in the browser, and in the
+  printed Transaction Detail report.
+- **Find opens the transaction itself.** Double-clicking a row (or, in the browser,
+  choosing its account) opens that account's register on that transaction, not only
+  the register.
+- **Projected growth restarts at a planned change** (financial correction). A
+  schedule's future change was raised by all the growth since the projection began: a
+  rent planned to become 1,500 in 2028 was projected above 1,500 on that date. The new
+  amounts now apply as written from their date and grow from its anniversaries, and an
+  amount set for one date is exact and restarts nothing. A change that leaves the
+  amounts alone, such as another account, does not interrupt growth. Projections with future changes will differ.
+- **A dead lock no longer keeps a book closed** ([#501](https://github.com/hdholm/BreadSched/issues/501)).
+  On Linux, a lock left by a process that is gone is now recognized even if the
+  computer's name has changed, its process number has been reused, or it has restarted.
+  When that cannot be checked, as for a lock from another computer, the message names
+  the lock file and the desktop offers to remove it, at start-up too.
+- **Balances in the commodity's own precision** ([#502](https://github.com/hdholm/BreadSched/issues/502)).
+  The Accounts list shows shares with all their decimals (four for a security kept to
+  1/10000) instead of rounding to two; the browser's Units column likewise.
 - **A month and day is in the nearest year** ([#496](https://github.com/hdholm/BreadSched/issues/496)).
   A date typed without a year, such as `1/5`, was always put in the year of the date
   the field held, so in December it meant last January. It is now the nearest such

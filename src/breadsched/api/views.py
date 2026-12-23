@@ -445,6 +445,7 @@ def chart_json(lines: list[ChartLine]) -> dict[str, Any]:
                 "missing_quote": line.missing_quote,
                 "commodity": line.commodity,
                 "currency": line.currency,
+                "book_balance_places": line.book_balance_places,
             }
             for line in lines
         ]
@@ -474,6 +475,8 @@ def chart_from_json(payload: dict[str, Any]) -> list[ChartLine]:
             bool(row["missing_quote"]),
             row["commodity"],
             row["currency"],
+            # An older host does not send it.
+            int(row.get("book_balance_places", 2)),
         )
         for row in payload["lines"]
     ]

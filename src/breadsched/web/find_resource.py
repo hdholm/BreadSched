@@ -42,11 +42,33 @@ def find_json(result: FindResult) -> dict[str, object]:
             "tags": list(item.tags),
         }
 
+    def entry(item) -> dict[str, object]:
+        """A found transaction with every leg, as a register shows it."""
+        return {
+            "transaction": item.head.transaction,
+            "date": item.head.date.isoformat(),
+            "num": item.head.num,
+            "description": item.head.description,
+            "account": item.head.account,
+            "legs": [
+                {
+                    "split": leg.split,
+                    "account": leg.account,
+                    "account_name": leg.account_name,
+                    "memo": leg.memo,
+                    "amount": _amount(leg.amount),
+                    "matched": leg.split in item.matched,
+                }
+                for leg in item.legs
+            ],
+        }
+
     def group(item) -> dict[str, object]:
         return {
             "key": item.key,
             "depth": item.depth,
-            "rows": [row(entry) for entry in item.rows],
+            "rows": [row(found) for found in item.rows],
+            "entries": [] if item.children else [entry(found) for found in result.entries(item)],
             "totals": {code: _amount(total) for code, total in item.totals.items()},
             # The next subtotal's groups within this one (#408).
             "children": [group(child) for child in item.children],

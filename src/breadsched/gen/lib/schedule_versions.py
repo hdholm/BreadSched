@@ -29,6 +29,7 @@ Books written before schema 16 kept four narrower kinds of change, which
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -72,6 +73,9 @@ MONTH_NAMES = (
     "November",
     "December",
 )
+
+#: ``base`` itself, not ``base_total``.
+_RELATIVE = re.compile(rf"\b{BASE}\b")
 
 
 class VersionKind(str, Enum):
@@ -145,6 +149,17 @@ class ScheduledVersion:
         if self.kind is VersionKind.ONCE:
             return when == self.start
         return self.start <= when
+
+    @property
+    def states_amounts(self) -> bool:
+        """Whether its amounts stand on their own, rather than adjust the layer below:
+        no formula uses ``base`` except to scale it to an amount (``base * 650 /
+        base_total`` is 650, whatever ``base`` is)."""
+        return not any(
+            _RELATIVE.search(split.formula) and BASE_TOTAL not in split.formula
+            for split in self.splits
+            if split.formula
+        )
 
     def label(self) -> str:
         """How the version is named in explanations: "from 2026-06-01" and so on."""
@@ -285,6 +300,36 @@ def layered_legs(
         if found is not None:
             layer = _apply(found, layer, context)
     return layer
+
+
+def amount_change_dates(schedule) -> tuple[date, ...]:
+    """The starts of ``schedule``'s ``from`` versions that change its amounts going
+    forward, in order.
+
+    ``schedule`` is a ``ScheduledTransaction`` or ``ScenarioSchedule``. A version is
+    compared, on its first occurrence, with what would otherwise be in force: one that
+    moves the same amounts through another account, or only rewords a memo, changes no
+    amount. One that cannot be compared (its formulas have no value) counts as a change.
+    """
+    dated = [item for item in sorted_versions(schedule.versions) if item.kind is VersionKind.FROM]
+    changed = []
+    for index, version in enumerate(dated):
+        start = version.start
+        assert start is not None
+        until = date(min(start.year + 10, 9999), 12, 31)
+        when = next((day for day in schedule.recurrence.occurrences(until) if day >= start), start)
+        try:
+            context = schedule.context(when)
+            before, after = (
+                sorted(leg.value for leg in layered_legs(schedule.splits, versions, context, when))
+                for versions in (dated[:index], [version])
+            )
+        except (ArithmeticError, ValueError):
+            changed.append(start)
+            continue
+        if before != after:
+            changed.append(start)
+    return tuple(changed)
 
 
 # --------------------------------------------------------------- new versions

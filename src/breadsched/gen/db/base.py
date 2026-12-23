@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Any, Literal
 
 from ..lib.account import Account
@@ -76,6 +77,21 @@ def current_author() -> str | None:
 
 class DbError(Exception):
     """Any database-level failure."""
+
+
+class BookLockedError(DbError):
+    """Another writer's lock stands beside the book.
+
+    ``may_be_stale`` is True when it cannot be told from here whether that writer
+    still runs, so a person who knows it does not may remove the lock
+    (``BookWriterLock.break_lock``, given ``content``, the lock as it was read).
+    """
+
+    def __init__(self, message: str, lock_path: Path, content: str, may_be_stale: bool) -> None:
+        super().__init__(message)
+        self.lock_path = lock_path
+        self.content = content
+        self.may_be_stale = may_be_stale
 
 
 class DbReadonlyError(DbError):
