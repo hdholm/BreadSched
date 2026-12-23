@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -74,7 +75,9 @@ def _boot_time() -> float | None:
 
 
 def _started_after(pid: int, written: float) -> bool:
-    """Whether ``pid`` certainly started after ``written``, a file's time."""
+    """Whether ``pid`` certainly started after ``written``, a file's time (Linux)."""
+    if sys.platform == "win32":
+        return False
     ticks, boot = _process_start(pid), _boot_time()
     if ticks is None or boot is None:
         return False
