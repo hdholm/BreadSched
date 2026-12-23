@@ -1157,7 +1157,9 @@ range, and they come first; the rest are listed nearest the service date first
 (only the first 200 are shown, so search to narrow). Choose whether to see
 transactions within 60 days of the service date (the default), in the claim's
 benefit year, or at any date. Double-click a transaction (or press **Enter** on it)
-to add it, or a linked one to remove it. Linking a payment made with the FSA card
+to add it, or a linked one to remove it. **Open** on any transaction listed, linked
+or to add, shows it in its account's register in the main window, with the claims
+window left open as it was, unsaved choices included. Linking a payment made with the FSA card
 links the FSA side too, so the claim counts as reimbursed by it.
 **Save claim** is available only while the form differs from the claim as it was
 opened or last saved: it is greyed out on a new, empty claim and again once a save
