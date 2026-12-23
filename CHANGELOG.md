@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **Removing a reconcile line forgets its account** (#505). On the start page of a
+  reconciliation, **−** on a line you typed an entry on and added now stops that
+  account being offered on the next statement, as it already did for a line offered
+  from a recent statement. An account is offered on one line only, with the
+  description it was last added under, so removing it leaves no other line for it.
+  This holds on the desktop and in the browser.
 - **A setup guide starts a new book.** On the desktop's start screen, **New book
   with the setup guide…** (or **File → Setup Guide…** for a book already open), and
   in the browser **Book → Setup Guide**, asks a page at a time where you live, about

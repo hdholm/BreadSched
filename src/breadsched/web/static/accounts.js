@@ -1306,6 +1306,7 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
             description:description.value.trim(), amount:amount.value.trim(),
           });
           say(`Added ${description.value.trim()} on ${when.value || statementDate.value}, cleared.`);
+          if (!item.added.includes(other.value)) item.added.push(other.value);
           amount.value = "";
           if (line.remembered) {
             [description, when, other, amount, add].forEach((node) => { node.disabled = true; });
@@ -1314,7 +1315,8 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
         } catch (error) { say(error.message, "error"); }
       }}, "Add");
       const node = el("div", {class:"toolbar statement-line"}, description, when, other, amount, add);
-      const item = {node, line, description, amount, add};
+      // The other account of each entry added from the line (#505).
+      const item = {node, line, description, amount, add, added:[]};
       // Clicking or typing in a line chooses it, for the minus button.
       node.addEventListener("focusin", () => choose(item));
       lines.push(item);
@@ -1323,15 +1325,19 @@ async function openReconciliation(account, order = {sort:"date", descending:fals
     let chosen = null;
     const removeLine = el("button", {class:"action", type:"button", disabled:true,
       "aria-label":"Remove the chosen line",
-      title:"Remove the chosen line; a line from a recent statement is not offered again",
+      title:"Remove the chosen line; its account is not offered on the next statement",
       onclick:async()=>{
         if (!chosen) return;
         const item = chosen;
-        if (item.line.remembered) {
+        // The next statement offers no line for its account, nor for one an entry
+        // added from it used (#505).
+        const forget = item.line.remembered ? [item.line.account] : [];
+        item.added.forEach((handle) => { if (!forget.includes(handle)) forget.push(handle); });
+        for (const handle of forget) {
           try {
             await post(`/api/v1/accounts/${encodeURIComponent(account.handle)}`
               + "/statement-lines/forget",
-              {description:item.line.description, other_account:item.line.account});
+              {description:item.description.value.trim(), other_account:handle});
           } catch (error) { say(error.message, "error"); return; }
         }
         item.node.remove();

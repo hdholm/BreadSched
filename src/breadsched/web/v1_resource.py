@@ -64,7 +64,8 @@ Resources so far, all under ``/api/v1``:
   (``other_account``, ``post_date``, ``description``, ``amount``) adds a statement
   line such as interest, cleared and checked;
   ``POST /accounts/{handle}/statement-lines/forget`` (``description``,
-  ``other_account``) stops offering a remembered line and returns those left.
+  ``other_account``) stops offering a line for that other account, whatever its
+  description (``description`` only names the change), and returns those left.
 * ``GET /receivables`` (``as_of``) – receivables with their links and the forms'
   choices; ``GET /receivables/lookup`` (``reference``); ``GET /receivables/costs``
   (``start``, ``end``) – each category's gross and net cost, as the Plan shows it;

@@ -152,7 +152,9 @@ row keeps the selection (`select_for_menu`); elsewhere it selects only that row.
 The start page's statement lines (`StatementLineRow`, in a single-selection
 `Gtk.ListBox`; a `div` per line in the browser) start with the account's remembered
 lines and one to type into. **+** adds a line and **−** removes the chosen one (the
-line focus last entered); a remembered line is forgotten through the book operation
+line focus last entered); the account of a remembered line, and of each entry added
+from the line (`StatementLineRow.added_accounts`, the browser line's `added`), is
+forgotten (#505) through the book operation
 `forget_statement_line` (permission `WRITE`; `POST
 /api/v1/accounts/{handle}/statement-lines/forget`), one undoable change that rewrites
 the account's `reconcile.lines:` metadata and returns the lines left. A line not
