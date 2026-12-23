@@ -561,8 +561,9 @@ def test_a_register_expense_becomes_a_reimbursable(page, served):
     page.wait_for_selector("td:has-text('Dental plan')")
 
 
-def test_a_register_expense_starts_an_fsa_claim(page, served):
-    """FSA claim… opens the claims editor on an unsaved claim with inferred defaults."""
+def _fsa_visit(page, db):
+    """An expense paid from the first register's account, and the book's only FSA
+    account, funded this year: (visit, expense, FSA account, its year's start)."""
     from breadsched.gen.lib import (
         Account,
         AccountClass,
@@ -572,7 +573,6 @@ def test_a_register_expense_starts_an_fsa_claim(page, served):
         Transaction,
     )
 
-    db, _httpd = served
     page.wait_for_selector("text=Pending bills")
     _nav(page, "Register")
     page.wait_for_selector("tr.entry-row")
@@ -597,6 +597,13 @@ def test_a_register_expense_starts_an_fsa_claim(page, served):
             db.commit_account(other, txn)
         db.add_account(fsa, txn)
         db.add_transaction(visit, txn)
+    return visit, expense, fsa, start
+
+
+def test_a_register_expense_starts_an_fsa_claim(page, served):
+    """FSA claim… opens the claims editor on an unsaved claim with inferred defaults."""
+    db, _httpd = served
+    visit, expense, fsa, start = _fsa_visit(page, db)
     _nav(page, "Register")
     page.locator("tr:has-text('Browser clinic')").get_by_role("button", name="FSA claim…").click()
     page.wait_for_selector("text=New claim from the transaction")
@@ -614,6 +621,32 @@ def test_a_register_expense_starts_an_fsa_claim(page, served):
     assert [(item.account, item.funding_year_start) for item in claim.allocations] == [
         (fsa.handle, start)
     ]
+
+
+def test_a_claims_linked_transaction_opens_in_its_register(page, served):
+    """#506: each transaction a claim links is listed under its list with Open,
+    which shows it in its account's register; with the claim unsaved it asks first."""
+    db, _httpd = served
+    visit, expense, _fsa, _start = _fsa_visit(page, db)
+    _nav(page, "Register")
+    page.locator("tr:has-text('Browser clinic')").get_by_role("button", name="FSA claim…").click()
+    page.wait_for_selector("text=New claim from the transaction")
+    linked = page.locator(".claim-linked li", has_text="Browser clinic")
+    asked: list[str] = []
+
+    def answer(dialog, accept):
+        asked.append(dialog.message)
+        dialog.accept() if accept else dialog.dismiss()
+
+    page.once("dialog", lambda dialog: answer(dialog, False))
+    linked.get_by_role("button", name="Open").click()
+    assert asked and "unsaved" in asked[0]
+    assert page.locator("h2:text('FSA claims')").is_visible()
+    page.once("dialog", lambda dialog: answer(dialog, True))
+    linked.get_by_role("button", name="Open").click()
+    page.wait_for_selector(f"tr.jumped[data-transaction='{visit.handle}']")
+    assert page.locator("select").first.input_value() == expense.handle
+    assert not page.locator("h2:text('FSA claims')").count()
 
 
 def test_an_open_receivable_shows_its_fsa_allocation(page, served):
