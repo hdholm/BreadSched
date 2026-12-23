@@ -502,14 +502,14 @@ class Dashboard:
         """Suppress monetary conclusions that depend on unavailable quotes."""
         report: dict[str, object] = dict(self.summary())
         if self.missing_quotes:
-            for field in ("assets", "debts", "net_worth"):
-                report[field] = None
+            for name in ("assets", "debts", "net_worth"):
+                report[name] = None
         if self.liquid_missing_quotes:
-            for field in ("liquid", "available", "emergency_shortfall", "months_covered"):
-                report[field] = None
+            for name in ("liquid", "available", "emergency_shortfall", "months_covered"):
+                report[name] = None
         if not self._normalised_bills():
-            for field in ("emergency_fund", "emergency_shortfall", "months_covered"):
-                report[field] = None
+            for name in ("emergency_fund", "emergency_shortfall", "months_covered"):
+                report[name] = None
         return report
 
     def unavailable_reason(self, field: str) -> str:
