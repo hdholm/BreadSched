@@ -311,8 +311,9 @@ accounts (choose several with Ctrl or Shift; none searches all, with their
 subaccounts), dates, an exact amount or a range (either direction), money in or
 out, a tag, the sort, and **Subtotal by** account, month, year, tag, description, or
 notes, with two **Then by** choices to nest groups inside it. Each group ends with
-its subtotal and the last line is the total, per currency. Choose a row's account to
-open that register. **Print…** prints the result alone, as the Transaction detail
+its subtotal and the last line is the total, per currency. Each transaction shows
+all its legs, the ones found in **Amount** and the rest in **Other legs**. Choose a
+leg's account, or double-click its row, to open that register on the transaction. **Print…** prints the result alone, as the Transaction detail
 report. See
 [Find transactions](../USER_GUIDE.md#find-transactions).
 

@@ -653,7 +653,7 @@ class BreadSchedApplication(Gtk.Application):
         dialog = FindDialog(
             window,
             self.db,
-            open_account=manager.open_register if manager is not None else None,
+            open_transaction=manager.open_register_at if manager is not None else None,
             report=report,
         )
         dialog.present()

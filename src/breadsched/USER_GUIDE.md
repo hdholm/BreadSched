@@ -1050,17 +1050,20 @@ register ([desktop](guide/desktop.md#find-transactions),
 reports: every split in an account over a period, sorted and totalled, or every
 split matching other choices, with subtotals.
 
-**What it finds.** Its rows are *splits*, because an amount, an account, and a
-direction belong to one leg of a transaction:
+**What it finds.** The search matches *splits*, because an amount, an account, and a
+direction belong to one leg of a transaction. Each transaction found is shown whole,
+as a register shows it: its date, number, and description, then every leg. The legs
+that matched are in the **Amount** column, which the totals add; the others are in
+**Other legs**.
 
 - Text, dates, and tags choose transactions. The text matches anything the
   transaction holds, as the register filter does.
 - Accounts (any number of them, with their subaccounts), an amount or a range of
-  amounts, a direction, and a reconcile state choose the splits shown.
+  amounts, a direction, and a reconcile state choose the splits that match.
 - An amount matches a split's size in either direction: 67 finds both legs of a
   67.00 charge, never check 1067.
-- With no account or amount chosen, every leg of each matching transaction is
-  listed, so the grand total of a balanced book is zero; choose an account (such as
+- With no account or amount chosen, every leg of each matching transaction
+  counts, so the grand total of a balanced book is zero; choose an account (such as
   Expenses) to total spending.
 
 **Groups and totals.** Rows can be grouped by account, month, year, tag,
@@ -1939,15 +1942,15 @@ pays the difference, so the payment stays balanced. A leg in a liability account
 grows. A mixed gross-to-net payroll schedule grows as one balanced event under income
 growth.
 
-## Special household workflows
-
-### Investments and retirement
 A planned change restarts growth. From the date of a schedule's **from** version its
 amounts are the ones you planned for that date, so they are projected as written, and
 grow again on each anniversary of that date. An amount set for **one date** is exact,
 and the occurrences after it carry on as before; a one-date formula such as
 `base * 1.2`, and a **month** version, adjust the amount as grown by then.
 
+## Special household workflows
+
+### Investments and retirement
 
 Classify the split that changes an Investment or Retirement holding as Contribution,
 Taxable withdrawal, Retirement distribution, Reinvested dividend, Reinvested

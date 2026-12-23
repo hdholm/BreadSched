@@ -15675,8 +15675,8 @@ class TestFindTransactions:
 
         app.open_book(populated_book)
         assert app.actions["find-transactions"].get_enabled() is True
-        opened: list[str] = []
-        dialog = FindDialog(window, app.db, open_account=opened.append)
+        opened: list[tuple[str, str]] = []
+        dialog = FindDialog(window, app.db, open_transaction=lambda *where: opened.append(where))
         first = next(iter(app.db.iter_transactions()))
         size = abs(first.splits[0].value)
         dialog.amount_entry.set_text(str(size.to_decimal()))
@@ -15689,9 +15689,37 @@ class TestFindTransactions:
         kinds = [line.kind for line in dialog.lines]
         assert kinds.count("subtotal") == len(result.groups) and kinds[-1] == "total"
         assert dialog.results.get_model().get_n_items() == len(dialog.lines)
-        dialog._on_activate(None, 0)
-        assert opened == [dialog.lines[0].handle]
+        # Each transaction shows every leg; only the matched ones are in Amount.
+        for group in result.groups:
+            for entry in result.entries(group):
+                transaction = app.db.get_transaction(entry.head.transaction)
+                assert [leg.split for leg in entry.legs] == [
+                    split.handle for split in transaction.splits
+                ]
+        legs = [line for line in dialog.lines if line.kind == "leg"]
+        assert all(bool(line.amount) == line.matched != bool(line.other) for line in legs)
+        assert sum(line.matched for line in legs) == len(result.rows)
+        index = next(i for i, line in enumerate(dialog.lines) if line.kind == "leg")
+        dialog._on_activate(None, index)
+        assert opened == [(dialog.lines[index].handle, dialog.lines[index].transaction)]
+        dialog._on_activate(None, len(dialog.lines) - 1)  # the total opens nothing
+        assert len(opened) == 1
         dialog.destroy()
+
+    def test_activating_a_leg_lands_on_its_transaction(self, app, window, populated_book):
+        app.open_book(populated_book)
+        dialog = app.on_find_transactions()
+        try:
+            assert dialog.find() is not None
+            index = next(i for i, line in enumerate(dialog.lines) if line.kind == "leg")
+            line = dialog.lines[index]
+            dialog.open_transaction = window.open_register_at
+            dialog._on_activate(None, index)
+            register = window._views["register"]
+            assert register.account_handle == line.handle
+            assert register.sheet.draft.source.handle == line.transaction
+        finally:
+            dialog.destroy()
 
     def test_several_accounts_nested_subtotals_and_print(self, app, window, populated_book):
         """#408: any accounts, subtotals nested in the order chosen, and a report."""
