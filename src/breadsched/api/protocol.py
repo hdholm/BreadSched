@@ -192,6 +192,7 @@ from ..gen.services.schedules import (
     SaveFixedScenarioSchedule,
 )
 from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice, SecurityQuote
+from ..gen.services.setup import AppliedSetup, ApplySetup
 from ..gen.services.tax import SetTaxMarks, TaxMarks
 from ..gen.services.transaction_editing import TransactionEditorView
 from ..gen.services.transaction_search import FindResult
@@ -805,6 +806,11 @@ class BookApi(Protocol):
         ...
 
     def save_payroll_template(self, request: SavePayrollTemplate) -> PayrollTemplate: ...
+
+    def apply_setup(self, request: ApplySetup) -> AppliedSetup:
+        """Write a setup breadlet's proposal: its accounts, opening balances, paychecks,
+        bills, and loans, all in one undoable step, or nothing when any is refused."""
+        ...
 
     def delete_payroll_template(self, name: str) -> PayrollTemplate: ...
 

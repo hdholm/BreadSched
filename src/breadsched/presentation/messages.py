@@ -589,6 +589,22 @@ _SERVICE_MESSAGES = {
     "assumptions.years.out_of_range": "Projection years must be between 1 and 100",
     "assumptions.scenario.not_found": "The scenario no longer exists",
     "assumptions.period.not_found": "The dated assumption period no longer exists",
+    "setup.empty": "The setup proposes nothing to add",
+    "setup.account.name": "Every proposed account needs a name at each level",
+    "setup.account.duplicate": "The setup proposes the same account twice",
+    "setup.account.kind_conflict": "The book already has {account}, with the type {kind}",
+    "setup.account.opening_existing": (
+        "An opening balance can be recorded only for an account the setup adds"
+    ),
+    "setup.account.opening_negative": "An opening balance is what it holds or owes, not less",
+    "setup.account.opening_kind": (
+        "Only an asset or a liability account can have an opening balance"
+    ),
+    "setup.account.parent_missing": "Add the account {account} belongs under first",
+    "setup.account.unknown": "The setup names {account}, which neither it nor the book has",
+    "setup.account.fsa_year": "An FSA election needs an FSA account and its plan year",
+    "setup.currency.unknown": "The setup names a currency it cannot set up",
+    "setup.setting.key": "The setup records a setting outside the household's own",
 }
 
 

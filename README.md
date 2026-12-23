@@ -5,8 +5,9 @@
 # BreadSched Household Financial Manager
 
 BreadSched is a free household finance application for your own computer. **Use
-what you want:** start by keeping your bank and credit-card accounts straight
-(importing the history you already have), then see the cash you will have each day
+what you want:** start by answering a few questions in the setup guide, which sets
+up your accounts and a beginning plan, or by keeping your bank and credit-card
+accounts straight (importing the history you already have), then see the cash you will have each day
 ahead, then budget with jars, then learn where the money goes from charted reports,
 then plan years ahead with mortgages, savings goals, FSA claims, and retirement
 projections. Every step is optional, and each builds on what you already entered.

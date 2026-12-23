@@ -14,8 +14,14 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from ..api.fields import date_field, optional_text, text_field
-from ..gen.engine.payroll import PayrollError, PayrollLine, PayrollTemplate, parse_percent
-from ..gen.lib.recurrence import PeriodType, Recurrence
+from ..gen.engine.payroll import (
+    PAY_FREQUENCIES,
+    PayrollError,
+    PayrollLine,
+    PayrollTemplate,
+    parse_percent,
+    pay_recurrence,
+)
 from ..gen.services.contracts import ServiceError
 from ..gen.services.payroll import CreatePaycheck, PayChange, PayrollView, SavePayrollTemplate
 from .controls import input_money, service_error
@@ -23,14 +29,6 @@ from .controls import input_money, service_error
 if TYPE_CHECKING:
     from .context import Api
     from .resources import QueryParams
-
-#: Pay periods a new paycheck may use: key -> (period, interval).
-PAY_PERIODS = {
-    "biweekly": (PeriodType.WEEK, 2),
-    "weekly": (PeriodType.WEEK, 1),
-    "semimonthly": (PeriodType.SEMI_MONTH, 1),
-    "monthly": (PeriodType.MONTH, 1),
-}
 
 
 def template_json(view: PayrollView, template: PayrollTemplate) -> dict[str, object]:
@@ -72,7 +70,7 @@ def payroll(api: Api, query: QueryParams) -> dict[str, object]:
         "income_accounts": _choices(view.income_accounts),
         "deposit_accounts": _choices(view.deposit_accounts),
         "line_accounts": _choices(view.line_accounts),
-        "periods": list(PAY_PERIODS),
+        "periods": [key for key, _label in PAY_FREQUENCIES],
     }
 
 
@@ -127,15 +125,7 @@ def payroll_template_from_schedule(api: Api, payload: Mapping[str, Any]) -> dict
 
 def payroll_create(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
     period_key = optional_text(payload, "period") or "biweekly"
-    if period_key not in PAY_PERIODS:
-        raise ValueError("period must be one of " + ", ".join(PAY_PERIODS))
-    period, interval = PAY_PERIODS[period_key]
-    start = date_field(payload, "start")
-    recurrence = (
-        Recurrence(period, start=start, day_of_month=15, second_day_of_month=-1)
-        if period is PeriodType.SEMI_MONTH
-        else Recurrence(period, interval=interval, start=start)
-    )
+    recurrence = pay_recurrence(period_key, date_field(payload, "start"))
     raw_gross = payload.get("gross")
     saved = api.book.create_paycheck(
         CreatePaycheck(

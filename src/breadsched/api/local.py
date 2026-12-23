@@ -274,6 +274,7 @@ from ..gen.services.scenarios import (
 )
 from ..gen.services.schedules import RemoveScenarioSchedule
 from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice, SecurityQuote
+from ..gen.services.setup import AppliedSetup, ApplySetup, apply_setup
 from ..gen.services.tax import SetTaxMarks, TaxMarks
 from ..presentation import service_error_message
 from .contract import ApiError, unwrap
@@ -719,6 +720,11 @@ class LocalBookServer:
     def delete_payroll_template(self, name: str) -> PayrollTemplate:
         with self._changing("payroll-template"):
             return unwrap(payroll_service.delete_payroll_template(self.db, name))
+
+    def apply_setup(self, request: ApplySetup) -> AppliedSetup:
+        # Payroll templates are kept in metadata, which raises no signal.
+        with self._changing("payroll-template"):
+            return unwrap(apply_setup(self.db, request))
 
     def create_paycheck(self, request: CreatePaycheck) -> SavedSchedule:
         return unwrap(payroll_service.create_paycheck_schedule(self.db, request))

@@ -81,6 +81,7 @@ SCRIPTS = (
     "matching.js",
     "projection.js",
     "reports.js",
+    "setup.js",
     "household.js",
     "book.js",
     "dashboard.js",

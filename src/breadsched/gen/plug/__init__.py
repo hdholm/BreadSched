@@ -3,9 +3,11 @@
 from ._breadlets import (
     BREADLET_KINDS,
     ENTRY_POINT_GROUP,
+    SETUP,
     BreadletOption,
     BreadletOptionError,
     LoadProblem,
+    asked_options,
     month_end,
     month_start,
 )
@@ -40,6 +42,7 @@ __all__ = [
     "DASHBOARD",
     "ENTRY_POINT_GROUP",
     "LoadProblem",
+    "asked_options",
     "month_end",
     "month_start",
     "EXPORTER",
@@ -49,6 +52,7 @@ __all__ = [
     "last_import_date",
     "limited_import",
     "REPORT",
+    "SETUP",
     "Plugin",
     "PluginManager",
     "remember_import_source",

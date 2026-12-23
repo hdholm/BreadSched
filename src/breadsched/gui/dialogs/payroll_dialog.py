@@ -16,6 +16,7 @@ from datetime import date
 from ...api import ApiError
 from ...api.local import book_server
 from ...gen.engine.payroll import (
+    PAY_FREQUENCIES,
     PayChangePlan,
     PaycheckBreakdown,
     PayLegKind,
@@ -23,9 +24,9 @@ from ...gen.engine.payroll import (
     PayrollLine,
     PayrollTemplate,
     parse_percent,
+    pay_recurrence,
 )
 from ...gen.lib.money import Money
-from ...gen.lib.recurrence import PeriodType, Recurrence
 from ...gen.services.payroll import CreatePaycheck, PayChange, PayrollView, SavePayrollTemplate
 from ...gen.utils.amount_input import parse_user_amount
 from ..gi_setup import Gtk
@@ -44,21 +45,10 @@ from ..widgets.date_entry import (
 
 __all__ = ["PAY_PERIODS", "PayrollDialog"]
 
-#: (label, period, interval) for a new paycheck's pay period.
-PAY_PERIODS = (
-    ("Every 2 weeks", PeriodType.WEEK, 2),
-    ("Weekly", PeriodType.WEEK, 1),
-    ("Twice a month (15th and last day)", PeriodType.SEMI_MONTH, 1),
-    ("Monthly", PeriodType.MONTH, 1),
-)
+#: (key, label) for a new paycheck's pay period, as every interface offers them.
+PAY_PERIODS = PAY_FREQUENCIES
 #: How a line changes with a pay change.
 CHANGE_HOW = ("Keep", "Scale with gross", "Set to")
-
-
-def _recurrence(period: PeriodType, interval: int, start: date) -> Recurrence:
-    if period is PeriodType.SEMI_MONTH:
-        return Recurrence(period, start=start, day_of_month=15, second_day_of_month=-1)
-    return Recurrence(period, interval=interval, start=start)
 
 
 def _heading(grid: Gtk.Grid, headings: tuple[str, ...]) -> None:
@@ -266,7 +256,7 @@ class PayrollDialog(BoundedWindow):
                 text=shown_date(date.today()), width_chars=12, placeholder_text="First payday"
             )
         )
-        self.new_period_picker = bounded_dropdown([label for label, *_rest in PAY_PERIODS])
+        self.new_period_picker = bounded_dropdown([label for _key, label in PAY_PERIODS])
         self.new_gross_entry = Gtk.Entry(width_chars=12, placeholder_text="Gross (optional)")
         self.create_button = Gtk.Button(label="Create paycheck")
         self.create_button.connect("clicked", lambda _b: self.create_paycheck())
@@ -644,11 +634,11 @@ class PayrollDialog(BoundedWindow):
         except (ValueError, ArithmeticError):
             self._message("Enter the gross pay as an amount, or leave it empty.", True)
             return None
-        _label, period, interval = PAY_PERIODS[self.new_period_picker.get_selected()]
+        frequency, _label = PAY_PERIODS[self.new_period_picker.get_selected()]
         name = self.new_name_entry.get_text().strip() or template.name
         try:
             created = self.book.create_paycheck(
-                CreatePaycheck(template.name, name, _recurrence(period, interval, start), gross)
+                CreatePaycheck(template.name, name, pay_recurrence(frequency, start), gross)
             )
         except ApiError as error:
             self._refused(error)

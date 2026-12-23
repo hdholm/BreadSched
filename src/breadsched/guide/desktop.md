@@ -13,8 +13,9 @@ Open a native BreadSched book:
 breadsched-gtk household.breadsched
 ```
 
-With no book argument, the application offers to create a book, open a book, or
-import a GnuCash book into a new BreadSched book. With no argument it reopens the
+With no book argument, the application offers to create a book (empty, or with
+the [setup guide](#set-up-a-new-book)), open a book, or import a GnuCash book into a
+new BreadSched book. With no argument it reopens the
 book you used last, and the window shows the BreadSched logo with **Opening** and the
 book's name until it is ready (or that it is upgrading, for an older book). The equivalent commands are
 `breadsched gui` and `python -m breadsched.gui`. **File → New Book** creates a book
@@ -280,6 +281,42 @@ their account, filter, and cursor do not replace the main window's register stat
 Such a window has no toolbar, so its register shows **Edit**, **New**, **New
 Window**, and **Reconcile…** as buttons beside **Enter** and **Cancel**, and its
 right-click menu holds the same commands as the main window's.
+
+## Set up a new book
+
+On the start screen, **New book with the setup guide…** creates a book and opens
+the **Setup Guide**; for a book already open, choose **File → Setup Guide…**.
+**Next** and **Back** move between its pages, and **Review** shows what it would set
+up.
+
+The guide asks, a page at a time: where you live (and in the United States, your
+state); your home (rent with its amount and due day, or a mortgage with its balance,
+rate, years left, and escrow, or a home owned outright); how you get around (a
+car, an electric car, public transport, a bicycle; a car loan; a transit pass);
+who is in the household (adults, children, pets, and roughly what groceries cost a
+month); work (up to two jobs, each with its gross and take-home pay per paycheck,
+how often you are paid, the next payday, and what goes to retirement savings; a
+health care FSA election; a business); and your bank accounts and credit cards,
+separated by semicolons, each with today's balance after a colon if you know it
+(`Checking: 2,400; Savings: 10,000`). A question that depends on an earlier answer
+appears only once that answer asks for it.
+
+The review shows every account it would add, with today's balances, and the
+beginning plan: rent, paychecks with their withholding, loans, and the bills you
+gave amounts for (groceries and a transit pass as estimates). A paycheck's
+withholding is worked out from the difference between gross and take-home pay:
+retirement savings and the FSA election, Social Security and Medicare in the United
+States, and the rest as income tax. Nothing is guessed: a bill you gave no amount
+for, a loan without its balance, rate, and years, or a paycheck without its pay
+gets an account and a note under **Next steps**, not an amount. The book's currency
+follows the country while the book has no transactions.
+
+Nothing is written until you choose **Set up the book**, and then all of it is
+written as one step, which **Undo** takes back. An account the book already has is
+used as it is, so you can run the guide again on a book you have started; a bill,
+loan, or paycheck for an account that was already there is not added twice. If the
+book cannot take part of it (an account of another type with the same name, say),
+nothing is written and the guide says why.
 
 ## Accounts
 

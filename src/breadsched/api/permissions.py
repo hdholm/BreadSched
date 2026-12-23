@@ -159,6 +159,7 @@ _WRITE = {
     "delete_assumption_period",
     "save_payroll_template",
     "delete_payroll_template",
+    "apply_setup",
     "create_paycheck",
     "apply_pay_change",
     "save_fsa_claim",

@@ -1,7 +1,7 @@
 # Breadlets
 
 A *breadlet* is BreadSched's plug-in, after Gramps' gramplets: a small, registered
-piece that shows or moves a book's information. There are four kinds, all held by
+piece that shows or moves a book's information. There are five kinds, all held by
 one registry (`gen/plug`, `PluginManager`):
 
 | Kind | Does | Runs as |
@@ -10,13 +10,18 @@ one registry (`gen/plug`, `PluginManager`):
 | `exporter` | writes a file from a book | the export commands call `run` |
 | `report` | builds a printable report | `run(book, options, today)` returns a `ReportDocument` |
 | `dashboard` | builds a small report the Dashboard shows as one of its items | the same signature as a report |
+| `setup` | asks a household questions and proposes the accounts and beginning plan to start a book with | `run(book, options, today)` returns an `engine.setup.SetupProposal`; the book server's `apply_setup` writes it |
 
 Every interface lists and reaches them the same way: Reports and the Dashboard in
 GTK (a tab of the Reports window, `gui/dialogs/breadlets_dialog.py` with
 `fixed=True`, and `gui/views/dashboard.py`), the browser
 (`web/breadlet_resource.py`, `/api/breadlets` and `/api/breadlet`, drawn by
 `web/static/reports.js`), and the command line (`breadsched breadlets`,
-`breadsched report`).
+`breadsched report`). A setup breadlet is the setup guide: File → Setup Guide and
+the start screen's *New book with the setup guide…* in GTK
+(`gui/dialogs/setup_dialog.py`), and the browser's Book → Setup Guide
+(`web/setup_resource.py`, drawn by `web/static/setup.js`); see
+[The setup guide](#the-setup-guide).
 
 ## The book server is the only way in
 
@@ -24,7 +29,9 @@ A report or dashboard breadlet is given the open book's server (`api.BookApi`: i
 process, or the HTTP client of a shared book) and nothing else. It reads with the
 server's operations, each of which already declares its permission in
 `api.permissions`, so a breadlet can do no more than the person running it may, and
-running a breadlet is not itself a book operation. A breadlet never writes; the
+running a breadlet is not itself a book operation. A breadlet never writes, a setup
+breadlet included: it only proposes, and the person's own `apply_setup` (a `WRITE`
+operation) writes what they have seen; the
 writing operations are not part of what any shipped breadlet calls, and an
 add-on that called one would be refused by the role exactly as a person would.
 
@@ -45,8 +52,17 @@ number appears.
 ## Options are declared, not drawn
 
 A breadlet lists its settings as `BreadletOption`s: a key, a label, a kind (`date`,
-`integer`, `choice`, `flag`), a default (text, or a function of today), and for a
-choice its values. Each interface builds its own form from these, and every
+`integer`, `choice`, `flag`, `text`, `money` (an amount, not negative, read by the
+shared `parse_user_amount`), `percent` (0 to 100), or `choices` (any of its values,
+given separated by commas)), a default (text, or a function of today), and for a
+choice its values. A setup breadlet's questions are options too: each names its
+`page`, and one asked only after an earlier answer names it in `shown_if` (the
+earlier option's key and the values that ask it: for `choices` any of them, for a
+flag `yes` or `no`, for an integer at least the smallest). `resolve_options` treats
+an option not asked as unanswered, whatever text came with it, and
+`asked_options` says which are asked so far, which the desktop uses to show and
+hide them (the browser applies the same rule in `reports.js`, `optionShown`). GTK
+builds every breadlet form with `gui/widgets/breadlet_inputs.BreadletInputs`. Each interface builds its own form from these, and every
 interface hands the text it collected to `resolve_options`, which types it, fills
 defaults, and refuses text that does not fit with a `BreadletOptionError` naming
 the option (also a key the breadlet does not take, and an end date before the start
@@ -80,6 +96,50 @@ A range starting before the book's first month starts with that month
 (`plan_bounds`), since the Plan refuses a range before the book's history. Periods
 with foreign activity that has no rate are left out of the figures and the report
 says so, as the Expense Explorer does.
+
+## The setup guide
+
+The **Household setup** breadlet (`household-setup`,
+`plugins/breadlets/household_setup.py`) asks, over six pages: the country (and
+in the United States the state), the home (rent, a mortgage, owned outright, or
+with family; the rent and its day, the home's value, the mortgage's balance, rate,
+years left, escrow and day), how the household gets around (car, electric car,
+public transport, bicycle; a car loan; a transit pass), who is in it (adults,
+children, pets, groceries), work (up to two jobs, each with its employer, pay
+frequency, gross and take-home pay per paycheck, next payday and retirement
+percentage; a health care FSA election; a business), and its banks and credit
+cards (`Name: balance` separated by semicolons; whether cards are paid in full).
+
+It answers with a `SetupProposal` (`gen/engine/setup.py`): accounts by full name,
+with each one's type, opening balance, and settings (a card paid in full from the
+first bank account, a mortgage's home, an FSA's election for the calendar year);
+bills; paychecks; loans; `household.*` book settings; and the currency the country
+uses. Nothing is made up: a bill is planned only when its amount was given (rent
+exactly, groceries and a transit pass as estimates), a loan only with its balance,
+rate, and years, and a paycheck only with its gross and take-home pay. A
+paycheck's lines are the retirement percentage, the FSA election spread over the
+year's paychecks, in the United States Social Security (6.2%) and Medicare
+(1.45%), and the rest of the difference as one income tax line (federal and state
+together where the state taxes wages); everything else is an account and a note
+saying what to add. An account the book already has is used as it is, without an
+opening balance, and a bill, loan, or paycheck whose account was already there is
+not proposed again, so setting a book up twice adds nothing twice.
+
+`plugins/breadlets/setup_preview.propose_setup` runs any setup breadlet and lays
+its proposal out with `report_layout.setup_layout` (the accounts by outline with
+today's balances and what is already in the book, then the plan and the next
+steps), which both interfaces show before anything is written. The book server's
+`apply_setup` (`gen/services/setup.py`; `POST /api/v1/setup`, and the browser's
+`POST /api/setup/propose` then `/api/setup/apply`) checks the proposal's shape
+first (`setup.*` codes: an account of another type already there, an opening
+balance on one, a parent missing, an unknown currency, a setting outside
+`household.`, a template name taken) and then writes it in one transaction with
+the same checks the account editor, the schedule editor, the payroll templates and
+the loan calculator use (`new_account_errors`, `new_schedule_errors`,
+`paycheck_schedule_input`, `validate_loan` and `loans.record_loan`). Anything
+refused aborts the transaction, so a proposal is written whole, as one step Undo
+takes back, or not at all. The currency changes only while the book has no
+transactions, so no amount already recorded changes its meaning.
 
 ## Dashboard items
 

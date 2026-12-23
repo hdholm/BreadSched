@@ -2245,7 +2245,7 @@ class TestDesktopDates:
         ("gui/watchdog.py", "write_log"),
         ("gui/crash_reports.py", "start"),
         ("gui/crash_reports.py", "_write"),
-        ("gui/dialogs/breadlets_dialog.py", "given"),
+        ("gui/widgets/breadlet_inputs.py", "given"),
         ("gui/dialogs/net_worth_history_dialog.py", "_export_change"),
         ("gui/views/scheduled.py", "_next_key"),
     }

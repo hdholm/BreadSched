@@ -8,6 +8,20 @@ GitHub releases.
 
 ## Unreleased
 
+- **A setup guide starts a new book.** On the desktop's start screen, **New book
+  with the setup guide…** (or **File → Setup Guide…** for a book already open), and
+  in the browser **Book → Setup Guide**, asks a page at a time where you live, about
+  your home, how you get around, who is in the household, your work, and your banks
+  and credit cards, asking each question only when an earlier answer calls for it.
+  It then shows the accounts it would add, with today's balances, and a beginning
+  plan: rent, paychecks with their withholding worked out from gross and take-home
+  pay, a mortgage or car loan, and estimates for the bills you gave amounts for.
+  Nothing is written until you choose **Set up the book**, and then it is all one
+  step that **Undo** takes back; if any part cannot be added, nothing is. Accounts
+  the book already has are used as they are, so running it again adds nothing
+  twice. The guide is a breadlet of a new kind, *setup*, so an add-on can offer
+  its own questions.
+
 ## 2026.12.23.0
 
 The twentieth beta, published as a GitHub pre-release; its Windows installer and Linux

@@ -881,6 +881,14 @@ def _first_occurrence(
     )
 
 
+def new_schedule_errors(db: DbSQLite, candidate: ScheduledTransaction) -> list[ServiceError]:
+    """Why ``candidate`` cannot be added as a new baseline schedule, as
+    :func:`save_schedule` checks one (``services.setup`` writes several at once)."""
+    errors = _candidate_errors(db, candidate, None)
+    errors.extend(_advance_errors(candidate))
+    return errors
+
+
 def save_schedule(
     db: DbSQLite, request: SaveSchedule, *, legs_checked: bool = False
 ) -> ServiceResult[SavedSchedule]:

@@ -106,29 +106,76 @@ function renderDocument(doc, { titled = true, onLink = null, chooseColumns = fal
   return el("div", { class: "breadlet-document", "data-kind": doc.kind }, ...parts);
 }
 
-// The options form a breadlet declares (gen/plug/_breadlets.BreadletOption).
+// Whether a question is asked, given the answers before it: as BreadletOption.shown
+// decides on the server, which ignores the answer to a question not asked.
+function optionShown(option, byKey, values, shown) {
+  if (!option.shown_if) return true;
+  const { key, values: wanted } = option.shown_if;
+  const earlier = byKey[key];
+  if (!earlier || !shown[key]) return false;
+  const value = values[key];
+  if (earlier.kind === "choices") return value.split(",").some((item) => wanted.includes(item));
+  if (earlier.kind === "flag") return wanted.includes(value === "true" ? "yes" : "no");
+  if (earlier.kind === "integer") {
+    return value !== "" && Number(value) >= Math.min(...wanted.map(Number));
+  }
+  return wanted.includes(value);
+}
+
+// The options form a breadlet declares (gen/plug/_breadlets.BreadletOption). A
+// question asked only after an earlier answer (shown_if) hides until then; each
+// field carries its option's page, for a setup breadlet's guide.
 function breadletOptions(breadlet) {
   const inputs = {};
+  const byKey = Object.fromEntries(breadlet.options.map((option) => [option.key, option]));
   const fields = breadlet.options.map((option) => {
     let input;
     if (option.kind === "choice") {
       input = el("select", {}, ...option.choices.map(([value, label]) =>
         el("option", { value, selected: value === option.default ? "selected" : null }, label)));
+    } else if (option.kind === "choices") {
+      const chosen = String(option.default).split(",").map((item) => item.trim());
+      input = el("span", { class: "choices", role: "group", "aria-label": option.label },
+        ...option.choices.map(([value, label]) => el("label", {},
+          el("input", { type: "checkbox", value,
+            checked: chosen.includes(value) ? "checked" : null }), ` ${label}`)));
     } else if (option.kind === "flag") {
       input = el("input", { type: "checkbox" });
       input.checked = ["true", "yes", "1", "on"].includes(String(option.default).toLowerCase());
     } else {
-      input = el("input", { type: option.kind === "date" ? "date" : "number",
-        value: option.default, min: option.minimum, max: option.maximum,
-        placeholder: option.help || null });
+      const type = { date: "date", integer: "number" }[option.kind] || "text";
+      input = el("input", { type, value: option.default, min: option.minimum,
+        max: option.maximum, placeholder: option.help || null,
+        inputmode: option.kind === "money" || option.kind === "percent" ? "decimal" : null });
     }
     input.name = option.key;
     inputs[option.key] = input;
-    return el("label", { title: option.help || null }, `${option.label} `, input);
+    return el("label", { title: option.help || null, "data-key": option.key,
+      "data-page": option.page || null }, `${option.label} `, input);
   });
+  const value = (input) => {
+    if (input.classList && input.classList.contains("choices")) {
+      return [...input.querySelectorAll("input:checked")].map((box) => box.value).join(",");
+    }
+    return input.type === "checkbox" ? String(input.checked) : input.value;
+  };
   const values = () => Object.fromEntries(Object.entries(inputs).map(([key, input]) =>
-    [key, input.type === "checkbox" ? String(input.checked) : input.value]));
-  return { fields, values };
+    [key, value(input)]));
+  // Shows each question only once the answers before it ask for it.
+  const refresh = () => {
+    const given = values();
+    const shown = {};
+    breadlet.options.forEach((option, index) => {
+      shown[option.key] = optionShown(option, byKey, given, shown);
+      fields[index].hidden = !shown[option.key];
+    });
+  };
+  for (const input of Object.values(inputs)) {
+    input.addEventListener("change", refresh);
+    input.addEventListener("input", refresh);
+  }
+  refresh();
+  return { fields, values, inputs, refresh };
 }
 
 async function runBreadlet(kind, id, values = {}) {
@@ -244,11 +291,11 @@ async function showReports() {
 async function breadletsPanel() {
   const listed = await get("/api/breadlets");
   const kinds = { importer:"Importer", exporter:"Exporter", report:"Report",
-    dashboard:"Dashboard item" };
+    dashboard:"Dashboard item", setup:"Setup guide" };
   return el("details", { class: "panel panel-pad-16 breadlets" },
     el("summary", {}, helpHeading("Breadlets", "breadlets")),
-    el("p", { class: "note" }, "Breadlets add importers, exporters, reports, and Dashboard "
-      + "items. Add or remove a breadlet package on the computer that runs BreadSched: "
+    el("p", { class: "note" }, "Breadlets add importers, exporters, reports, Dashboard "
+      + "items, and setup guides. Add or remove a breadlet package on the computer that runs BreadSched: "
       + "Edit → Preferences → Breadlets there, or breadsched breadlets add."),
     el("h3", {}, "Added packages"),
     listed.packages.length

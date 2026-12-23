@@ -32,6 +32,7 @@ from typing import Any
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass
 from ..lib.money import Money
+from ..lib.recurrence import PeriodType, Recurrence
 from ..lib.scheduled import ScheduledTransaction
 
 __all__ = [
@@ -44,12 +45,40 @@ __all__ = [
     "PayrollError",
     "PayrollLine",
     "PayrollTemplate",
+    "PAYCHECKS_PER_YEAR",
+    "PAY_FREQUENCIES",
     "compute_paycheck",
     "is_tax_account",
     "leg_kind",
+    "pay_recurrence",
     "paycheck_breakdown",
     "plan_pay_change",
 ]
+
+#: How often a new paycheck comes, as every interface offers it: key, label.
+PAY_FREQUENCIES = (
+    ("biweekly", "Every 2 weeks"),
+    ("weekly", "Weekly"),
+    ("semimonthly", "Twice a month (15th and last day)"),
+    ("monthly", "Monthly"),
+)
+#: Paychecks in a year at each of ``PAY_FREQUENCIES``.
+PAYCHECKS_PER_YEAR = {"biweekly": 26, "weekly": 52, "semimonthly": 24, "monthly": 12}
+
+
+def pay_recurrence(frequency: str, start: date) -> Recurrence:
+    """The rule for paychecks ``frequency`` (a ``PAY_FREQUENCIES`` key) from ``start``."""
+    if frequency == "semimonthly":
+        return Recurrence(
+            PeriodType.SEMI_MONTH, start=start, day_of_month=15, second_day_of_month=-1
+        )
+    if frequency == "biweekly":
+        return Recurrence(PeriodType.WEEK, interval=2, start=start)
+    if frequency == "weekly":
+        return Recurrence(PeriodType.WEEK, start=start)
+    if frequency == "monthly":
+        return Recurrence(PeriodType.MONTH, start=start)
+    raise ValueError("period must be one of " + ", ".join(key for key, _label in PAY_FREQUENCIES))
 
 
 class PayrollError(ValueError):
