@@ -29,6 +29,7 @@ Books written before schema 16 kept four narrower kinds of change, which
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -72,6 +73,9 @@ MONTH_NAMES = (
     "November",
     "December",
 )
+
+#: ``base`` itself, not ``base_total``.
+_RELATIVE = re.compile(rf"\b{BASE}\b")
 
 
 class VersionKind(str, Enum):
@@ -145,6 +149,17 @@ class ScheduledVersion:
         if self.kind is VersionKind.ONCE:
             return when == self.start
         return self.start <= when
+
+    @property
+    def states_amounts(self) -> bool:
+        """Whether its amounts stand on their own, rather than adjust the layer below:
+        no formula uses ``base`` except to scale it to an amount (``base * 650 /
+        base_total`` is 650, whatever ``base`` is)."""
+        return not any(
+            _RELATIVE.search(split.formula) and BASE_TOTAL not in split.formula
+            for split in self.splits
+            if split.formula
+        )
 
     def label(self) -> str:
         """How the version is named in explanations: "from 2026-06-01" and so on."""

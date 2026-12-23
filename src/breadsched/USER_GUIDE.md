@@ -1942,6 +1942,12 @@ growth.
 ## Special household workflows
 
 ### Investments and retirement
+A planned change restarts growth. From the date of a schedule's **from** version its
+amounts are the ones you planned for that date, so they are projected as written, and
+grow again on each anniversary of that date. An amount set for **one date** is exact,
+and the occurrences after it carry on as before; a one-date formula such as
+`base * 1.2`, and a **month** version, adjust the amount as grown by then.
+
 
 Classify the split that changes an Investment or Retirement holding as Contribution,
 Taxable withdrawal, Retirement distribution, Reinvested dividend, Reinvested
