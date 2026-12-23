@@ -626,7 +626,10 @@ scenario's change, and that scenario's Projection shows the gross and net cost (
 
 On the **FSA Dashboard**, the claims editor keeps each claim's service date,
 provider, EOB amount, linked payments and refunds, and funding-year allocations,
-and closes, reopens, or deletes a claim (deleting asks first).
+and closes, reopens, or deletes a claim (deleting asks first). Below each list of
+transactions, the ones the claim links are listed with **Open**, which closes the
+editor and shows that transaction in its account's register; with changes to the
+claim not yet saved, it asks first.
 
 Choose **FSA claim…** on a register row to start a claim for that transaction: the
 claims editor opens on a new claim with the service date, provider, healthcare
