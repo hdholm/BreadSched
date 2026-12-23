@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .. import APP_ID, APP_NAME, __version__  # noqa: E402
+from ..gen.db.base import BookLockedError
+from ..gen.db.book_lock import BookWriterLock
 from ..gen.db.sqlite import SCHEMA_VERSION, DbSQLite, stored_schema_version  # noqa: E402
 from ..gen.utils.logs import get_logger  # noqa: E402
 from ..gen.utils.settings import Settings  # noqa: E402
@@ -203,11 +205,59 @@ class BreadSchedApplication(Gtk.Application):
     def _open_or_report(self, path: str, failure: str | None) -> None:
         try:
             self.open_book(path)
+        except BookLockedError as exc:
+            # Said even for the remembered book at start-up: the person can act on it.
+            message = f"{failure or 'Could not open the book'}: {exc}"
+            if exc.may_be_stale:
+                self._offer_unlock(path, exc, message)
+            else:
+                self._report(message)
         except Exception as exc:  # noqa: BLE001 - surfaced or logged below
             if failure is None:
                 LOG.exception("could not reopen %s", path)
             else:
                 self._report(f"{failure}: {exc}")
+
+    def _offer_unlock(self, path: str, locked: BookLockedError, message: str) -> None:
+        """Say why ``path`` is locked and offer to remove the lock and open it."""
+        window = self.props.active_window
+        if not isinstance(window, ViewManager):
+            self._report(message)
+            return
+
+        def show(done) -> bool:
+            alert = Gtk.AlertDialog(
+                message="This book is locked",
+                detail=f"{message}.\n\nTwo programs writing to one book at once can damage it.",
+                modal=True,
+                buttons=["Cancel", "Remove lock and open"],
+                cancel_button=0,
+                default_button=0,
+            )
+
+            def answered(dialog, result) -> None:
+                try:
+                    choice = dialog.choose_finish(result)
+                except GLib.Error:
+                    choice = 0
+                done()
+                if choice == 1:
+                    self.remove_lock_and_open(path, locked)
+
+            alert.choose(window, None, answered)
+            return True
+
+        window.queue_modal(show)
+
+    def remove_lock_and_open(self, path: str, locked: BookLockedError) -> None:
+        """Open ``path`` after removing the lock the person said is stale. A lock
+        taken since the question was asked is left alone and reported anew."""
+        try:
+            BookWriterLock.break_lock(locked.lock_path, locked.content)
+        except OSError as exc:
+            self._report(f"Could not remove {locked.lock_path}: {exc}")
+            return
+        self.open_book_announced(path, failure="Could not open the book")
 
     def reopen_last_book(self) -> bool:
         """Reopen the book from last time, if it is still there.

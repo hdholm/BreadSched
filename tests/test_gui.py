@@ -421,6 +421,28 @@ class TestDialogsStayInFront:
         assert reported == ["Could not open the book: disk full"]
         assert window.stack.get_visible_child_name() == "empty"
 
+    def test_a_lock_that_may_be_stale_can_be_removed(self, app, window, tmp_path, monkeypatch):
+        """#501: the desktop names the lock file and offers to remove it."""
+        import json
+
+        from breadsched.gen.db.book_lock import BookWriterLock
+        from breadsched.gen.db.sqlite import DbSQLite
+
+        book = tmp_path / "book.breadsched"
+        db = DbSQLite()
+        db.load(str(book))
+        db.close()
+        lock = BookWriterLock.lock_path(str(book))
+        lock.write_text(json.dumps({"pid": 1, "host": "elsewhere", "token": "x"}))
+        offered = []
+        monkeypatch.setattr(app, "_offer_unlock", lambda *args: offered.append(args))
+        # As at start-up, which otherwise only logs a book it cannot open.
+        app.open_book_announced(str(book), window=window, failure=None)
+        ((path, locked, message),) = offered
+        assert app.db is None and str(lock) in message
+        app.remove_lock_and_open(path, locked)
+        assert app.db is not None and app.book_path == str(book)
+
 
 class TestBranding:
     """The application icon and the BreadSched logo come from the package itself."""

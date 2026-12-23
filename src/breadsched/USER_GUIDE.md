@@ -2824,8 +2824,11 @@ See [desktop](guide/desktop.md#protect-and-recover-a-book) and
 [command line](#create-check-and-recover-a-book).
 
 A writable book has a sidecar lock. A second process may open it read-only but
-cannot become a competing writer. A stale same-host lock is reclaimed when its
-recorded process no longer exists. A read-only open, each browser page, and each
+cannot become a competing writer. A lock whose
+process is certainly gone is replaced by itself. When that cannot be checked (the lock
+is from another computer, say), BreadSched says where the lock file is; if you are
+certain the other process no longer runs, remove that file, or choose **Remove lock and
+open** on the desktop. A read-only open, each browser page, and each
 desktop projection works from a copy of the book taken when it starts, so what it
 shows belongs to one saved state even if another window saves meanwhile; the next
 read shows the save.
