@@ -14,6 +14,11 @@ GitHub releases.
   shares to the fund's decimal places and symbol, or a foreign account's own
   currency, on the desktop and in the browser. Such an account offers no quick
   charge or credit lines; enter those in its register.
+- **An FSA claim's transactions open in their register** (#506). In the desktop's
+  FSA claims window, every transaction listed, linked or offered, has **Open**, which
+  shows it in its account's register with the claims window left open as it was. In
+  the browser's claims editor, the transactions a claim links are listed under each
+  list with **Open**; with unsaved changes to the claim it asks first.
 - **A setup guide starts a new book.** On the desktop's start screen, **New book
   with the setup guide…** (or **File → Setup Guide…** for a book already open), and
   in the browser **Book → Setup Guide**, asks a page at a time where you live, about

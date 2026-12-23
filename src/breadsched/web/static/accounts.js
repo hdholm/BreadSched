@@ -811,6 +811,27 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
   const selectLinks = (select, links) => {
     const wanted = new Set((links || []).map((link)=>JSON.stringify(link)));
     Array.from(select.options).forEach((option)=>{ option.selected = wanted.has(option.value); });
+    select._showLinked?.();
+  };
+  // The transactions a list links, each with Open, which shows it in its account's
+  // register (#506); leaving a claim with unsaved changes asks first.
+  const linkedList = (select) => {
+    const shown = el("ul", { class:"note claim-linked" });
+    select._showLinked = () => shown.replaceChildren(...Array.from(select.selectedOptions)
+      .map((option) => el("li", {}, option.textContent, " ",
+        el("button", { class:"action", type:"button",
+          title:"Show this transaction in its account's register",
+          onclick:()=>{
+            if (claimChanged() && !window.confirm(
+              "Leave this claim? Its unsaved changes are discarded.")) return;
+            const link = JSON.parse(option.value);
+            backdrop.remove();
+            jumpTo(option.dataset.account, link.transaction);
+          } }, "Open"))));
+    select.addEventListener("change", () => select._showLinked());
+    // A claim loaded before the list was built shows its links at once.
+    select._showLinked();
+    return shown;
   };
   const claimWindow = () => {
     if (!service.value) return null;
@@ -829,7 +850,7 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
     });
   };
   const candidateOptions = (rows) => rows.map((item) => el("option", {
-    value:linkValue(item), "data-date":item.date,
+    value:linkValue(item), "data-date":item.date, "data-account":item.account,
   }, `${item.date} ${item.description} — ${item.account_name}${item.memo ? ` · ${item.memo}` : ""} — ${money(item.amount)}`));
   const refreshClaimCandidates = (paymentLinks=null, refundLinks=null) => {
     const window = claimWindow();
@@ -880,16 +901,18 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
           selectedYear.start <= item.date
           && item.date <= (selectedYear.runout_through || selectedYear.through)))
         .map((item)=>el("option", {
-          value:linkValue(item), "data-date":item.date,
+          value:linkValue(item), "data-date":item.date, "data-account":item.account,
         }, `${item.date} ${item.description} — ${money(item.amount)}`)));
       if (initial) selectLinks(reimburse, initial.reimbursements);
       const wantedRepayments = initial ? initial.repayments
         : Array.from(repay.selectedOptions).map((option)=>JSON.parse(option.value));
       repay.replaceChildren(...(data.candidates.repayments || [])
         .filter((item)=>item.account === accountSelect.value)
-        .map((item)=>el("option", { value:linkValue(item), "data-date":item.date },
+        .map((item)=>el("option", { value:linkValue(item), "data-date":item.date,
+          "data-account":item.account },
           `${item.date} ${item.description} — ${money(item.amount)}`)));
       selectLinks(repay, wantedRepayments);
+      reimburse._showLinked();
       focusCandidateDate(reimburse);
     };
     accountSelect.onchange = ()=>{ initial = null; refresh(); };
@@ -898,8 +921,8 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
       el("div", { class:"row" }, accountSelect, yearSelect, target,
         el("button", { class:"action", type:"button", onclick:()=>row.remove() },
           "Remove allocation")),
-      el("label", {}, "Reimbursement/payment splits"), reimburse,
-      el("label", {}, "Repaid to the FSA"), repay,
+      el("label", {}, "Reimbursement/payment splits"), reimburse, linkedList(reimburse),
+      el("label", {}, "Repaid to the FSA"), repay, linkedList(repay),
       el("strong", {}, "Rejected/failed reimbursement attempts"), rejections,
       el("button", { class:"action", type:"button", onclick:()=>addRejection() },
         "Add rejected attempt"));
@@ -919,6 +942,7 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
     payer.value = "";
     refreshClaimCandidates([], []);
     allocations.replaceChildren();
+    loaded = JSON.stringify(claimPayload());
   };
   const loadClaim = (claim) => {
     clearForm(); editingHandle = claim.handle;
@@ -928,6 +952,7 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
     payer.value = claim.receivable || "";
     refreshClaimCandidates(claim.payments, claim.refunds);
     (claim.allocations || []).forEach((allocation)=>addAllocation(allocation));
+    loaded = JSON.stringify(claimPayload());
   };
   const eventText = (event) => {
     const amount = (value) => value === null ? "none" : money(value);
@@ -987,7 +1012,8 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
     }) : [el("p", { class:"note" }, "No FSA claims yet.")];
     list.replaceChildren(...claimRows);
   };
-  const save = async () => {
+  // The claim as the form has it, as Save claim sends it.
+  const claimPayload = () => {
     const payments = Array.from(paymentSelect.selectedOptions).map(
       (option)=>JSON.parse(option.value));
     const refunds = Array.from(refundSelect.selectedOptions).map(
@@ -1010,7 +1036,7 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
         rejections,
       };
     });
-    await post("/api/fsa/claim/save", {
+    return {
       handle:editingHandle,
       service_date:service.value,
       provider:provider.value.trim(),
@@ -1018,11 +1044,17 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
       eob_responsibility:eob.value.trim(), payments, refunds, allocations:allocationPayload,
       receivable:payer.value || null,
       eob_note:eobNote.value.trim(),
-    });
+    };
+  };
+  const claimChanged = () => JSON.stringify(claimPayload()) !== loaded;
+  const save = async () => {
+    await post("/api/fsa/claim/save", claimPayload());
     backdrop.remove(); say(editingHandle ? "FSA claim updated." : "FSA claim saved."); render();
   };
+  let loaded = null;
   refreshClaimCandidates([], []);
   renderList();
+  loaded = JSON.stringify(claimPayload());
   if (initialHandle) {
     const initial = data.claims.find((claim)=>claim.handle === initialHandle);
     if (initial) loadClaim(initial);
@@ -1036,6 +1068,7 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
     else if (draft.claim) {
       loadClaim(draft.claim);
       editingHandle = null;
+      loaded = null;  // not saved yet, however it is left
     }
     const notes = draft.claim
       ? ["New claim from the transaction; nothing is saved until Save claim.", ...draft.notes]
@@ -1051,8 +1084,8 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
     el("div", { class:"row" }, service, provider, description, eob),
     el("label", {}, "EOB change note", eobNote),
     el("label", {}, "Payer covers part", payer),
-    el("label", {}, "Healthcare payments"), paymentSelect,
-    el("label", {}, "Provider refunds / credits"), refundSelect,
+    el("label", {}, "Healthcare payments"), paymentSelect, linkedList(paymentSelect),
+    el("label", {}, "Provider refunds / credits"), refundSelect, linkedList(refundSelect),
     el("h3", {}, "FSA allocations"), allocations,
     el("div", { class:"toolbar" },
       el("button", { class:"action", type:"button", onclick:()=>addAllocation() },
