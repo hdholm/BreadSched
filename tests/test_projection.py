@@ -18,6 +18,7 @@ from breadsched.gen.lib import (
     ScenarioSchedule,
     ScheduledSplit,
     ScheduledTransaction,
+    ScheduledVersion,
     ScheduleGrowthPolicy,
     Transaction,
 )
@@ -1080,6 +1081,132 @@ class TestScheduledGrowthPolicy:
 
         assert result.rows[0].expense == Money("25.00")
         assert result.rows[12].expense == Money("25.00")
+
+    def _bill_with_versions(self, db, book, versions, **scenario):
+        """What a 100.00 monthly bill costs each month, under 10% inflation."""
+        with db.transaction("Add bill") as txn:
+            db.add_scheduled(
+                ScheduledTransaction(
+                    name="Bill",
+                    recurrence=Recurrence(PeriodType.MONTH, start=date(2026, 1, 1)),
+                    splits=[
+                        ScheduledSplit(book.rent, Money("100.00")),
+                        ScheduledSplit(book.checking, Money("-100.00")),
+                    ],
+                    versions=versions,
+                ),
+                txn,
+            )
+        result = projection.project(
+            db,
+            Scenario(
+                name="Inflation",
+                start=date(2026, 1, 1),
+                years=4,
+                assumptions=flat_assumptions(expense_inflation="0.10"),
+                **scenario,
+            ),
+        )
+        assert all(row.ledger.reconciles() for row in result.rows)
+        return [row.expense for row in result.rows]
+
+    @staticmethod
+    def _version(book, kind, amount, **when):
+        return ScheduledVersion(
+            kind,
+            [
+                ScheduledSplit(book.rent, Money(amount)),
+                ScheduledSplit(book.checking, Money(f"-{amount}")),
+            ],
+            **when,
+        )
+
+    def test_growth_restarts_at_a_planned_change(self, db, book):
+        """A change from a date is the amount planned for that date, not that amount
+        with the growth since the projection began on top."""
+        costs = self._bill_with_versions(
+            db,
+            book,
+            [
+                self._version(book, "from", "150.00", start=date(2027, 7, 1)),
+                self._version(book, "from", "200.00", start=date(2029, 2, 1)),
+            ],
+        )
+        assert costs[11:13] == [Money("100.00"), Money("110.00")]
+        assert costs[17] == Money("110.00")
+        # From July 2027 the change as written, then its own anniversaries.
+        assert costs[18] == costs[24] == costs[29] == Money("150.00")
+        assert costs[30] == costs[36] == Money("165.00")
+        assert costs[37] == costs[47] == Money("200.00")
+
+    def test_growth_after_a_change_uses_the_rates_assumed_then(self, db, book):
+        costs = self._bill_with_versions(
+            db,
+            book,
+            [self._version(book, "from", "200.00", start=date(2027, 7, 1))],
+            assumption_periods=[AssumptionPeriod(date(2028, 3, 1), expense_inflation="0.50")],
+        )
+        assert costs[12] == Money("110.00")
+        assert costs[29:31] == [Money("200.00"), Money("300.00")]
+
+    def test_a_change_that_leaves_the_amounts_alone_does_not_restart_growth(self, db, book):
+        """Paid from the card instead, or saying the same again: growth carries on."""
+        moved = ScheduledVersion(
+            "from",
+            [
+                ScheduledSplit(book.rent, Money("100.00"), memo="By card"),
+                ScheduledSplit(book.card, Money("-100.00")),
+            ],
+            start=date(2027, 7, 1),
+        )
+        costs = self._bill_with_versions(
+            db,
+            book,
+            [
+                moved,
+                self._version(book, "from", "200.00", start=date(2028, 7, 1)),
+                self._version(book, "from", "200.00", start=date(2029, 3, 1)),
+            ],
+        )
+        assert costs[17] == costs[18] == Money("110.00")
+        assert costs[24] == Money("121.00")
+        # The second change states the same 200.00, so July 2028 is still the start.
+        assert costs[30] == costs[41] == Money("200.00")
+        assert costs[42] == Money("220.00")
+
+    def test_a_change_before_the_projection_grows_from_its_start(self, db, book):
+        costs = self._bill_with_versions(
+            db, book, [self._version(book, "from", "200.00", start=date(2025, 6, 1))]
+        )
+        assert costs[0] == costs[11] == Money("200.00")
+        assert costs[12] == Money("220.00")
+
+    def test_a_one_date_amount_is_exact_and_growth_resumes_after_it(self, db, book):
+        legs = [
+            ScheduledSplit(book.rent, Money("100.00")),
+            ScheduledSplit(book.checking, Money("-100.00")),
+        ]
+        costs = self._bill_with_versions(
+            db,
+            book,
+            [
+                self._version(book, "once", "500.00", start=date(2027, 3, 1)),
+                # An occurrence set to an amount is stored as a scaling formula.
+                ScheduledVersion.moving("once", legs, Money("600"), start=date(2027, 5, 1)),
+                # An adjustment is of the grown amount.
+                ScheduledVersion(
+                    "once",
+                    [
+                        ScheduledSplit(book.rent, formula="base * 2"),
+                        ScheduledSplit(book.checking, formula="base * 2", direction=-1),
+                    ],
+                    start=date(2027, 7, 1),
+                ),
+            ],
+        )
+        assert costs[13:19] == [
+            Money(amount) for amount in ("110.00", "500.00", "110.00", "600.00", "110.00", "220.00")
+        ]
 
     def test_scenario_override_preserves_growth_policy(self, db, book):
         source = ScheduledTransaction(

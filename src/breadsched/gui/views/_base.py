@@ -438,13 +438,15 @@ def column(
     numeric: bool = False,
     sort_key=None,
     cell=None,
+    classes=None,
 ):
     """Build a ``Gtk.ColumnViewColumn`` whose cells are labels.
 
     ``bind`` receives the row's payload and returns the display string. ``cell``,
     when given, receives the payload first and may return a widget to show in
     place of the label (the register's blank entry row, #158); ``bind`` is then
-    not called for that row.
+    not called for that row. ``classes``, when given, receives the payload and
+    returns the CSS classes its label has in that row.
     """
     factory = Gtk.SignalListItemFactory()
 
@@ -475,6 +477,12 @@ def column(
                 return
         value = bind(payload)
         label.set_text(str(value))
+        if classes is not None:
+            for name in getattr(label, "row_classes", ()):
+                label.remove_css_class(name)
+            label.row_classes = tuple(classes(payload))
+            for name in label.row_classes:
+                label.add_css_class(name)
         if numeric:
             negative = str(value).startswith(("-", "("))
             if negative:

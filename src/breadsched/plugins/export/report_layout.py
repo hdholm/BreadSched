@@ -1889,8 +1889,9 @@ SUBTOTAL_LABELS = {
 def transaction_detail_layout(
     result: FindResult, title: str = "Transaction detail", criteria: str = ""
 ) -> ReportDocument:
-    """Found splits as a report: each group's heading, its splits or its inner
-    groups, and its subtotal, nested in the order chosen; then the grand total (#408)."""
+    """Found transactions as a report: each group's heading, its transactions with all
+    their legs or its inner groups, and its subtotal, nested in the order chosen; then
+    the grand total (#408). The totals add the Amount column, the legs found."""
     rows: list[TableRow] = []
 
     def total_row(label: str, totals, depth: int, style: str) -> TableRow:
@@ -1898,26 +1899,43 @@ def transaction_detail_layout(
             (
                 Cell(label, indent=depth, span=4),
                 Cell(currency_totals_text(totals), numeric=True),
+                Cell(""),
             ),
             style,
         )
 
     def split_rows(group: FoundGroup, depth: int) -> None:
-        for row in group.rows:
+        for entry in result.entries(group):
+            head = entry.head
             rows.append(
                 TableRow(
                     (
-                        Cell(row.date.isoformat(), indent=depth),
-                        Cell(row.num),
-                        Cell(row.description, note=row.memo, below=bool(row.memo)),
-                        Cell(row.account_name),
-                        _amount(row.amount, signed=True),
+                        Cell(head.date.isoformat(), indent=depth),
+                        Cell(head.num),
+                        Cell(head.description, span=2),
+                        Cell(""),
+                        Cell(""),
                     )
                 )
             )
+            for leg in entry.legs:
+                amount = _amount(leg.amount, signed=True)
+                found = leg.split in entry.matched
+                rows.append(
+                    TableRow(
+                        (
+                            Cell(""),
+                            Cell(""),
+                            Cell(leg.memo, indent=1),
+                            Cell(leg.account_name, indent=1),
+                            amount if found else Cell(""),
+                            Cell("") if found else amount,
+                        )
+                    )
+                )
 
     def group_rows(group: FoundGroup) -> None:
-        rows.append(TableRow((Cell(group.key, indent=group.depth, span=5),), "heading"))
+        rows.append(TableRow((Cell(group.key, indent=group.depth, span=6),), "heading"))
         if group.children:
             for child in group.children:
                 group_rows(child)
@@ -1940,11 +1958,11 @@ def transaction_detail_layout(
         )
     )
     levels = result.query.levels
-    subtitle = criteria or "Every split found"
+    subtitle = criteria or "Every transaction found, with its legs"
     if levels:
         subtitle += "; subtotals by " + ", then ".join(SUBTOTAL_LABELS[level] for level in levels)
     table = Table(
-        _columns("Date", "Num", "Description", "Account", "#Amount"),
+        _columns("Date", "Num", "Description", "Account", "#Amount", "#Other legs"),
         tuple(rows),
         empty="Nothing found.",
     )

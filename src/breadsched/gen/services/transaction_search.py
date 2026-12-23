@@ -23,7 +23,14 @@ from ..engine.transaction_query import (
 from ..lib import Money
 from .contracts import ServiceError, ServiceResult
 
-__all__ = ["FindResult", "FoundGroup", "FoundSplit", "find_transactions"]
+__all__ = [
+    "FindResult",
+    "FoundEntry",
+    "FoundGroup",
+    "FoundLeg",
+    "FoundSplit",
+    "find_transactions",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +50,28 @@ class FoundSplit:
     currency: str
     reconcile: str
     tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FoundLeg:
+    """One leg of a found transaction, whether or not the search matched it."""
+
+    split: str
+    account: str
+    account_name: str
+    memo: str
+    amount: Money
+
+
+@dataclass(frozen=True, slots=True)
+class FoundEntry:
+    """One found transaction as a register shows it: its line, then every leg."""
+
+    #: The first split the search matched, for the date, number, and description.
+    head: FoundSplit
+    legs: tuple[FoundLeg, ...]
+    #: The handles of the legs the search matched, which the totals add up.
+    matched: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +95,24 @@ class FindResult:
     #: How many splits, and how many transactions they belong to.
     splits: int = 0
     transactions: int = 0
+    #: Every leg of each found transaction, by transaction handle, in its own order.
+    legs: dict[str, tuple[FoundLeg, ...]] = field(default_factory=dict)
+
+    def entries(self, group: FoundGroup) -> list[FoundEntry]:
+        """``group``'s splits gathered by transaction, each with all of its legs.
+
+        The transactions keep the order the search sorted their first matched split
+        into. In a group, only the legs that belong to it count as matched.
+        """
+        found: dict[str, list[FoundSplit]] = {}
+        for row in group.rows:
+            found.setdefault(row.transaction, []).append(row)
+        return [
+            FoundEntry(
+                rows[0], self.legs.get(transaction, ()), frozenset(row.split for row in rows)
+            )
+            for transaction, rows in found.items()
+        ]
 
     @property
     def rows(self) -> list[FoundSplit]:
@@ -97,6 +144,26 @@ def _group(group) -> FoundGroup:
         tuple(_group(child) for child in group.children),
         group.depth,
     )
+
+
+def _legs(db: DbSQLite, rows: list[QueryRow]) -> dict[str, tuple[FoundLeg, ...]]:
+    """Every leg of each transaction ``rows`` belong to."""
+    names: dict[str, str] = {}
+
+    def name(handle: str) -> str:
+        if handle not in names:
+            account = db.get_account(handle)
+            names[handle] = db.full_name(account) if account is not None else handle
+        return names[handle]
+
+    transactions = {row.transaction.handle: row.transaction for row in rows}
+    return {
+        handle: tuple(
+            FoundLeg(split.handle, split.account, name(split.account), split.memo, split.value)
+            for split in transaction.splits
+        )
+        for handle, transaction in transactions.items()
+    }
 
 
 def _errors(db: DbSQLite, query: TransactionQuery) -> list[ServiceError]:
@@ -135,5 +202,6 @@ def find_transactions(db: DbSQLite, query: TransactionQuery) -> ServiceResult[Fi
             totals=dict(result.totals),
             splits=len(result.rows),
             transactions=result.transactions,
+            legs=_legs(db, result.rows),
         )
     )

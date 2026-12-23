@@ -342,6 +342,9 @@ button.attention { animation: attention-pulse 0.8s ease-out 2; }
 /* Find prints as the Transaction detail report: its results, not its form (#408). */
 @media print { .no-print { display: none !important; } }
 tr.find-group th { font-weight: 600; text-align: left; }
+tr.find-transaction td { font-weight: 600; }
+tr.find-leg td { border-top: 0; }
+tr.find-leg.matched td.num { font-weight: 600; }
 .match-dialog { max-width: 860px; }
 .match-amount { width: 7em; text-align: right; }
 .match-leg { margin: 8px 0; padding: 10px 12px; }

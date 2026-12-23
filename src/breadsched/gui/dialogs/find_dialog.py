@@ -2,12 +2,14 @@
 
 The register's filter searches one account; this window searches the whole book
 through the book server's ``find`` (``services.transaction_search``), the same
-search the browser's Find view and the command line's ``find`` run. Rows are
-splits, so an amount or an account picks out the leg that has it. Subtotals nest
-in the order chosen (account, month, year, tag, description, or notes), several
+search the browser's Find view runs. Each transaction found is shown as a register
+shows it: its line, then every leg. The search matches legs, so an amount or an
+account picks out the leg that has it; matched legs are bold with their amounts in
+the Amount column, which the totals add, and the rest are in Other legs. Subtotals
+nest in the order chosen (account, month, year, tag, description, or notes), several
 accounts can be searched at once, and the last line is the grand total, per
-currency (#408). Activating a row opens that split's register. **Print…** prints the
-result; opened from the Reports menu the same window is the Transaction Detail
+currency (#408). Activating a row opens its register on that transaction.
+**Print…** prints the result; opened from the Reports menu the same window is the Transaction Detail
 report.
 """
 
@@ -67,35 +69,54 @@ SUBTOTAL_LEVELS = 3
 
 @dataclass(frozen=True, slots=True)
 class ResultLine:
-    """One line of the results: a split, a group's subtotal, or the grand total."""
+    """One line of the results: a transaction, one of its legs, a group's heading or
+    subtotal, or the grand total."""
 
-    kind: str  # "split", "subtotal", or "total"
+    kind: str  # "transaction", "leg", "heading", "subtotal", or "total"
     date: str = ""
     num: str = ""
     description: str = ""
     account: str = ""
     amount: str = ""
-    handle: str | None = None  # the split's account, for a split line
+    other: str = ""  # the amount of a leg the search did not match
+    handle: str | None = None  # the account whose register the line opens
+    transaction: str | None = None  # the transaction it opens on
+    matched: bool = False  # a leg the search matched, which the totals add
 
 
 def result_lines(result: FindResult) -> list[ResultLine]:
-    """The rows as shown: each group's heading, its splits or inner groups, and its
-    subtotal, nested in the order chosen, then the total."""
+    """The rows as shown: each group's heading, its transactions (with their legs) or
+    inner groups, and its subtotal, nested in the order chosen, then the total."""
     lines: list[ResultLine] = []
 
     def splits(group: FoundGroup) -> None:
-        for row in group.rows:
+        for entry in result.entries(group):
+            head = entry.head
             lines.append(
                 ResultLine(
-                    "split",
-                    shown_date(row.date),
-                    row.num,
-                    row.description,
-                    row.account_name,
-                    row.amount.format(parens_negative=True),
-                    row.account,
+                    "transaction",
+                    shown_date(head.date),
+                    head.num,
+                    head.description,
+                    handle=head.account,
+                    transaction=head.transaction,
                 )
             )
+            for leg in entry.legs:
+                amount = leg.amount.format(parens_negative=True)
+                matched = leg.split in entry.matched
+                lines.append(
+                    ResultLine(
+                        "leg",
+                        description=f"    {leg.memo}" if leg.memo else "",
+                        account=leg.account_name,
+                        amount=amount if matched else "",
+                        other="" if matched else amount,
+                        handle=leg.account,
+                        transaction=head.transaction,
+                        matched=matched,
+                    )
+                )
 
     def nested(group: FoundGroup) -> None:
         indent = "    " * group.depth
@@ -131,6 +152,13 @@ def result_lines(result: FindResult) -> list[ResultLine]:
     return lines
 
 
+def _line_classes(line: ResultLine) -> tuple[str, ...]:
+    """Matched legs, headings, and totals are bold; the other legs are quieter."""
+    if line.kind == "transaction":
+        return ()
+    return ("dim",) if line.kind == "leg" and not line.matched else ("total-row",)
+
+
 class FindDialog(BoundedWindow):
     """Criteria above, results below; Find runs the search."""
 
@@ -138,7 +166,7 @@ class FindDialog(BoundedWindow):
         self,
         parent: Gtk.Window | None,
         db: OpenBook,
-        open_account: Callable[[str], None] | None = None,
+        open_transaction: Callable[[str, str], None] | None = None,
         *,
         report: bool = False,
     ) -> None:
@@ -147,9 +175,10 @@ class FindDialog(BoundedWindow):
         super().__init__(title=self.title, transient_for=parent, modal=False)
         self.db = db
         self.book = book_server(db)
-        self.open_account = open_account
+        #: Shows an account's register with the cursor on a transaction.
+        self.open_transaction = open_transaction
         self.result: FindResult | None = None
-        self.set_default_size(820, 640)
+        self.set_default_size(900, 860)
         records = sorted(
             (record for record in self.book.accounts() if not record.account.is_root),
             key=lambda record: record.full_name,
@@ -257,9 +286,16 @@ class FindDialog(BoundedWindow):
             ("Description", "description", True, False),
             ("Account", "account", True, False),
             ("Amount", "amount", False, True),
+            ("Other legs", "other", False, True),
         ):
             self.results.append_column(
-                column(title, lambda line, a=attribute: getattr(line, a), expand, numeric)
+                column(
+                    title,
+                    lambda line, a=attribute: getattr(line, a),
+                    expand,
+                    numeric,
+                    classes=_line_classes,
+                )
             )
         scroller = Gtk.ScrolledWindow(child=self.results)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -362,7 +398,7 @@ class FindDialog(BoundedWindow):
         self.status.remove_css_class("negative")
         self.status.set_text(
             f"{result.splits} split(s) in {result.transactions} transaction(s). "
-            "Activate a row to open its register."
+            "Double-click a row to open its register on that transaction."
         )
         self.result = result
         self.lines = result_lines(result)
@@ -386,5 +422,7 @@ class FindDialog(BoundedWindow):
 
     def _on_activate(self, _view, position: int) -> None:
         line = self.lines[position] if position < len(self.lines) else None
-        if line is not None and line.handle and self.open_account is not None:
-            self.open_account(line.handle)
+        if line is None or self.open_transaction is None:
+            return
+        if line.handle and line.transaction:
+            self.open_transaction(line.handle, line.transaction)

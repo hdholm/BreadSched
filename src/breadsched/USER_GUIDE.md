@@ -1050,17 +1050,20 @@ register ([desktop](guide/desktop.md#find-transactions),
 reports: every split in an account over a period, sorted and totalled, or every
 split matching other choices, with subtotals.
 
-**What it finds.** Its rows are *splits*, because an amount, an account, and a
-direction belong to one leg of a transaction:
+**What it finds.** The search matches *splits*, because an amount, an account, and a
+direction belong to one leg of a transaction. Each transaction found is shown whole,
+as a register shows it: its date, number, and description, then every leg. The legs
+that matched are in the **Amount** column, which the totals add; the others are in
+**Other legs**.
 
 - Text, dates, and tags choose transactions. The text matches anything the
   transaction holds, as the register filter does.
 - Accounts (any number of them, with their subaccounts), an amount or a range of
-  amounts, a direction, and a reconcile state choose the splits shown.
+  amounts, a direction, and a reconcile state choose the splits that match.
 - An amount matches a split's size in either direction: 67 finds both legs of a
   67.00 charge, never check 1067.
-- With no account or amount chosen, every leg of each matching transaction is
-  listed, so the grand total of a balanced book is zero; choose an account (such as
+- With no account or amount chosen, every leg of each matching transaction
+  counts, so the grand total of a balanced book is zero; choose an account (such as
   Expenses) to total spending.
 
 **Groups and totals.** Rows can be grouped by account, month, year, tag,
@@ -1155,6 +1158,10 @@ Versions are layered. An occurrence starts as the schedule's own splits; the lat
 dated version in force replaces them; that month's version, if any, applies on top;
 and a one-date version on top of both. So a month's version keeps applying after a
 later dated version changes the usual amount.
+
+In a projection, a dated version that changes the amounts also restarts growth and
+inflation from its date, while a one-date version affects only that occurrence: see
+[Growth and planned changes](#growth-and-planned-changes).
 
 An amount may be a **formula**. `base` is the leg's amount in the layer below (in
 the column it is typed in, so `base * 1.2` is 20% more in either column), and
@@ -1938,6 +1945,27 @@ loan computes them, and its paying leg (the bank account, or a card it is charge
 pays the difference, so the payment stays balanced. A leg in a liability account never
 grows. A mixed gross-to-net payroll schedule grows as one balanced event under income
 growth.
+
+#### Growth and planned changes
+
+Growth and inflation are general assumptions for when nothing better is known. A
+future change you enter on a schedule is something you do know about that time, so the
+general assumptions move aside for it:
+
+- **From a date on**, when it changes the amounts: growth stops and starts again
+  there. The new amounts are projected exactly as you entered them, without the growth
+  assumed up to then, and grow again on each anniversary of that date. If rent of
+  1,000 grows 3% a year and you enter 1,500 from July 2028, July 2028 is 1,500, and the
+  first increase after it is in July 2029.
+- **From a date on**, when the amounts stay the same (it is paid from another account,
+  or a memo changes): growth carries on as if there were no change.
+- **On one date only**: only that occurrence changes, and growth is not restarted. An
+  amount entered for it is used exactly; the next occurrence is what it would have been
+  anyway. A formula such as `base * 1.2` adjusts the amount as grown by then.
+- **Every year in a month**: adjusts the amount as grown by then, and does not restart
+  growth.
+
+So enter future amounts as you expect them to be on that date, in that year's money.
 
 ## Special household workflows
 
@@ -2824,8 +2852,11 @@ See [desktop](guide/desktop.md#protect-and-recover-a-book) and
 [command line](#create-check-and-recover-a-book).
 
 A writable book has a sidecar lock. A second process may open it read-only but
-cannot become a competing writer. A stale same-host lock is reclaimed when its
-recorded process no longer exists. A read-only open, each browser page, and each
+cannot become a competing writer. A lock whose
+process is certainly gone is replaced by itself. When that cannot be checked (the lock
+is from another computer, say), BreadSched says where the lock file is; if you are
+certain the other process no longer runs, remove that file, or choose **Remove lock and
+open** on the desktop. A read-only open, each browser page, and each
 desktop projection works from a copy of the book taken when it starts, so what it
 shows belongs to one saved state even if another window saves meanwhile; the next
 read shows the save.

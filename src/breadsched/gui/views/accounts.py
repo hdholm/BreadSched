@@ -184,7 +184,7 @@ class AccountTreeView(BaseView):
             return ""
         if line.book_balance is None:
             return "Mixed commodities"
-        text = line.book_balance.format(parens_negative=True)
+        text = line.book_balance.format(places=line.book_balance_places, parens_negative=True)
         held = line.commodity
         if held and line.currency and held != line.currency:
             text = f"{text} {held}"

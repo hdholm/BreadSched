@@ -774,7 +774,7 @@ def test_a_security_accounts_balance_is_its_shares_as_the_register_shows(target,
     from breadsched.gen.services import transaction_currency
 
     api, db = target.api, target.db
-    shares = Commodity(namespace="NASDAQ", mnemonic="XYZ", fullname="XYZ Corp")
+    shares = Commodity(namespace="NASDAQ", mnemonic="XYZ", fullname="XYZ Corp", fraction=10_000)
     parent = Account(name="Stocks", atype=AccountType.ASSET, parent=book.assets, placeholder=True)
     holding = Account(
         name="XYZ", atype=AccountType.INVESTMENT, parent=parent.handle, commodity=shares.handle
@@ -810,10 +810,13 @@ def test_a_security_accounts_balance_is_its_shares_as_the_register_shows(target,
     register = ledger.register(db, holding.handle)
     assert held.book_balance == Money(15) == register[-1].share_balance
     assert held.commodity == "XYZ"
+    # Shown in the shares' own precision, whatever a currency's is (#502).
+    assert held.book_balance_places == 4
     assert held.balance == Money(3000)  # 15 shares at 200
     # The parent rolls up in value, not in shares.
     folder = line(parent.handle)
     assert folder.book_balance == folder.balance == Money(3000)
+    assert folder.book_balance_places == 2
 
 
 def test_categorization_rules_alike(target, book, tmp_path):

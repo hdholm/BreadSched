@@ -558,6 +558,10 @@ Transactions** window (`dialogs.find_dialog`), and the browser's Find view
   `depth`; `group_by` is the one-level form, and `levels` reads either), each group
   totalling its own rows. The grand total counts each split once. Amounts are
   never converted between currencies.
+- **Whole transactions.** `services.transaction_search.FindResult` also carries every
+  leg of each found transaction, and `entries` gathers a group's matched splits by
+  transaction, so the desktop, the browser, and print show the same transactions with
+  the same legs marked as matched. Totals add matched legs only.
 - **Report.** `report_layout.transaction_detail_layout` prints a result with its
   nested headings and subtotals; the desktop's **Reports → Transaction Detail…**
   opens the Find window as that report, and the browser's Find prints its results

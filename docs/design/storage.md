@@ -111,8 +111,14 @@ book path, then acquire a sidecar lock containing host/process identity and a ra
 ownership token before SQLite is opened. Canonical identity prevents alternate path
 spellings or symlink aliases from becoming competing writers. A competing writer
 fails with an explicit read-only alternative; read-only opens remain allowed. A
-stale lock is reclaimed automatically only when it belongs to the same host and its
-recorded process no longer exists. Lock removal verifies the ownership token so one
+stale lock is reclaimed automatically only when its process is certainly gone. On Linux
+the lock also records the boot ID, PID namespace, and process start time: within one
+boot these identify the process whatever the host is called, a PID given to a later
+process counts as gone, and a lock written before this boot by the same host is stale.
+Elsewhere the same host and a PID that does not exist are required. Anything else
+(another computer, a sandbox with its own PIDs, an unreadable file) is unknown and never
+reclaimed unasked: `BookLockedError` carries the path and content, and the desktop
+offers `break_lock`, which removes the file only if it still holds that content. Lock removal verifies the ownership token so one
 process cannot delete another writer's lock. The server holding a book publishes where to reach it, and a command for the same
 book connects to it instead of failing on the lock (see
 [the book server](architecture.md#book-server)). The lock itself is unchanged and

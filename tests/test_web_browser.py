@@ -2185,6 +2185,16 @@ def test_find_searches_every_register_with_subtotals(page, served):
     first_account = page.locator(".find-results tbody button").first.inner_text()
     assert first_account.startswith(("Expenses:", "Income:"))
     assert page.get_by_role("button", name="Print…").is_visible()
+    # Each transaction shows all its legs, the ones found in the Amount column.
+    entry = page.locator(".find-results tr.find-transaction").first
+    transaction = db.get_transaction(entry.get_attribute("data-transaction"))
+    legs = page.locator(".find-results tr.find-leg")
+    names = [legs.nth(i).locator("button").inner_text() for i in range(len(transaction.splits))]
+    assert names == [db.full_name(db.get_account(s.account)) for s in transaction.splits]
+    # Double-clicking one opens its register on that very transaction.
+    legs.first.locator("td").first.dblclick()
+    page.wait_for_selector(f'tr.jumped[data-transaction="{transaction.handle}"]')
+    assert page.evaluate("() => state.account") == transaction.splits[0].account
 
 
 @pytest.fixture

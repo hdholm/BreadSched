@@ -13,6 +13,7 @@ from datetime import date
 
 from ..db.sqlite import DbSQLite
 from ..engine import ledger, valuation
+from ..engine.currency import commodity_fraction, fraction_places
 from ..lib.account import Account, AccountClass
 from ..lib.amount import Amount
 from ..lib.commodity import Commodity
@@ -315,6 +316,9 @@ class ChartLine:
     #: Mnemonics of the commodity held and the currency it was valued in.
     commodity: str | None
     currency: str | None
+    #: The decimal places ``book_balance`` is shown with: those of the commodity it
+    #: is in (#502), so 1.2345 shares are never shown as 1.23.
+    book_balance_places: int = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,8 +347,11 @@ def account_outline(db: DbSQLite, include_hidden: bool = False) -> tuple[Outline
     return tuple(lines)
 
 
-def _held_balance(db: DbSQLite, account, as_of: date | None, value: Money | None) -> Money | None:
-    """The Balance column: what the account holds, as its register shows it.
+def _held_balance(
+    db: DbSQLite, account, as_of: date | None, value: Money | None
+) -> tuple[Money | None, str | None]:
+    """The Balance column: what the account holds, as its register shows it, and the
+    handle of the commodity that is in (None for the reporting currency).
 
     An account holding a commodity of its own (shares of a security, units of a
     foreign currency), with every descendant holding the same, shows the units it
@@ -356,17 +363,19 @@ def _held_balance(db: DbSQLite, account, as_of: date | None, value: Money | None
     """
     subtree = [account, *db.descendants(account.handle)]
     if account.commodity and all(item.commodity == account.commodity for item in subtree):
-        return sum(
+        held = sum(
             (valuation.quantity_balance(db, item, as_of=as_of) for item in subtree), Money(0)
         )
+        return held, account.commodity
     if value is not None:
-        return value
+        return value, None
     try:
-        return ledger.balance_recursive_amount(db, account.handle, as_of=as_of).value
+        total = ledger.balance_recursive_amount(db, account.handle, as_of=as_of)
+        return total.value, total.commodity
     except TypeError as exc:
         if "cannot combine unlike commodities" not in str(exc):
             raise
-        return None
+        return None, None
 
 
 def chart_of_accounts(
@@ -383,7 +392,7 @@ def chart_of_accounts(
                 db, accounts=[account, *db.descendants(account.handle)], as_of=as_of
             )
             valued = valuation.account_value(db, account, as_of=as_of)
-            book_balance = _held_balance(
+            book_balance, held_in = _held_balance(
                 db, account, as_of, result.amount.value if result.amount is not None else None
             )
             lines.append(
@@ -405,6 +414,7 @@ def chart_of_accounts(
                     valued.missing_quote,
                     valued.commodity.mnemonic if valued.commodity is not None else None,
                     valued.currency.mnemonic if valued.currency is not None else None,
+                    fraction_places(commodity_fraction(db, held_in)),
                 )
             )
             walk(account.handle, depth + 1)

@@ -23,6 +23,7 @@ from ..lib.formula import FormulaError
 from ..lib.money import Money, Rate, money_sum
 from ..lib.recurrence import add_months
 from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
+from ..lib.schedule_versions import ScheduledVersion, VersionKind, amount_change_dates
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
 from ..lib.transaction import InvestmentActivityKind
 from . import investment, planning, share_prices, valuation
@@ -109,6 +110,7 @@ class _AssumptionTimeline:
     _values: list[Assumptions] = field(init=False, default_factory=list)
     _income_factors: list[Decimal] = field(init=False, default_factory=list)
     _expense_factors: list[Decimal] = field(init=False, default_factory=list)
+    _since: dict[tuple[str, date, int], Decimal] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
         points = {self.start}
@@ -152,6 +154,28 @@ class _AssumptionTimeline:
     ) -> Decimal:
         factors = self._income_factors if field_name == "income_growth" else self._expense_factors
         return factors[min(max(0, completed_years), len(factors) - 1)]
+
+    def escalation_since(
+        self,
+        field_name: Literal["income_growth", "expense_inflation"],
+        anchor: date,
+        when: date,
+    ) -> Decimal:
+        """Growth from ``anchor``, the date an amount was stated for, to ``when``: one
+        year's rate, as assumed then, on each anniversary of its month."""
+        first = max(anchor, self.start).replace(day=1)
+        years = max(0, ((when.year - first.year) * 12 + when.month - first.month) // 12)
+        if first == self.start.replace(day=1):
+            return self.escalation(field_name, years)
+        key = (field_name, first, years)
+        factor = self._since.get(key)
+        if factor is None:
+            factor = _ONE
+            for year in range(1, years + 1):
+                rate = getattr(self.at(add_months(first, year * 12, day=1)), field_name)
+                factor *= _ONE + rate.decimal
+            self._since[key] = factor
+        return factor
 
 
 def _report_progress(
@@ -446,12 +470,33 @@ def _advance_event_state(
     return cash
 
 
+@dataclass(frozen=True, slots=True)
+class _ScheduleGrowth:
+    """How one schedule's amounts grow, and when its planned changes restate them."""
+
+    policy: ScheduleGrowthPolicy
+    versions: tuple[ScheduledVersion, ...]
+    #: When its ``from`` versions change its amounts (``amount_change_dates``).
+    changes: tuple[date, ...]
+
+    def anchor(self, planned: date) -> date | None:
+        """The last change of its amounts going forward by ``planned``, if any."""
+        return max((start for start in self.changes if start <= planned), default=None)
+
+    def stated(self, planned: date) -> bool:
+        """Whether a ``once`` version states the amounts of the occurrence on ``planned``."""
+        return any(
+            item.kind is VersionKind.ONCE and item.applies(planned) and item.states_amounts
+            for item in self.versions
+        )
+
+
 def _event_escalation_factor(
     scenario: Scenario,
     timeline: _AssumptionTimeline,
     event: planning.PlannedEvent,
     accounts: dict[str, Account],
-    schedule_growth_policies: dict[str, ScheduleGrowthPolicy],
+    schedule_growth: dict[str, _ScheduleGrowth],
     formula_schedule_handles: set[str],
 ) -> Decimal:
     """Return the scenario escalation applied to one unresolved schedule event.
@@ -465,6 +510,13 @@ def _event_escalation_factor(
     fixed legs (:func:`_escalated_amounts`): its escrow grows, its ``ipmt`` and
     ``ppmt`` legs stay as the loan computes them. Automatically, its fixed legs
     grow with income if one is income and with expense inflation otherwise.
+
+    A planned change states the amounts from its date, so growth stops there and
+    starts again: a schedule's ``from`` version applies as written on its date and
+    grows on that date's anniversaries, not the projection's. One that leaves the
+    amounts alone (another account, a memo) does not interrupt growth. A ``once`` version that
+    states its amounts is that occurrence exactly, never grown; the next occurrence grows
+    as if it had not been there. A ``month`` version adjusts whatever is in force.
     """
     if (
         event.source not in (planning.EventSource.SCHEDULED, planning.EventSource.SCENARIO_SCHEDULE)
@@ -476,8 +528,11 @@ def _event_escalation_factor(
     if source_handle is None:
         return _ONE
 
-    policy = schedule_growth_policies.get(source_handle, ScheduleGrowthPolicy.AUTO)
+    growth = schedule_growth.get(source_handle)
+    policy = growth.policy if growth is not None else ScheduleGrowthPolicy.AUTO
     if policy is ScheduleGrowthPolicy.NONE:
+        return _ONE
+    if growth is not None and growth.stated(event.planned_date):
         return _ONE
     formula = source_handle in formula_schedule_handles
     legs = event.expected_splits
@@ -507,10 +562,9 @@ def _event_escalation_factor(
     else:
         return _ONE
 
-    start = scenario.start.replace(day=1)
-    months = (event.when.year - start.year) * 12 + (event.when.month - start.month)
-    completed_years = max(0, months // 12)
-    return timeline.escalation(field, completed_years)
+    changed = growth.anchor(event.planned_date) if growth is not None else None
+    anchor = scenario.start if changed is None else max(changed, scenario.start)
+    return timeline.escalation_since(field, anchor, event.when)
 
 
 def _paying_leg(
@@ -630,14 +684,14 @@ def _apply_event(
     holdings: dict[str, Money],
     debts: dict[str, Money],
     flows: _EventMonthFlows,
-    schedule_growth_policies: dict[str, ScheduleGrowthPolicy],
+    schedule_growth: dict[str, _ScheduleGrowth],
     formula_schedule_handles: set[str],
     fraction: int,
 ) -> Money:
     """Apply one event's effective splits to financial state on its exact date."""
     flows.events.append(event)
     factor = _event_escalation_factor(
-        scenario, timeline, event, accounts, schedule_growth_policies, formula_schedule_handles
+        scenario, timeline, event, accounts, schedule_growth, formula_schedule_handles
     )
     amounts = _escalated_amounts(event, factor, accounts, formula_schedule_handles)
     escrow_before = {
@@ -950,13 +1004,17 @@ def _project_events(
             debts[account.handle] = opening
 
     formula_schedule_handles: set[str] = set()
-    schedule_growth_policies: dict[str, ScheduleGrowthPolicy] = {}
+    schedule_growth: dict[str, _ScheduleGrowth] = {}
     schedule_driven_liabilities: set[str] = set()
 
     def record_formula_schedule(
         scheduled_tx: ScheduledTransaction | ScenarioSchedule,
     ) -> None:
-        schedule_growth_policies[scheduled_tx.handle] = scheduled_tx.growth_policy
+        schedule_growth[scheduled_tx.handle] = _ScheduleGrowth(
+            scheduled_tx.growth_policy,
+            tuple(scheduled_tx.versions),
+            amount_change_dates(scheduled_tx),
+        )
         if not any(split.formula for split in scheduled_tx.splits):
             return
         formula_schedule_handles.add(scheduled_tx.handle)
@@ -1212,7 +1270,7 @@ def _project_events(
                             timeline,
                             event,
                             accounts,
-                            schedule_growth_policies,
+                            schedule_growth,
                             formula_schedule_handles,
                         ),
                         accounts,
@@ -1247,7 +1305,7 @@ def _project_events(
                 holdings,
                 debts,
                 flows,
-                schedule_growth_policies,
+                schedule_growth,
                 formula_schedule_handles,
                 fraction,
             )
