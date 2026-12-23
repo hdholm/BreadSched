@@ -3,11 +3,18 @@
 from breadsched.gen.engine.currency import (
     book_currency,
     commodity_fraction,
+    fraction_places,
     reporting_currency_handle,
     reporting_currency_label,
     reporting_fraction,
 )
 from breadsched.gen.lib.commodity import DEFAULT_CURRENCY, Commodity
+
+
+def test_a_fractions_places_show_each_of_its_multiples():
+    """Whole yen, cents, shares kept to 1/10000, and a fraction that is no power of ten."""
+    places = {1: 0, 2: 1, 10: 1, 100: 2, 101: 3, 1000: 3, 10_000: 4}
+    assert {fraction: fraction_places(fraction) for fraction in places} == places
 
 
 def test_usd_priority_and_empty_legacy_book_fallback():
