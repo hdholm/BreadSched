@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.24.0
+
+The twenty-first beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are still not code-signed, so check them against `SHA256SUMS`. Books
+stay at native schema 16, so 2026.12.23.0 still opens a book this version has used.
+
 - **A share account reconciles its shares.** Reconciling a fund (or any account
   whose commodity is not the book's currency) counted what each entry cost, not the
   shares a brokerage statement lists. It now counts the account's own commodity:
