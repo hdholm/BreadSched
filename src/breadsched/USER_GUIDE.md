@@ -1303,7 +1303,10 @@ In the desktop window, what was posted opens next in **Posted transactions**: a
 list of what was posted, with the chosen one open in the transaction editor (the
 same one as everywhere else), so you can check and correct its accounts, amounts,
 tags, and documents. **Save** stores a correction and **Delete…** removes it; both
-can be undone.
+can be undone. Choosing another transaction in the list, or closing the window, with
+a correction not saved asks first: **Save** it, **Discard** it, or **Cancel** to
+stay on it. The same holds for the transaction window, and for the FSA claims
+window when a claim has changes not saved.
 
 ### Credit-card payments
 

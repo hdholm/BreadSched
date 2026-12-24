@@ -8,7 +8,8 @@ its Entry page, its splits on the register's grid, and its Tags & documents.
 **Save** stores a correction and **Delete…** removes the transaction, each through
 the shared transaction service as an ordinary, undoable change. The list rereads
 the book after every change, so it shows what is stored, and a transaction
-deleted elsewhere simply drops out.
+deleted elsewhere simply drops out. Choosing another transaction, or closing the
+window, with a correction not saved asks first: Save, Discard, or Cancel (#504).
 """
 
 from __future__ import annotations
@@ -150,7 +151,14 @@ class PostedTransactionsDialog(BoundedWindow):
         if row is None:
             return
         if self.editor is not None and self.editor.transaction is not None:
-            if self.editor.transaction.handle == row.handle:
+            shown = self.editor.transaction.handle
+            if shown == row.handle:
+                return
+            if self.editor.dirty():
+                # The correction stays chosen until it is saved or discarded.
+                wanted = row.handle
+                self.listing.select_row(self.listing.get_row_at_index(self.listed.index(shown)))
+                self.confirm_leave(lambda: self._choose(wanted))
                 return
         try:
             transaction = book_server(self.db).find_transaction(row.handle)
@@ -158,6 +166,22 @@ class PostedTransactionsDialog(BoundedWindow):
             self.refresh()
             return
         self._show(transaction)
+
+    def _choose(self, handle: str) -> None:
+        """Open ``handle`` with the shown correction saved or discarded."""
+        if self.editor is not None:
+            self.editor.mark_clean()
+        if handle in self.listed:
+            self.select(handle)
+
+    def unsaved_changes(self) -> bool:
+        return self.editor is not None and self.editor.dirty()
+
+    def save_changes(self) -> bool:
+        return self.editor is not None and self.editor.save()
+
+    def unsaved_question(self) -> str:
+        return "Save your correction to this transaction?"
 
     def _show(self, transaction: Transaction | None) -> None:
         while (child := self.side.get_first_child()) is not None:

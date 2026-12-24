@@ -45,6 +45,7 @@ from ..remote_book import OpenBook
 from ..split_sheet import SplitSheet
 from .bounded import keeps_enter, notes_view
 from .choice import bounded_dropdown
+from .confirm import unsaved_message
 from .date_entry import attach_date_keys, date_examples, parse_date_text, shown_date
 from .earlier_entries import attach_earlier_entries
 from .editor_parts import DocumentsPage, SplitsPanel
@@ -221,6 +222,7 @@ class TransactionEditor(Gtk.Box):
         self.can_save = False
         self.on_can_save: Callable[[bool], None] | None = None
         self.revalidate()
+        self.mark_clean()
 
     # ----------------------------------------------------------------- splits
 
@@ -292,6 +294,8 @@ class TransactionEditor(Gtk.Box):
             self.propose_from_entry()
         self.grid.sync(focus=False)
         self.revalidate()
+        # What the opener filled in is the starting point, not a change (#504).
+        self.mark_clean()
 
     def earlier_entries(self, field: str, text: str) -> list[str]:
         """The earlier descriptions or notes listed for ``text`` (see
@@ -388,6 +392,33 @@ class TransactionEditor(Gtk.Box):
             self.can_save = ready
         if self.on_can_save is not None:
             self.on_can_save(ready)
+
+    # ------------------------------------------------------- unsaved (#504)
+
+    def _form_state(self) -> tuple:
+        """Everything Save would store, as entered."""
+        start, end = self.notes_view.get_buffer().get_bounds()
+        return (
+            self.date_entry.get_text().strip(),
+            self.num_entry.get_text().strip(),
+            self.description_entry.get_text().strip(),
+            self.notes_view.get_buffer().get_text(start, end, True).strip(),
+            self.tags_entry.get_text().strip(),
+            self.sheet.state(),
+            self.fsa_claim.get_selected() if self.fsa_claim is not None else None,
+            self.fsa_role.get_selected() if self.fsa_role is not None else None,
+        )
+
+    def mark_clean(self) -> None:
+        """Take the form as it is now as what is saved: nothing to lose yet."""
+        self._clean_state = self._form_state()
+
+    def dirty(self) -> bool:
+        """Whether the form holds changes Save has not stored (#504)."""
+        return not self.saved and self._form_state() != self._clean_state
+
+    def unsaved_question(self) -> str:
+        return unsaved_message(editing=self.editing)
 
     def _fail(self, text: str) -> bool:
         # Redrawn first: the grid's redraw restates the balance on the status line.

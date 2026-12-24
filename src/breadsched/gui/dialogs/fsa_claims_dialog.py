@@ -7,6 +7,9 @@ and what they link). Opening a section adds the means of adding to it: the searc
 and the transactions to add from, and **Add allocation**. Every transaction listed,
 linked or to add, has **Open**, which shows it in its account's register in the
 main window, this window staying open (#506).
+
+A claim with changes not saved is not left silently (#504): choosing another
+claim, **New**, or closing the window asks **Save**, **Discard**, or **Cancel**.
 """
 
 from __future__ import annotations
@@ -510,7 +513,7 @@ class FsaClaimsDialog(BoundedWindow):
         self.claim_select.connect("notify::selected", self._load_selected)
         top.append(self.claim_select)
         new = Gtk.Button(label="New")
-        new.connect("clicked", lambda *_: self.new_claim())
+        new.connect("clicked", lambda *_: self.confirm_leave(self.new_claim))
         top.append(new)
         delete = delete_button(
             lambda: (
@@ -900,7 +903,34 @@ class FsaClaimsDialog(BoundedWindow):
         if self._choosing:
             return
         index = self.claim_select.get_selected()
-        self._load(self.claims[index - 1] if 0 < index <= len(self.claims) else None)
+        wanted = self.claims[index - 1].handle if 0 < index <= len(self.claims) else None
+        if self.is_changed():
+            # The changed claim stays chosen until it is saved or discarded (#504).
+            self._choose(self.current.handle if self.current is not None else None)
+            self.confirm_leave(lambda: self._load(self._choose(wanted)))
+            return
+        self._load(self._choose(wanted))
+
+    def _choose(self, handle: str | None) -> FsaClaim | None:
+        """Show the claim ``handle`` (None: a new one) in the chooser, without
+        loading it; the claim, as the chooser now lists it."""
+        claim = next((item for item in self.claims if item.handle == handle), None)
+        self._choosing = True
+        try:
+            self.claim_select.set_selected(self.claims.index(claim) + 1 if claim else 0)
+        finally:
+            self._choosing = False
+        return claim
+
+    def unsaved_changes(self) -> bool:
+        return self.is_changed()
+
+    def save_changes(self) -> bool:
+        self._save(None)
+        return not self.is_changed()
+
+    def unsaved_question(self) -> str:
+        return "Save your changes to this claim?"
 
     def _load(self, claim: FsaClaim | None) -> None:
         self.current = claim
