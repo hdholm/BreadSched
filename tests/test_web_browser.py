@@ -1760,6 +1760,35 @@ def test_a_statement_line_takes_a_date_of_its_own(page, served):
     assert fee.split_for(register) is not None
 
 
+def test_minus_on_a_line_just_added_forgets_its_account(page, served):
+    """#505: − on the line an entry was typed and added on stops the next statement
+    offering a line for the entry's account."""
+    from breadsched.gen.engine import reconciliation
+
+    db, _httpd = served
+    _open_register(page)
+    register = page.locator("select").first.input_value()
+    page.get_by_role("button", name="Reconcile…").click()
+    dialog = page.locator(".detail-dialog")
+    lines = dialog.locator(".statement-line")
+    lines.first.wait_for()
+    typed = lines.last
+    typed.get_by_label("Statement line description").fill("One-time fee")
+    typed.get_by_label("Statement line amount").fill("-3")
+    other = typed.get_by_label("Statement line account").input_value()
+    typed.get_by_role("button", name="Add").click()
+    page.wait_for_selector("text=Added One-time fee")
+    assert [line[1] for line in reconciliation.remembered_lines(db, register)] == [other]
+    count = lines.count()
+    typed.get_by_label("Statement line amount").click()
+    dialog.get_by_role("button", name="Remove the chosen line").click()
+    page.wait_for_function(
+        f"() => document.querySelectorAll('.detail-dialog .statement-line').length === {count - 1}"
+    )
+    assert reconciliation.remembered_lines(db, register) == ()
+    assert [t for t in db.iter_transactions() if t.description == "One-time fee"]
+
+
 def test_statement_lines_come_and_go_and_an_unadded_amount_asks_first(page, served):
     """#492: + adds a line, − removes the chosen one (forgetting a remembered line),
     and Start with an amount typed but not added asks before discarding it."""

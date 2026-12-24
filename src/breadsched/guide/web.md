@@ -362,7 +362,8 @@ last statement is proposed) and ending balance, check entries until the differen
 is zero, and finish. Before starting, **Add a charge or credit from the statement**
 lists the lines added to recent statements, ready for an amount, and one more to
 type into. **+** adds a line and **−** removes the one you last clicked or typed in
-(outlined); a line from a recent statement removed this way is not offered again.
+(outlined). Removing a line, whether offered or one you added an entry on, stops
+its account being offered on the next statement.
 Each line is dated on the statement until you give it a date of its own;
 one dated within the statement starts checked. **Start reconciliation** with an
 amount typed on a line but not added asks first: **OK** starts without it, **Cancel**
