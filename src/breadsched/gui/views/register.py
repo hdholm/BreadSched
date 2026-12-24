@@ -34,7 +34,7 @@ from .. import hidden_accounts
 from ..gi_setup import GLib, Gtk
 from ..register_sheet import RegisterSheet
 from ..widgets.choice import bounded_dropdown
-from ..widgets.confirm import confirm_delete
+from ..widgets.confirm import DISCARD, SAVE, ask_unsaved, confirm_delete, unsaved_message
 from ..widgets.date_entry import parse_date_text, shown_date
 from ..widgets.register_grid import BANDING, RegisterGrid
 from ._base import BaseView, attach_row_menu
@@ -57,9 +57,6 @@ BANDING_CHOICES = (
     ("lines", "Shade alternate lines"),
     ("none", "No shading"),
 )
-
-#: Answers to the unsaved-input question, in AlertDialog button order.
-CANCEL, DISCARD, SAVE = 0, 1, 2
 
 
 def column_headings(atype: AccountType) -> tuple[str, str]:
@@ -939,27 +936,12 @@ class RegisterView(BaseView):
         self.ask_unsaved(answered)
 
     def ask_unsaved(self, answered: Callable[[int], None]) -> None:
-        editing = self.cursor_transaction() is not None
-        alert = Gtk.AlertDialog(
-            message=(
-                "Save your changes to this transaction?"
-                if editing
-                else "Save the transaction you were entering?"
-            ),
+        ask_unsaved(
+            self,
+            answered,
+            message=unsaved_message(editing=self.cursor_transaction() is not None),
             detail="The register has typing that has not been saved.",
-            buttons=["Cancel", "Discard", "Save"],
-            cancel_button=CANCEL,
-            default_button=SAVE,
         )
-
-        def finished(dialog, result) -> None:
-            try:
-                choice = dialog.choose_finish(result)
-            except GLib.Error:
-                choice = CANCEL
-            answered(choice)
-
-        alert.choose(self.get_root(), None, finished)
 
     def set_entry_status(self, text: str, *, error: bool = False) -> None:
         self.entry_status.set_text(text)
