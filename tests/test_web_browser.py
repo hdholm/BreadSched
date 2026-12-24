@@ -1737,6 +1737,55 @@ def test_reconciliation_marks_entries_after_the_statement(page, served):
     page.wait_for_selector(".detail-dialog >> text=Funds in")
 
 
+def test_a_share_account_reconciles_in_shares(page, served):
+    """A fund's statement gives shares: the browser's reconcile window counts shares,
+    with the fund's decimal places and symbol, never what the shares cost."""
+    from breadsched.gen.lib import Account, AccountType, Commodity, Money, Split, Transaction
+
+    db, _httpd = served
+    page.wait_for_selector("text=Pending bills")
+    [assets] = [a for a in db.iter_accounts() if db.full_name(a) == "Assets"]
+    cash = next(a for a in db.iter_accounts() if a.parent == assets.handle)
+    fund = Commodity(namespace="FUND", mnemonic="TDF2050", fullname="Target", fraction=1000)
+    shares = Account(
+        name="Target 2050",
+        atype=AccountType.INVESTMENT,
+        parent=assets.handle,
+        commodity=fund.handle,
+    )
+    with db.transaction("Fund") as txn:
+        db.add_commodity(fund, txn)
+        db.add_account(shares, txn)
+        for when, value, quantity in (
+            (date(2030, 1, 5), "250.00", "10.125"),
+            (date(2030, 1, 20), "150.00", "4.5"),
+        ):
+            buy = Transaction(post_date=when, description="Fund buy")
+            buy.add_split(Split(shares.handle, Money(value), quantity=Money(quantity)))
+            buy.add_split(Split(cash.handle, -Money(value)))
+            db.add_transaction(buy, txn)
+    page.evaluate("(handle) => openReconciliation({handle})", shares.handle)
+    dialog = page.locator(".detail-dialog")
+    ending = dialog.get_by_role("textbox", name="Ending balance (TDF2050)")
+    assert ending.get_attribute("placeholder") == "0.000"
+    # Quick charges and credits are amounts in the book's currency.
+    assert dialog.locator(".statement-lines").count() == 0
+    dialog.get_by_label("Statement date", exact=True).fill("2030-01-31")
+    ending.fill("14.625")
+    page.get_by_role("button", name="Start reconciliation").click()
+    rows = dialog.locator("tr", has_text="Fund buy")
+    rows.first.wait_for()
+    assert sorted(rows.locator("td.num").all_inner_texts()) == [
+        "10.125 TDF2050",
+        "4.500 TDF2050",
+    ]
+    for check in rows.locator("input[type=checkbox]").all():
+        check.check()
+    dialog.get_by_role("button", name="Save checks").click()
+    page.wait_for_selector(".detail-dialog >> text=Difference 0.000 TDF2050")
+    assert "Checked 14.625 TDF2050" in dialog.inner_text()
+
+
 def test_a_statement_line_takes_a_date_of_its_own(page, served):
     """A charge or credit from the statement is dated on it until given its own date."""
     db, _httpd = served

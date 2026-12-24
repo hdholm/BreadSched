@@ -317,6 +317,20 @@ class ReconciliationDialog(BoundedWindow):
         self.refresh()
         return False
 
+    #: What the statement counts in (the account commodity's symbol, empty for the
+    #: book's currency) and its decimal places; set from the book on each render.
+    unit = ""
+    places = 2
+    line_rows: list[StatementLineRow] = []
+
+    def _shown(self, amount: Money, *, parens: bool = False) -> str:
+        """An amount as the statement gives it: in the account's own commodity."""
+        text = amount.format(places=self.places, parens_negative=parens)
+        return f"{text} {self.unit}" if self.unit else text
+
+    def _ending_label(self) -> str:
+        return f"Ending balance ({self.unit})" if self.unit else "Ending balance"
+
     def refresh(self) -> None:
         """Follow the book: the statement's lists and totals, or its start page."""
         if not self.db.is_open:
@@ -355,6 +369,8 @@ class ReconciliationDialog(BoundedWindow):
         self._clear(self.footer)
         self.set_primary(None)
         view = self.book.reconciliation(self.account.handle)
+        # A fund reconciles in shares, a foreign account in its own currency.
+        self.unit, self.places = view.unit, view.places
         notice = reimbursement_notice(view.reimbursement_proposals)
         #: Points at waiting reimbursement proposals: a deposit on this statement
         #: may be money back on a reimbursable expense.
@@ -398,17 +414,23 @@ class ReconciliationDialog(BoundedWindow):
         self.statement_date.connect("changed", lambda *_: self._show_starting_balance())
         self.starting_balance = Gtk.Label(xalign=1)
         self.starting_balance.add_css_class("numeric")
-        self.ending_balance = Gtk.Entry(placeholder_text="0.00", xalign=1)
+        self.ending_balance = Gtk.Entry(
+            placeholder_text=Money(0).format(places=self.places), xalign=1
+        )
         grid.attach(Gtk.Label(label="Statement date", xalign=0), 0, 0, 1, 1)
         grid.attach(self.statement_date, 1, 0, 1, 1)
         grid.attach(Gtk.Label(label="Starting balance", xalign=0), 0, 1, 1, 1)
         grid.attach(self.starting_balance, 1, 1, 1, 1)
-        grid.attach(Gtk.Label(label="Ending balance", xalign=0), 0, 2, 1, 1)
+        grid.attach(Gtk.Label(label=self._ending_label(), xalign=0), 0, 2, 1, 1)
         grid.attach(self.ending_balance, 1, 2, 1, 1)
         self.body.append(grid)
         self._show_starting_balance()
 
-        self.body.append(self._statement_entry_form(view.remembered_lines))
+        self.line_rows = []
+        if not self.unit:
+            # Quick charges and credits are amounts in the book's currency; shares
+            # or another currency are entered in the register.
+            self.body.append(self._statement_entry_form(view.remembered_lines))
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.body.append(self.status)
 
@@ -480,7 +502,7 @@ class ReconciliationDialog(BoundedWindow):
         self.line_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.line_list.connect("selected-rows-changed", lambda *_: self._show_line_controls())
         outer.append(self.line_list)
-        self.line_rows: list[StatementLineRow] = []
+        self.line_rows = []
         for description, other, _name in remembered:
             if other not in handles:
                 continue
@@ -578,8 +600,10 @@ class ReconciliationDialog(BoundedWindow):
         self.body.append(heading)
 
         target_row = Gtk.Box(spacing=8)
-        target_row.append(Gtk.Label(label="Ending balance", xalign=0))
-        self.target_entry = Gtk.Entry(text=f"{session.ending_balance.to_decimal():.2f}", xalign=1)
+        target_row.append(Gtk.Label(label=self._ending_label(), xalign=0))
+        self.target_entry = Gtk.Entry(
+            text=f"{session.ending_balance.to_decimal(self.places):.{self.places}f}", xalign=1
+        )
         target_row.append(self.target_entry)
         update = Gtk.Button(label="Update")
         update.connect("clicked", lambda *_: self._on_update_target(handle))
@@ -706,7 +730,7 @@ class ReconciliationDialog(BoundedWindow):
         )
         description.set_ellipsize(Pango.EllipsizeMode.END)
         description.set_width_chars(8)
-        amount = Gtk.Label(label=abs(candidate.amount).format(), xalign=1)
+        amount = Gtk.Label(label=self._shown(abs(candidate.amount)), xalign=1)
         amount.add_css_class("numeric")
         for widget in (check, when, num, description, amount):
             box.append(widget)
@@ -735,16 +759,16 @@ class ReconciliationDialog(BoundedWindow):
             self.starting_balance.set_text("—")
             return
         balance = self.book.reconciled_balance(self.account.handle, when)
-        self.starting_balance.set_text(balance.format(parens_negative=True))
+        self.starting_balance.set_text(self._shown(balance, parens=True))
 
     def _show_totals(self, state: reconciliation.ReconciliationSummary) -> None:
-        self.funds_in.total.set_text(f"Checked {state.selected_in.format()}")
-        self.funds_out.total.set_text(f"Checked {state.selected_out.format()}")
+        self.funds_in.total.set_text(f"Checked {self._shown(state.selected_in)}")
+        self.funds_out.total.set_text(f"Checked {self._shown(state.selected_out)}")
         self.totals.set_text(
-            f"Starting {state.opening_balance.format(parens_negative=True)}  ·  "
-            f"Reconciled {state.selected_balance.format(parens_negative=True)}  ·  "
-            f"Ending {state.reconciliation.ending_balance.format(parens_negative=True)}  ·  "
-            f"Difference {state.difference.format(parens_negative=True)}"
+            f"Starting {self._shown(state.opening_balance, parens=True)}  ·  "
+            f"Reconciled {self._shown(state.selected_balance, parens=True)}  ·  "
+            f"Ending {self._shown(state.reconciliation.ending_balance, parens=True)}  ·  "
+            f"Difference {self._shown(state.difference, parens=True)}"
         )
         self.finish.set_sensitive(state.balanced)
 

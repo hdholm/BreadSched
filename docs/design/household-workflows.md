@@ -344,7 +344,14 @@ parse input and render these results.
 ## Statement reconciliation
 
 A reconciliation is a persisted, account-scoped statement session, not transient UI
-state. It owns an exact ending balance, statement date, checked split handles,
+state. It counts in the account's own commodity: each split's `quantity`, not its
+`value` in the transaction's currency, so a fund reconciles shares and a foreign
+account its own currency (for an account in the book's currency the two agree).
+`reconciliation.statement_unit` gives the commodity's symbol (empty for the book's
+currency) and decimal places, carried on `ReconciliationView` (`unit`, `places`)
+for both interfaces to show amounts with; `add_statement_entry` refuses a quick
+amount-only line on such an account (`reconciliation.entry.unit`), since an amount
+says nothing of shares or a rate, while a full definition is accepted. It owns an exact ending balance, statement date, checked split handles,
 lifecycle status, timestamps, and an append-only lifecycle audit. Only asset and
 liability posting accounts participate; income, expense, equity, roots, and
 placeholders do not represent statement balances.

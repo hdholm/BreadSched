@@ -544,3 +544,78 @@ def test_the_proposed_statement_date(db, statement_book, last, today, proposed):
         with db.transaction("Statement") as txn:
             db.add_reconciliation(done, txn)
     assert reconciliation.default_statement_date(db, bank.handle, today) == proposed
+
+
+@pytest.fixture
+def fund_book(db):
+    """A brokerage fund held in shares (its own commodity), bought twice."""
+    from breadsched.gen.lib import Commodity, Split
+
+    usd = Commodity(namespace="CURRENCY", mnemonic="USD", fullname="US Dollar")
+    fund = Commodity(namespace="FUND", mnemonic="TDF2050", fullname="Target 2050", fraction=1000)
+    root = Account(name="Root", atype=AccountType.ROOT)
+    cash = Account(name="Brokerage cash", atype=AccountType.BANK, parent=root.handle)
+    shares = Account(
+        name="Target 2050",
+        atype=AccountType.INVESTMENT,
+        parent=root.handle,
+        commodity=fund.handle,
+    )
+    buys = []
+    for when, value, quantity in (
+        (date(2026, 1, 5), "250.00", "10.125"),
+        (date(2026, 1, 20), "150.00", "4.5"),
+    ):
+        buy = Transaction(post_date=when, description="Buy", currency=usd.handle)
+        buy.add_split(Split(shares.handle, Money(value), quantity=Money(quantity)))
+        buy.add_split(Split(cash.handle, -Money(value)))
+        buys.append(buy)
+    with db.transaction("Fund fixture") as txn:
+        db.add_commodity(usd, txn)
+        db.add_commodity(fund, txn)
+        for account in (root, cash, shares):
+            db.add_account(account, txn)
+        for buy in buys:
+            db.add_transaction(buy, txn)
+    return shares, buys
+
+
+def test_a_share_account_reconciles_its_shares_not_their_cost(db, fund_book):
+    """A brokerage statement gives shares held; a share account reconciles in
+    shares (its own commodity), never in what the shares cost."""
+    from breadsched.gen.services.reconciliations import reconciliation_view
+
+    shares, buys = fund_book
+    session = reconciliation.start(db, shares.handle, date(2026, 1, 31), "14.625")
+    state = reconciliation.set_selection(
+        db, session.handle, [c.split for c in reconciliation.summary(db, session).candidates]
+    )
+    assert [abs(item.amount) for item in state.candidates] == [Money("10.125"), Money("4.5")]
+    assert state.selected_balance == Money("14.625")
+    assert state.balanced
+    assert state.selected_in == Money("14.625") and state.selected_out == Money(0)
+    reconciliation.complete(db, session.handle)
+    assert reconciliation.reconciled_balance(db, shares.handle, date(2026, 2, 1)) == Money("14.625")
+
+    view = reconciliation_view(db, shares.handle).value
+    assert (view.unit, view.places) == ("TDF2050", 3)
+
+    # A quick statement line is an amount in the book's currency: for shares it is
+    # refused, and nothing is written.
+    before = db.summary()["txn"]
+    refused = add_statement_entry(
+        db,
+        AddStatementEntry(
+            shares.handle, buys[0].splits[1].account, date(2026, 2, 3), "Buy", Money(5)
+        ),
+    )
+    assert [error.code for error in refused.errors] == ["reconciliation.entry.unit"]
+    assert db.summary()["txn"] == before
+
+
+def test_an_account_in_the_book_currency_shows_no_unit(db, statement_book):
+    from breadsched.gen.services.reconciliations import reconciliation_view
+
+    bank, *_rest = statement_book
+    view = reconciliation_view(db, bank.handle).value
+    assert (view.unit, view.places) == ("", 2)

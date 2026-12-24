@@ -51,6 +51,12 @@ def reconciliation(api: Api, query: QueryParams) -> dict[str, object]:
         raise
     current_state = view.current
     current = current_state.reconciliation if current_state is not None else None
+
+    def units(amount):
+        # In the account's own places: the transport rounds Money to cents,
+        # which would lose a fund's shares.
+        return str(amount.to_decimal(view.places))
+
     return {
         "account": {"handle": view.account, "name": view.account_name},
         # A deposit being reconciled may be money back on a reimbursable expense.
@@ -60,17 +66,20 @@ def reconciliation(api: Api, query: QueryParams) -> dict[str, object]:
         # A month after the last statement, and the lines added to recent ones (#403).
         "default_statement_date": view.default_statement_date,
         "remembered_lines": remembered_lines_json(view.remembered_lines),
+        # A fund reconciles in shares, a foreign account in its own currency.
+        "unit": view.unit,
+        "places": view.places,
         "open": (
             {
                 "handle": current.handle,
                 "statement_date": current.statement_date,
-                "ending_balance": current.ending_balance,
-                "opening_balance": current_state.opening_balance,
-                "selected_balance": current_state.selected_balance,
-                "difference": current_state.difference,
+                "ending_balance": units(current.ending_balance),
+                "opening_balance": units(current_state.opening_balance),
+                "selected_balance": units(current_state.selected_balance),
+                "difference": units(current_state.difference),
                 "balanced": current_state.balanced,
-                "selected_in": current_state.selected_in,
-                "selected_out": current_state.selected_out,
+                "selected_in": units(current_state.selected_in),
+                "selected_out": units(current_state.selected_out),
                 "selected_splits": list(current.selected_splits),
                 "candidates": [
                     {
@@ -79,7 +88,7 @@ def reconciliation(api: Api, query: QueryParams) -> dict[str, object]:
                         "date": item.post_date,
                         "num": item.num,
                         "description": item.description,
-                        "amount": item.amount,
+                        "amount": units(item.amount),
                         "state": item.state.value,
                         "selected": item.selected,
                         "after_statement": item.after_statement,

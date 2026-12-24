@@ -58,10 +58,11 @@ const depthClass = (kind, depth) => {
   return `${kind} ${kind}-${bounded}`;
 };
 
-const money = (value) => {
+// ``places``: a commodity's decimal places, as a fund's shares have more than 2.
+const money = (value, places = 2) => {
   const n = Number(value);
   const text = Math.abs(n).toLocaleString(undefined, {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
+    minimumFractionDigits: places, maximumFractionDigits: places,
   });
   return n < 0 ? `(${text})` : text;
 };

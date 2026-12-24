@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **A share account reconciles its shares.** Reconciling a fund (or any account
+  whose commodity is not the book's currency) counted what each entry cost, not the
+  shares a brokerage statement lists. It now counts the account's own commodity:
+  shares to the fund's decimal places and symbol, or a foreign account's own
+  currency, on the desktop and in the browser. Such an account offers no quick
+  charge or credit lines; enter those in its register.
 - **Removing a reconcile line forgets its account** (#505). On the start page of a
   reconciliation, **−** on a line you typed an entry on and added now stops that
   account being offered on the next statement, as it already did for a line offered
