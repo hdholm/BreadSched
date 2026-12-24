@@ -19,6 +19,12 @@ its Cancel or Close button does, and Enter in a one-line field activates its mai
 button, the ``suggested-action`` button in its last row (or one named with
 :meth:`BoundedWindow.set_primary`).
 
+A dialog holding an edit never loses it silently (#504): one that says it has
+unsaved changes (:meth:`BoundedWindow.unsaved_changes`) asks **Save**, **Discard**,
+or **Cancel** before it closes, however it is closed (Escape, its Cancel or Close
+button, or the title bar), and :meth:`BoundedWindow.confirm_leave` asks the same
+before it shows another record in their place.
+
 And every dialog is framed the same way (the desktop consistency rules in
 ``docs/design/user-interfaces.md``): :meth:`BoundedWindow.frame` starts its content
 with the standard margins and its **Help** row, and :meth:`BoundedWindow.actions`
@@ -29,8 +35,10 @@ multi-line text field.
 from __future__ import annotations
 
 import weakref
+from collections.abc import Callable
 
 from ..gi_setup import GLib, Gtk
+from .confirm import DISCARD, SAVE, ask_unsaved
 from .window_sizes import remember_size, restore_size
 
 __all__ = [
@@ -187,6 +195,10 @@ class BoundedWindow(Gtk.Window):
         #: Remember the size on every close, not only after a resize (a register
         #: window, whose size is not set by what it shows).
         self.always_remember_size = False
+        #: Set once the unsaved-changes question let the window close (#504).
+        self._leaving = False
+        # First, so a window that stays open remembers nothing yet.
+        self.connect("close-request", self._on_close_unsaved)
         self.connect("close-request", self._on_close_remember)
         # The size GTK settles on once the window is shown is the baseline, so
         # only a resize the user makes afterwards counts.
@@ -218,6 +230,53 @@ class BoundedWindow(Gtk.Window):
             if resized or self.always_remember_size:
                 remember_size(self, key)
         return False
+
+    # ----------------------------------------------------- unsaved changes (#504)
+
+    def unsaved_changes(self) -> bool:
+        """Whether closing would lose changes not saved; a window holding an edit
+        overrides it."""
+        return False
+
+    def save_changes(self) -> bool:
+        """Save the changes :meth:`unsaved_changes` reports; whether they saved."""
+        return False
+
+    def unsaved_question(self) -> str:
+        """What :meth:`confirm_leave` asks."""
+        return "Save your changes?"
+
+    def confirm_leave(self, proceed: Callable[[], None]) -> Gtk.AlertDialog | None:
+        """Run ``proceed`` now, or after **Save** (once saved) or **Discard** when
+        there are unsaved changes; **Cancel** keeps them where they are."""
+        if not self.unsaved_changes():
+            proceed()
+            return None
+
+        def answered(choice: int) -> None:
+            if choice == SAVE and not self.save_changes():
+                return
+            if choice in (SAVE, DISCARD):
+                proceed()
+
+        return ask_unsaved(self, answered, message=self.unsaved_question())
+
+    def _on_close_unsaved(self, *_args) -> bool:
+        if self._leaving or not self.unsaved_changes():
+            return False
+        # Answered while this close is still being handled (the question answered at
+        # once): let this close go on, as a second one asked now would be lost.
+        asking = [True]
+
+        def proceed() -> None:
+            self._leaving = True
+            # Saving may have closed it already.
+            if not asking[0] and self.get_visible():
+                self.close()
+
+        self.confirm_leave(proceed)
+        asking[0] = False
+        return not self._leaving
 
     def _on_escape(self) -> bool:
         self.close()
