@@ -14,6 +14,12 @@ GitHub releases.
   shares to the fund's decimal places and symbol, or a foreign account's own
   currency, on the desktop and in the browser. Such an account offers no quick
   charge or credit lines; enter those in its register.
+- **Removing a reconcile line forgets its account** (#505). On the start page of a
+  reconciliation, **−** on a line you typed an entry on and added now stops that
+  account being offered on the next statement, as it already did for a line offered
+  from a recent statement. An account is offered on one line only, with the
+  description it was last added under, so removing it leaves no other line for it.
+  This holds on the desktop and in the browser.
 - **Changes are not lost without asking** (#504). On the desktop, **Posted
   transactions** (after posting scheduled transactions) asks whether to save a
   correction before showing another transaction or closing; the transaction window

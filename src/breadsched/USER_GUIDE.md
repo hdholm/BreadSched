@@ -1035,11 +1035,12 @@ A new statement proposes its date: a month after the last statement reconciled
 last month. When a month after the last would be in the future, it proposes the
 end of last month, or today once last month is reconciled. A statement already
 reconciled is not started again: starting one says so and points at its **Reopen**
-button. The charges and credits added to the last few statements (their
-description and account, not their amount) are offered again, each on its own line,
-and one more line is there to type into; the same description and account are never
-offered twice. **+** adds another line and **−** removes the line you last clicked
-or typed in; removing an offered line stops it being offered on later statements
+button. The accounts of the charges and credits added to the last few statements
+are offered again, each on its own blank line with the description it was last
+added under (not its amount), and one more line is there to type into; an account
+is never offered twice. **+** adds another line and **−** removes the line you last
+clicked or typed in. Removing a line stops its account being offered on later
+statements, whether the line was offered or you typed an entry on it and added it
 (the entries it added stay). Starting a statement with an amount typed on a line
 but not added asks first: go back and add it, or start without it and discard the
 amount.

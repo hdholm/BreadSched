@@ -180,8 +180,10 @@ def _remembered(db: DbSQLite, account: str) -> tuple[tuple[str, str, str], ...]:
 
 @dataclass(frozen=True, slots=True)
 class ForgetStatementLine:
-    """A remembered charge or credit no longer offered on the account's statements:
-    the line taken off the start page with its minus button (#492)."""
+    """A charge or credit no longer offered on the account's statements: the line
+    taken off the start page with its minus button (#492). No line for
+    ``other_account`` is offered, whatever its description (#505); ``description``
+    only names the change for Undo."""
 
     account: str
     description: str
@@ -191,17 +193,19 @@ class ForgetStatementLine:
 def forget_statement_line(
     db: DbSQLite, request: ForgetStatementLine
 ) -> ServiceResult[tuple[tuple[str, str, str], ...]]:
-    """Forget one remembered statement line; returns the lines still remembered.
+    """Stop offering a statement line for the other account; returns the lines
+    still remembered.
 
-    A line not remembered (already forgotten, say in another window) changes
-    nothing and is not an error.
+    An account with no line remembered (already forgotten, say in another window,
+    or never added) changes nothing and is not an error.
     """
     if db.get_account(request.account) is None:
         return ServiceResult.failure(ServiceError("reconciliation.account.not_found", ("account",)))
-    pair = (request.description.strip(), request.other_account)
-    if pair in reconciliation.remembered_lines(db, request.account):
-        with db.transaction(f"Forget {pair[0] or 'a statement line'}") as txn:
-            reconciliation.forget_line(db, request.account, *pair, txn)
+    other = request.other_account
+    if any(item[1] == other for item in reconciliation.remembered_lines(db, request.account)):
+        name = request.description.strip() or "a statement line"
+        with db.transaction(f"Forget {name}") as txn:
+            reconciliation.forget_line(db, request.account, other, txn)
     return ServiceResult.success(_remembered(db, request.account))
 
 

@@ -734,8 +734,9 @@ places and symbol, and its start page has no charge or credit lines.
    when it is dated within the statement. Lines added to recent statements are listed with
    their description and account, ready for an amount; each one added shows
    **Added**, and a line to type into stays free. **+** above the lines adds
-   another; **−** removes the line you last clicked or typed in, and a line from a
-   recent statement removed this way is not offered again. Starting a statement
+   another; **−** removes the line you last clicked or typed in, and its account is
+   not offered on the next statement, whether the line was offered or you typed an
+   entry on it and added it. Starting a statement
    already reconciled points at **Reopen statement through …** instead.
 3. Choose **Start reconciliation**. If a line has an amount you did not add,
    BreadSched asks first: **Go back** to add it, or **Start without it**. Entries are listed in two columns, **Funds In**

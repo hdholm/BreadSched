@@ -13563,6 +13563,38 @@ class TestReconcileWindow:
         finally:
             dialog.destroy()
 
+    def test_minus_on_a_line_just_added_forgets_its_account(self, app, window, populated_book):
+        """#505: − on the line an entry was typed and added on (not one offered from
+        a recent statement) stops the next statement offering a line for the
+        entry's account."""
+        from breadsched.gen.engine import reconciliation
+        from breadsched.gui.dialogs.reconciliation_dialog import ReconciliationDialog
+
+        db, card, rent, _made = self._card(app, populated_book)
+        dialog = ReconciliationDialog.present_for(window, db, card)
+        try:
+            dialog.statement_date.set_text("2030-01-31")
+            dialog.entry_description.set_text("One-time fee")
+            dialog.entry_account.set_selected(dialog.entry_accounts.index(rent))
+            dialog.entry_amount.set_text("-25")
+            typed = dialog._typing_line()
+            assert dialog.add_statement_entry().editor.save() is True
+            assert [line[1] for line in reconciliation.remembered_lines(db, card.handle)] == [
+                rent.handle
+            ]
+            dialog.line_list.select_row(typed.holder)
+            dialog.remove_line_button.emit("clicked")
+            assert typed not in dialog.line_rows
+            assert reconciliation.remembered_lines(db, card.handle) == ()
+            assert [t for t in db.iter_transactions() if t.description == "One-time fee"]
+        finally:
+            dialog.destroy()
+        dialog = ReconciliationDialog(window, db, card)
+        try:
+            assert dialog.remembered_rows == []
+        finally:
+            dialog.destroy()
+
     def test_starting_with_an_amount_not_added_asks_first(self, app, window, populated_book):
         """#492: an amount typed on a statement line but not added is not lost
         silently: Start asks to go back and add it, or to start without it."""

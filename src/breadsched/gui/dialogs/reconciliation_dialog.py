@@ -9,7 +9,8 @@ rows can be selected and checked or unchecked together, from the buttons or the
 rows' right-click menu (which also edits one row's transaction in its register),
 and an entry dated after the statement is listed below a heading, shaded, in case
 its date is wrong. The start page's charge-and-credit lines are added and removed
-with + and −, and an amount typed but not added is asked about before starting.
+with + and −, where − also stops offering a line for that account on the next
+statement (#505), and an amount typed but not added is asked about before starting.
 
 The window is not modal, nor kept above the main window, and there is one per
 account: while it is open the rest of the application can still be used and brought
@@ -146,8 +147,9 @@ class StatementLineRow:
     transaction editor on them.
 
     ``remembered`` is the (description, other account) the book offers this line
-    as (#403), or None for a line to type into; the section's minus button forgets
-    a remembered line (#492).
+    as (#403), or None for a line to type into. The section's minus button stops
+    the book offering a line for its account (#492), and for each account an entry
+    added from it used (#505).
     """
 
     def __init__(
@@ -160,6 +162,8 @@ class StatementLineRow:
         self.remembered = remembered
         #: Added for this statement: a remembered line is offered once.
         self.added = False
+        #: The other account of each entry added from this line (#505).
+        self.added_accounts: list[str] = []
         #: The list row that holds the line on the start page.
         self.holder: Gtk.ListBoxRow | None = None
         self.box = Gtk.Box(spacing=8)
@@ -456,7 +460,8 @@ class ReconciliationDialog(BoundedWindow):
         description and account but no amount (#403), then a line to type into;
         no description and account appear twice. **+** adds another line to type
         into and **−** removes the chosen one (the line last clicked or typed in),
-        forgetting a remembered line so it is not offered again (#492).
+        and the next statement offers no line for its account or for an account an
+        entry added from it used (#492, #505).
         """
         frame = Gtk.Frame(label="Add a charge or credit from the statement")
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -484,7 +489,7 @@ class ReconciliationDialog(BoundedWindow):
         self.add_line_button.connect("clicked", lambda *_: self.add_line())
         self.remove_line_button = Gtk.Button.new_from_icon_name("list-remove-symbolic")
         self.remove_line_button.set_tooltip_text(
-            "Remove the chosen line; a line from a recent statement is not offered again"
+            "Remove the chosen line; its account is not offered on the next statement"
         )
         self.remove_line_button.update_property(
             [Gtk.AccessibleProperty.LABEL], ["Remove the chosen line"]
@@ -559,17 +564,20 @@ class ReconciliationDialog(BoundedWindow):
     def remove_line(self, row: StatementLineRow | None = None) -> bool:
         """Take ``row``, else the chosen line, off the start page (#492).
 
-        A line from a recent statement is forgotten in the book as one change, so
-        it is not offered on the next statement either (Undo brings it back); an
-        entry it added stays. Returns whether a line was removed.
+        The book stops offering a line for the account of a line from a recent
+        statement, and for the account of each entry added from the line, so the
+        next statement does not offer them (#505); each is one change, which Undo
+        takes back. An entry it added stays. Returns whether a line was removed.
         """
         if row is None:
             chosen = self.line_list.get_selected_row()
             row = getattr(chosen, "line", None)
         if row is None or row not in self.line_rows:
             return False
-        if row.remembered is not None:
-            description, other = row.remembered
+        description = row.description.get_text().strip()
+        others = [row.remembered[1]] if row.remembered is not None else []
+        others += [other for other in row.added_accounts if other not in others]
+        for other in others:
             try:
                 self.book.forget_statement_line(
                     ForgetStatementLine(self.account.handle, description, other)
@@ -1020,6 +1028,8 @@ class ReconciliationDialog(BoundedWindow):
                     definition=definition,
                 )
             )
+            if others and others[0] not in row.added_accounts:
+                row.added_accounts.append(others[0])
             return saved.handle
 
         editor = TransactionDialog(

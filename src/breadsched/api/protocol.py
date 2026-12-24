@@ -580,8 +580,9 @@ class BookApi(Protocol):
     def forget_statement_line(
         self, request: ForgetStatementLine
     ) -> tuple[tuple[str, str, str], ...]:
-        """Stop offering a remembered statement line; returns the lines still
-        remembered, as ``ReconciliationView.remembered_lines`` has them."""
+        """Stop offering a statement line for the request's other account, whatever
+        its description; returns the lines still remembered, as
+        ``ReconciliationView.remembered_lines`` has them."""
         ...
 
     def card_payment_offer(self, statement: str) -> CardPaymentOffer:

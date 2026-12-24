@@ -543,34 +543,41 @@ def _lines_key(account: str) -> str:
 
 def remembered_lines(db: DbSQLite, account: str) -> tuple[tuple[str, str], ...]:
     """The (description, other account) of the charges and credits added to this
-    account's recent statements, most recent first, each pair once (#403). An
-    account since deleted is left out."""
+    account's recent statements, most recent first (#403): each other account once,
+    with the description it was last added under (#505). An account since deleted
+    is left out."""
     raw = db.get_metadata(_lines_key(account), []) or []
     found: list[tuple[str, str]] = []
     for item in raw:
         if not isinstance(item, list) or len(item) != 2:
             continue
         pair = (str(item[0]), str(item[1]))
-        if pair not in found and db.get_account(pair[1]) is not None:
+        if all(other != pair[1] for _description, other in found) and (
+            db.get_account(pair[1]) is not None
+        ):
             found.append(pair)
     return tuple(found[:REMEMBERED_LINES])
 
 
 def remember_line(db: DbSQLite, account: str, description: str, other: str, txn) -> None:
-    """Remember a statement line added to ``account``, in the write ``txn``."""
-    pair = (description.strip(), other)
-    lines = [list(pair), *[list(item) for item in remembered_lines(db, account) if item != pair]]
+    """Remember a statement line added to ``account``, in the write ``txn``; it
+    replaces the line remembered for the same other account (#505)."""
+    lines = [
+        [description.strip(), other],
+        *[list(item) for item in remembered_lines(db, account) if item[1] != other],
+    ]
     db.set_metadata(_lines_key(account), lines[:REMEMBERED_LINES], txn)
 
 
-def forget_line(db: DbSQLite, account: str, description: str, other: str, txn) -> bool:
-    """Stop offering a remembered statement line on ``account``, in the write
-    ``txn`` (#492). Returns whether it was remembered."""
-    pair = (description.strip(), other)
+def forget_line(db: DbSQLite, account: str, other: str, txn) -> bool:
+    """Stop offering a statement line for ``other`` on ``account``, whatever its
+    description, in the write ``txn`` (#492, #505). Returns whether one was
+    remembered."""
     lines = remembered_lines(db, account)
-    if pair not in lines:
+    kept = [list(item) for item in lines if item[1] != other]
+    if len(kept) == len(lines):
         return False
-    db.set_metadata(_lines_key(account), [list(item) for item in lines if item != pair], txn)
+    db.set_metadata(_lines_key(account), kept, txn)
     return True
 
 

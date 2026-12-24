@@ -446,15 +446,26 @@ def test_statement_lines_are_remembered_without_amounts(db, statement_book):
         ("Interest", income.handle),
         ("Fee", expense),
     ]
-    for index in range(7):
-        add(f"Line {index}", expense)
+    # Each account is remembered once (#505), so the cap needs more accounts.
+    root = bank.parent
+    extra = [
+        Account(name=f"Charge {index}", atype=AccountType.EXPENSE, parent=root)
+        for index in range(reconciliation.REMEMBERED_LINES)
+    ]
+    with db.transaction("More accounts") as txn:
+        for account in extra:
+            db.add_account(account, txn)
+    others = [account.handle for account in extra]
+    for index, other in enumerate(others):
+        add(f"Line {index}", other)
     remembered = reconciliation.remembered_lines(db, bank.handle)
     assert len(remembered) == reconciliation.REMEMBERED_LINES
-    assert remembered[0] == ("Line 6", expense)
+    assert remembered[0] == (f"Line {len(others) - 1}", others[-1])
 
 
 def test_a_forgotten_statement_line_is_not_offered_and_undo_brings_it_back(db, statement_book):
-    """#492: the start page's minus button forgets a remembered line, as one change."""
+    """#492: the start page's minus button forgets a remembered line, as one change;
+    #505: it forgets the line's account, whatever the description."""
     from breadsched.gen.services.reconciliations import (
         ForgetStatementLine,
         forget_statement_line,
@@ -462,22 +473,51 @@ def test_a_forgotten_statement_line_is_not_offered_and_undo_brings_it_back(db, s
 
     bank, _cleared, pending, _future = statement_book
     expense = pending.splits[0].account
-    for description in ("Fee", "Interest"):
+    income = next(a for a in db.iter_accounts() if a.name == "Household income").handle
+    for description, other in (("Fee", expense), ("Interest", income)):
+        add_statement_entry(
+            db, AddStatementEntry(bank.handle, other, date(2026, 1, 31), description, Money("-5"))
+        )
+    result = forget_statement_line(db, ForgetStatementLine(bank.handle, "Bank charge", expense))
+    assert [line[:2] for line in result.value] == [("Interest", income)]
+    assert reconciliation.remembered_lines(db, bank.handle) == (("Interest", income),)
+    db.undo()
+    assert reconciliation.remembered_lines(db, bank.handle) == (
+        ("Interest", income),
+        ("Fee", expense),
+    )
+    # Forgetting an account with no line remembered writes nothing: there is
+    # nothing to undo.
+    forget_statement_line(db, ForgetStatementLine(bank.handle, "Fee", income))
+    assert reconciliation.remembered_lines(db, bank.handle) == (("Fee", expense),)
+    revision = db.revision
+    assert forget_statement_line(db, ForgetStatementLine(bank.handle, "Rent", income)).value
+    assert db.revision == revision
+
+
+def test_one_line_is_remembered_for_each_account(db, statement_book):
+    """#505: an account comes back as one blank line, under the description it was
+    last added with, so forgetting it leaves no other line for that account."""
+    from breadsched.gen.services.reconciliations import (
+        ForgetStatementLine,
+        forget_statement_line,
+    )
+
+    bank, _cleared, pending, _future = statement_book
+    expense = pending.splits[0].account
+    for description in ("Fee", "Bank charge"):
         add_statement_entry(
             db, AddStatementEntry(bank.handle, expense, date(2026, 1, 31), description, Money("-5"))
         )
-    result = forget_statement_line(db, ForgetStatementLine(bank.handle, " Fee ", expense))
-    assert [line[:2] for line in result.value] == [("Interest", expense)]
-    assert reconciliation.remembered_lines(db, bank.handle) == (("Interest", expense),)
-    db.undo()
-    assert reconciliation.remembered_lines(db, bank.handle) == (
-        ("Interest", expense),
-        ("Fee", expense),
-    )
-    # Forgetting a line not remembered writes nothing: there is nothing to undo.
-    revision = db.revision
-    assert forget_statement_line(db, ForgetStatementLine(bank.handle, "Rent", expense)).value
-    assert db.revision == revision
+    assert reconciliation.remembered_lines(db, bank.handle) == (("Bank charge", expense),)
+    # A book that remembered an account twice, before #505, offers it once.
+    with db.transaction("Two lines for one account") as txn:
+        db.set_metadata(
+            f"reconcile.lines:{bank.handle}", [["Fee", expense], ["Bank charge", expense]], txn
+        )
+    assert reconciliation.remembered_lines(db, bank.handle) == (("Fee", expense),)
+    forget_statement_line(db, ForgetStatementLine(bank.handle, "Fee", expense))
+    assert reconciliation.remembered_lines(db, bank.handle) == ()
 
 
 @pytest.mark.parametrize(
