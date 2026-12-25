@@ -582,7 +582,10 @@ class ReplaceDialog(BoundedWindow):
         *,
         replaced: Callable[[ReplacedTransactions], None] | None = None,
     ) -> None:
-        super().__init__(title="Changes to make", transient_for=parent, modal=True)
+        super().__init__(title="Changes to make", transient_for=parent)
+        # Closing Find closes its list. The book may change meanwhile: a change that no
+        # longer applies is refused when replacing.
+        self.set_destroy_with_parent(True)
         self.book = book_server(db)
         self.request = request
         self.changes = preview.changes
