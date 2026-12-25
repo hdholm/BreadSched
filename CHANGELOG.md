@@ -8,6 +8,16 @@ GitHub releases.
 
 ## Unreleased
 
+- **Find and replace, in one register or all.** Ctrl+F now opens the one Find window,
+  starting with the register you are in; choose more accounts, or all, to widen it (the
+  register keeps its filter box). **Replace** (Ctrl+H) changes the description, notes,
+  memo, tag, or account of what is found: rename a payee everywhere, merge two tags, or
+  move a payee's splits to another category. Every change is listed before and after
+  first, and those you leave checked are made together and undone together. Reconciled
+  splits stay in their account, and shares move only between accounts holding the same
+  security. On the desktop and in the browser.
+- **A main button's label stays readable under the pointer** in the browser; it turned
+  the button's own colour.
 - **An exchange between two funds can be saved.** Moving money from one security to
   another, typed on one line of a register, was refused for want of the other fund's
   shares with nowhere to type them. The entry now opens into its splits with the

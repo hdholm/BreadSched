@@ -208,6 +208,12 @@ from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice
 from ..gen.services.setup import AppliedSetup, ApplySetup
 from ..gen.services.tax import SetTaxMarks, TaxMarks
 from ..gen.services.transaction_editing import TransactionEditorView
+from ..gen.services.transaction_replace import (
+    ReplacedTransactions,
+    ReplacePreview,
+    ReplaceRequest,
+    ReplaceTransactions,
+)
 from ..gen.services.transaction_search import FindResult
 from .account_codec import save_account_json
 from .contract import ApiError, to_json
@@ -1544,6 +1550,14 @@ class HttpBookClient:
 
     def find(self, query: TransactionQuery) -> FindResult:
         return from_data(FindResult, self._call("POST", "/find", body=to_data(query)))
+
+    def preview_replacements(self, request: ReplaceRequest) -> ReplacePreview:
+        found = self._call("POST", "/replacements/preview", body=to_data(request))
+        return from_data(ReplacePreview, found)
+
+    def replace_transactions(self, request: ReplaceTransactions) -> ReplacedTransactions:
+        found = self._call("POST", "/replacements", body=to_data(request))
+        return from_data(ReplacedTransactions, found)
 
     # ------------------------------------------------------------- attachments
 

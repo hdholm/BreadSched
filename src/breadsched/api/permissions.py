@@ -98,6 +98,7 @@ _OWNER = {
     "apply_writeback",
 }
 _WRITE = {
+    "replace_transactions",
     "undo",
     "redo",
     "resolve_due",
@@ -294,6 +295,7 @@ _READ = {
     "import_source",
     "import_start_date",
     "find",
+    "preview_replacements",
     "attachment_report",
     "plan_settings",
     # Each person's own Plan view and Dashboard: whoever reads may

@@ -12435,6 +12435,7 @@ class TestDialogsFitTheScreen:
         ("inherited_items_dialog", "InheritedItemsDialog", "scenario"),
         ("scenario_events_dialog", "ScenarioEventsDialog", "scenario"),
         ("exchange_rate_dialog", "ExchangeRateDialog", None),
+        ("find_dialog", "FindDialog", None),
         ("fsa_claims_dialog", "FsaClaimsDialog", None),
         ("gnucash_writeback_dialog", "GnuCashWritebackDialog", None),
         ("historical_estimates_dialog", "HistoricalEstimatesDialog", None),
@@ -14384,7 +14385,9 @@ class TestTabs:
         # CI display can need; a fixed 0.3 s wait failed there.
         assert _spin(in_editor, 3.0)
 
-    def test_keyboard_shortcuts_step_close_tabs_and_find(self, app, window, populated_book):
+    def test_keyboard_shortcuts_step_close_tabs_and_find(
+        self, app, window, populated_book, monkeypatch
+    ):
         app.open_book(populated_book)
         checking, card = self._accounts(app)
         window.present()
@@ -14406,15 +14409,16 @@ class TestTabs:
             focus = window.get_focus()
             return focus is not None and focus.is_ancestor(register.grid.editor)
 
-        # The tab's own focus lands first; Ctrl+F then moves it to the filter, and a
-        # request to focus the cursor's cell still waiting (a slow display's) is
-        # overtaken rather than taking the keyboard back.
         assert _spin(in_register)
-        register.focus_entry()
+        # Ctrl+F opens Find and replace on the shown register's account (#512).
+        found = []
+        monkeypatch.setattr(app, "on_find_transactions", lambda **given: found.append(given))
         window.activate_action("win.find", None)
-        _spin(lambda: False, 0.2)
-        focus = window.get_focus()
-        assert focus is not None and focus.is_ancestor(window._views["register"].filter_entry)
+        window.activate_action("win.replace", None)
+        assert [(item["account"], item["replacing"]) for item in found] == [
+            (card, False),
+            (card, True),
+        ]
         count = len(window.tabs)
         window.activate_action("win.close-tab", None)
         assert len(window.tabs) == count - 1
@@ -16166,7 +16170,144 @@ class TestFindTransactions:
                         child = current.get_item_link(item, link)
                         if child is not None:
                             stack.append(child)
-        assert "Find _Transactions…" in labels
+        assert {"_Find…", "Find and Rep_lace…", "Find in _All Accounts…"} <= set(labels)
+
+
+class TestFindAndReplace:
+    """#512: one Find and replace window, starting with the register it is opened from."""
+
+    def _shop(self, app, *names):
+        from breadsched.gen.lib import Transaction
+
+        db = app.db
+        checking = db.get_account_by_name("Assets:Checking Account")
+        rent = db.get_account_by_name("Expenses:Rent")
+        entries = [
+            Transaction.simple(date(2026, 3, day), name, rent.handle, checking.handle, Money("12"))
+            for day, name in enumerate(names, start=1)
+        ]
+        with db.transaction("Shops") as txn:
+            for entry in entries:
+                db.add_transaction(entry, txn)
+        return checking, rent, entries
+
+    def test_from_a_register_it_starts_with_that_account(self, app, window, populated_book):
+        app.open_book(populated_book)
+        checking, _rent, _entries = self._shop(app, "Corner shop")
+        window.open_register(checking.handle)
+        window._views["register"].filter_entry.set_text("corner")
+        assert app.get_accels_for_action("win.replace") == ["<Control>h"]
+        dialog = window.open_find(replacing=True)
+        try:
+            assert dialog.chosen_accounts() == (checking.handle,)
+            assert not dialog.subaccounts_check.get_active()
+            assert dialog.replace_section.get_expanded()
+            # Its fields are in sight, and the window still fits a laptop screen.
+            assert not dialog.replace_section.get_ancestor(Gtk.ScrolledWindow)
+            height = dialog.get_child().measure(Gtk.Orientation.VERTICAL, -1)[0]
+            assert height <= TestDialogsFitTheScreen.MAX_HEIGHT
+            result = dialog.find()
+            assert [row.account for row in result.rows] == [checking.handle]
+            dialog.choose_accounts(())  # widened to every account
+            assert len(dialog.find().rows) == 2
+        finally:
+            dialog.destroy()
+        window.show_category("dashboard")
+        dialog = window.open_find()
+        try:
+            assert dialog.chosen_accounts() == ()
+            assert not dialog.replace_section.get_expanded()
+        finally:
+            dialog.destroy()
+
+    def test_changes_are_listed_then_the_checked_ones_made(self, app, window, populated_book):
+        from breadsched.gui.dialogs.find_dialog import FindDialog
+
+        app.open_book(populated_book)
+        _checking, _rent, entries = self._shop(app, "Shop one", "Shop two")
+        dialog = FindDialog(window, app.db, text="shop")
+        dialog.replace_find.set_text("shop")
+        dialog.replace_with.set_text("Market")
+        changes = dialog.list_changes()
+        try:
+            assert [(c.before, c.after) for c in changes.changes] == [
+                ("Shop one", "Market one"),
+                ("Shop two", "Market two"),
+            ]
+            assert app.db.get_transaction(entries[0].handle).description == "Shop one"
+            changes.check_all(False)
+            assert not changes.replace_button.get_sensitive()
+            changes.choose(1, True)
+            assert "1 of 2" in changes.status.get_text()
+            done = changes.apply()
+            assert (done.changes, done.transactions) == (1, 1)
+            assert app.db.get_transaction(entries[0].handle).description == "Shop one"
+            assert app.db.get_transaction(entries[1].handle).description == "Market two"
+            assert "Made 1 change(s)" in dialog.status.get_text()
+        finally:
+            changes.destroy()
+            dialog.destroy()
+
+    def test_an_account_moves_and_a_reconciled_split_says_why(self, app, window, populated_book):
+        from breadsched.gen.lib.transaction import ReconcileState
+        from breadsched.gui.dialogs.find_dialog import FindDialog
+
+        app.open_book(populated_book)
+        _checking, rent, entries = self._shop(app, "Shop one", "Shop two")
+        entries[0].split_for(rent.handle).reconcile = ReconcileState.RECONCILED
+        with app.db.transaction("Reconciled") as txn:
+            app.db.commit_transaction(entries[0], txn)
+        target = next(
+            account
+            for account in app.db.iter_accounts()
+            if account.account_class.value == "expense"
+            and not account.placeholder
+            and account.handle != rent.handle
+        )
+        dialog = FindDialog(window, app.db, account=rent.handle, text="shop")
+        dialog.replace_field.set_selected(4)
+        assert dialog.replace_from.get_visible() and not dialog.replace_find.get_visible()
+        handles = [record.account.handle for record in dialog.movable]
+        assert handles[dialog.replace_from.get_selected()] == rent.handle
+        dialog.replace_to.set_selected(handles.index(target.handle))
+        changes = dialog.list_changes()
+        try:
+            assert changes.chosen == {1}
+            assert "Reconciled" in changes._problem(changes.changes[0])
+            assert not changes._check(0).get_sensitive()
+            changes.check_all(True)
+            assert changes.chosen == {1}
+            assert changes.apply() is not None
+            assert app.db.get_transaction(entries[0].handle).split_for(rent.handle) is not None
+            assert app.db.get_transaction(entries[1].handle).split_for(target.handle) is not None
+        finally:
+            changes.destroy()
+            dialog.destroy()
+
+    def test_a_refusal_changes_nothing_and_says_why(self, app, window, populated_book):
+        from breadsched.gui.dialogs.find_dialog import FindDialog
+
+        app.open_book(populated_book)
+        _checking, _rent, entries = self._shop(app, "Shop one")
+        dialog = FindDialog(window, app.db, text="shop")
+        assert dialog.list_changes() is None
+        assert "Enter what to find" in dialog.status.get_text()
+        dialog.replace_find.set_text("absent")
+        assert dialog.list_changes() is None
+        assert "Nothing to replace" in dialog.status.get_text()
+        dialog.replace_find.set_text("shop")
+        dialog.replace_with.set_text("Market")
+        changes = dialog.list_changes()
+        try:
+            entries[0].description = "Shop edited"
+            with app.db.transaction("Edit") as txn:
+                app.db.commit_transaction(entries[0], txn)
+            assert changes.apply() is None
+            assert "Nothing was changed" in changes.status.get_text()
+            assert app.db.get_transaction(entries[0].handle).description == "Shop edited"
+        finally:
+            changes.destroy()
+            dialog.destroy()
 
 
 class TestABookTheHostHolds:

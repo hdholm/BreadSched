@@ -1220,6 +1220,8 @@ class TestBookServerBoundaries:
         "accept_historical_estimate",
         "draft_historical_estimate",
         "find_transactions",
+        "preview_replacements",
+        "replace_transactions",
         "run_query",
         "schedules_view",
         "schedule_editor",
@@ -1247,6 +1249,8 @@ class TestBookServerBoundaries:
     #: Book server operations a moved adapter reaches through ``book``.
     OPERATIONS = {
         "find",
+        "preview_replacements",
+        "replace_transactions",
         "inspect_csv",
         "preview_csv",
         "import_csv",
@@ -1496,7 +1500,7 @@ class TestBookServerBoundaries:
             ("web/schedule_resource.py", ("historical_estimates", "historical_estimate_accept")),
             ("gui/dialogs/historical_estimates_dialog.py", ("_reload",)),
             ("web/dashboard_resource.py", ("dashboard_report",)),
-            ("web/find_resource.py", ("find",)),
+            ("web/find_resource.py", ("find", "replace_preview", "replace_apply")),
             (
                 "web/schedule_resource.py",
                 ("scheduled", "scheduled_draft", "scheduled_save", "scheduled_formula_save"),
@@ -1508,7 +1512,7 @@ class TestBookServerBoundaries:
             ("web/csv_import_resource.py", ("csv_inspect", "csv_preview", "csv_import")),
             ("web/import_resource.py", ("import_local", "import_defaults")),
             ("web/plan_detail_resource.py", ("plan_detail_report",)),
-            ("gui/dialogs/find_dialog.py", ("find",)),
+            ("gui/dialogs/find_dialog.py", ("find", "list_changes", "apply")),
             ("gui/views/dashboard.py", ("refresh",)),
             ("cli/quote_commands.py", ("cmd_quotes",)),
             ("web/loan_resource.py", ("loan_options", "loan_preview", "loan_save")),

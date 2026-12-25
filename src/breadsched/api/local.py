@@ -135,6 +135,7 @@ from ..gen.services import (
     tag_counts,
     transaction_currency,
     transaction_editing,
+    transaction_replace,
     transaction_search,
     transactions_with_tag,
 )
@@ -276,6 +277,12 @@ from ..gen.services.schedules import RemoveScenarioSchedule
 from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice, SecurityQuote
 from ..gen.services.setup import AppliedSetup, ApplySetup, apply_setup
 from ..gen.services.tax import SetTaxMarks, TaxMarks
+from ..gen.services.transaction_replace import (
+    ReplacedTransactions,
+    ReplacePreview,
+    ReplaceRequest,
+    ReplaceTransactions,
+)
 from ..presentation import service_error_message
 from .contract import ApiError, unwrap
 from .protocol import BookApi, Change, Listener
@@ -1009,6 +1016,12 @@ class LocalBookServer:
 
     def find(self, query: TransactionQuery) -> transaction_search.FindResult:
         return unwrap(transaction_search.find_transactions(self.db, query))
+
+    def preview_replacements(self, request: ReplaceRequest) -> ReplacePreview:
+        return unwrap(transaction_replace.preview_replacements(self.db, request))
+
+    def replace_transactions(self, request: ReplaceTransactions) -> ReplacedTransactions:
+        return unwrap(transaction_replace.replace_transactions(self.db, request))
 
     # ------------------------------------------------------------- attachments
 

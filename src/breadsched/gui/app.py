@@ -667,20 +667,32 @@ class BreadSchedApplication(Gtk.Application):
         dialog.present()
         return dialog
 
-    def on_find_transactions(self, *_args, report: bool = False):
-        """Search every register; sort, group, and total what is found (#382)."""
+    def on_find_transactions(
+        self,
+        *_args,
+        report: bool = False,
+        window: ViewManager | None = None,
+        account: str | None = None,
+        text: str = "",
+        replacing: bool = False,
+    ):
+        """Search every register, or ``account``'s; sort, group, and total what is
+        found (#382), and replace in it (#512)."""
         if self.db is None:
             self._report("Open a book before finding transactions.")
             return None
         from .dialogs.find_dialog import FindDialog
 
-        window = self.props.active_window
-        manager = window if isinstance(window, ViewManager) else None
+        parent = window or self.props.active_window
+        manager = parent if isinstance(parent, ViewManager) else None
         dialog = FindDialog(
-            window,
+            parent,
             self.db,
             open_transaction=manager.open_register_at if manager is not None else None,
             report=report,
+            account=account,
+            text=text,
+            replacing=replacing,
         )
         dialog.present()
         return dialog
@@ -1302,8 +1314,9 @@ def build_menu_model(actions_menu: ActionsMenu | None = None) -> Gio.Menu:
     edit_menu.append("_Undo", "app.undo")
     edit_menu.append("_Redo", "app.redo")
     finding = Gio.Menu()
-    finding.append("_Find in Register", "win.find")
-    finding.append("Find _Transactions…", "app.find-transactions")
+    finding.append("_Find…", "win.find")
+    finding.append("Find and Rep_lace…", "win.replace")
+    finding.append("Find in _All Accounts…", "app.find-transactions")
     edit_menu.append_section(None, finding)
     preferences = Gio.Menu()
     preferences.append("_Preferences…", "app.preferences")

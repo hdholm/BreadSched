@@ -252,8 +252,9 @@ register of every account you open, gets a tab in the bar below the toolbar. Cho
 register, the cell under the cursor). **Ctrl+Page Up** and **Ctrl+Page Down** move
 between tabs. Drag a tab onto another to put it in that place (nothing goes before the Dashboard), or move the current
 tab one place with **Ctrl+Shift+Page Up** and **Ctrl+Shift+Page Down** (**View → Move
-Tab Left** and **Move Tab Right**). **Ctrl+W** closes the current one, and **Ctrl+F** (**Edit → Find in
-Register**) goes to the register's filter, which keeps the transactions whose date,
+Tab Left** and **Move Tab Right**). **Ctrl+W** closes the current one, and **Ctrl+F** (**Edit → Find…**)
+opens [Find and replace](#find-and-replace), starting with the register you are in. The
+register's own filter keeps the transactions whose date,
 number, description, notes, tags, memos, accounts, or amounts (such as 67 or 67.00)
 contain what you type. Choose a tab to go back to it; each register tab keeps its
 own place, filter, and half-typed entry. Opening an account that already has a tab
@@ -701,10 +702,14 @@ it without deleting the file. A document linked in GnuCash is shown dimmed and c
 only be opened. Each change is saved at once and can be undone with **Edit → Undo**.
 See [Tags and linked documents](../USER_GUIDE.md#tags-and-linked-documents).
 
-## Find transactions
+## Find and replace
 
-**Edit → Find Transactions…** (Ctrl+Shift+F) searches every register, and
-**Reports → Transaction Detail…** opens the same window as a report. **Text**
+**Edit → Find…** (Ctrl+F) opens one window for every search. From a register it starts
+with that account alone and whatever the register's filter holds; choose **All
+accounts** or others in **Accounts** to widen it. **Edit → Find in All Accounts…**
+(Ctrl+Shift+F) starts with every register, **Edit → Find and Replace…** (Ctrl+H) opens
+**Replace** too, and **Reports → Transaction Detail…** opens the same window as a
+report. **Text**
 matches anything a transaction holds, as the register filter does. **Accounts**
 narrows it to the accounts you check in its list (filter the list by typing), with
 their subaccounts unless you untick **Include subaccounts**; **All accounts**
@@ -721,8 +726,16 @@ further groups inside each, with a subtotal under every group; the last line is 
 total, per currency. Each transaction shows all its legs: the ones that match are bold,
 in **Amount**, and the rest are in **Other legs**. Double-click a leg (or press Enter)
 to open that account's register on the transaction. **Print…** prints the result
-with its groups and subtotals. See
-[Find transactions](../USER_GUIDE.md#find-transactions).
+with its groups and subtotals.
+
+Open **Replace** to change what the choices above find. **Change** picks the
+description, notes, memo, tag, or account. Type what to **Find** and what to **Replace
+with** (**Match case** and **Replace the whole field** narrow or widen it), or choose
+the account to move from and the one to move to. **List changes…** shows every change
+before and after, and nothing is changed yet. Uncheck any you do not want; one that
+cannot be made says why and cannot be checked. **Replace checked** makes the rest
+together, and **Edit → Undo** puts them all back. See
+[Find and replace](../USER_GUIDE.md#find-and-replace).
 
 ## Reconcile a statement
 

@@ -208,13 +208,17 @@ do not take focus on click. Ctrl+Page Up and Ctrl+Page Down step through the tab
 A tab can be dragged onto another to take its place, or moved one place with
 Ctrl+Shift+Page Up/Down (**View → Move Tab Left/Right**); `ViewManager.move_tab`
 reorders the bar and the remembered tabs keep the new order.
-Ctrl+W closes the current one, and Ctrl+F (**Edit → Find in Register**) goes to the
-register's filter, which matches with `ledger.transaction_matches`, as the browser
-register's `filter` does: date, number, description, notes, tags, memos,
-accounts, and amounts as shown or typed. Ctrl+Shift+F (**Edit → Find
-Transactions…**, `app.find-transactions`) opens `dialogs.find_dialog.FindDialog`,
-which searches every register through `engine.transaction_query` (see valuation and
-reporting) and opens a found split's register when a row is activated. Closing a register with unsaved typing asks first; opening another book
+Ctrl+W closes the current one. The register's filter matches with
+`ledger.transaction_matches`, as the browser register's `filter` does: date, number,
+description, notes, tags, memos, accounts, and amounts as shown or typed.
+Ctrl+F (**Edit → Find…**, `win.find`) and Ctrl+H (**Edit → Find and Replace…**,
+`win.replace`) open the one search window, `dialogs.find_dialog.FindDialog`, through
+`ViewManager.open_find`, with the shown register's account and filter text (#512);
+Ctrl+Shift+F (**Edit → Find in All Accounts…**, `app.find-transactions`) opens it on
+every register. It searches through `engine.transaction_query` (see valuation and
+reporting) and opens a found split's register when a row is activated. Its **Replace**
+section previews into `ReplaceDialog`; the browser's Find view has the same section,
+and a register's **Find…** button opens that view on its account. Closing a register with unsaved typing asks first; opening another book
 closes every tab, because tabs name the old book's accounts. Each book's tabs are
 remembered in `views.ini` (section `open-tabs`, keyed by a digest of the book path)
 and restored behind the Dashboard, skipping deleted accounts and scenarios. Only the

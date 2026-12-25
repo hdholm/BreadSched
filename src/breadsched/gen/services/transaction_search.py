@@ -30,6 +30,7 @@ __all__ = [
     "FoundLeg",
     "FoundSplit",
     "find_transactions",
+    "query_errors",
 ]
 
 
@@ -166,7 +167,7 @@ def _legs(db: DbSQLite, rows: list[QueryRow]) -> dict[str, tuple[FoundLeg, ...]]
     }
 
 
-def _errors(db: DbSQLite, query: TransactionQuery) -> list[ServiceError]:
+def query_errors(db: DbSQLite, query: TransactionQuery) -> list[ServiceError]:
     found = []
     if query.direction not in DIRECTIONS:
         found.append(ServiceError("find.direction.invalid", ("direction",)))
@@ -190,7 +191,7 @@ def _errors(db: DbSQLite, query: TransactionQuery) -> list[ServiceError]:
 
 def find_transactions(db: DbSQLite, query: TransactionQuery) -> ServiceResult[FindResult]:
     """The splits ``query`` finds, grouped, with per-currency totals; never writes."""
-    errors = _errors(db, query)
+    errors = query_errors(db, query)
     if errors:
         return ServiceResult.failure(*errors)
     result = run_query(db, query)

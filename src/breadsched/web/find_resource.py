@@ -1,24 +1,35 @@
-"""``GET /api/find``: transactions across the book, sorted, grouped, totalled (#382).
+"""``GET /api/find``: transactions across the book, sorted, grouped, totalled (#382),
+and ``POST /api/replace/preview`` and ``/api/replace``: find and replace (#512).
 
 Query fields are parsed by ``QueryParams``; the search, groups, and totals are the
 book server's ``find`` (``services.transaction_search``), which the desktop's Find
 Transactions window and the command line's ``find`` also use. A query that cannot
 run is a 400 with the service's code naming the problem.
+
+A replacement names its transactions by ``search``, the same query string
+``/api/find`` takes, so both read the criteria alike. The preview lists every change;
+applying sends back those chosen, each with the text it was shown to replace. The
+rules and the whole write are ``services.transaction_replace``'s.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
+from ..api.fields import text_field
 from ..gen.engine.transaction_query import DIRECTIONS, GROUPINGS, SORTS, TransactionQuery
 from ..gen.lib import Money
+from ..gen.services import ServiceError
+from ..gen.services.transaction_replace import ReplaceChoice, ReplaceRequest, ReplaceTransactions
 from ..gen.services.transaction_search import FindResult
+from ..presentation import service_error_message
 
 if TYPE_CHECKING:
     from .context import Api
     from .resources import QueryParams
 
-__all__ = ["find", "find_json"]
+__all__ = ["find", "find_json", "replace_apply", "replace_preview"]
 
 
 def _amount(value: Money) -> str:
@@ -84,7 +95,7 @@ def find_json(result: FindResult) -> dict[str, object]:
     }
 
 
-def find(api: Api, query: QueryParams) -> dict[str, object]:
+def _criteria(query: QueryParams) -> TransactionQuery:
     request = TransactionQuery(
         text=query.text("text") or "",
         accounts=query.texts("account"),
@@ -104,4 +115,73 @@ def find(api: Api, query: QueryParams) -> dict[str, object]:
         subtotals=query.texts("subtotal"),
     )
     query.finish()
-    return find_json(api.book.find(request))
+    return request
+
+
+def find(api: Api, query: QueryParams) -> dict[str, object]:
+    return find_json(api.book.find(_criteria(query)))
+
+
+def _flag(payload: Mapping[str, Any], name: str) -> bool:
+    value = payload.get(name, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be true or false")
+    return value
+
+
+def _replacement(payload: Mapping[str, Any]) -> ReplaceRequest:
+    from .resources import QueryError, QueryParams
+
+    try:
+        query = _criteria(QueryParams(text_field(payload, "search")))
+    except QueryError as exc:
+        raise ValueError(f"search cannot be read ({exc.code}: {', '.join(exc.fields)})") from None
+    return ReplaceRequest(
+        query=query,
+        field=text_field(payload, "field") or "",
+        find=text_field(payload, "find") or "",
+        replacement=text_field(payload, "replacement") or "",
+        match_case=_flag(payload, "match_case"),
+        whole=_flag(payload, "whole"),
+    )
+
+
+def replace_preview(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
+    """Every change the replacement would make; one that cannot be made says why."""
+    preview = api.book.preview_replacements(_replacement(payload))
+    return {
+        "changes": [
+            {
+                "transaction": change.transaction,
+                "split": change.split,
+                "date": change.date.isoformat(),
+                "description": change.description,
+                "account_name": change.account_name,
+                "amount": _amount(change.amount),
+                "currency": change.currency,
+                "before": change.before,
+                "after": change.after,
+                "problem": (
+                    service_error_message(ServiceError(change.problem)) if change.problem else None
+                ),
+            }
+            for change in preview.changes
+        ]
+    }
+
+
+def replace_apply(api: Api, payload: Mapping[str, Any]) -> dict[str, object]:
+    """Make the chosen changes as one write, or none of them."""
+    raw = payload.get("choices")
+    if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
+        raise ValueError("choices must be a list of objects")
+    choices = tuple(
+        ReplaceChoice(
+            text_field(item, "transaction") or "",
+            text_field(item, "split") or "",
+            text_field(item, "before") or "",
+        )
+        for item in raw
+    )
+    done = api.book.replace_transactions(ReplaceTransactions(_replacement(payload), choices))
+    return {"changes": done.changes, "transactions": done.transactions}

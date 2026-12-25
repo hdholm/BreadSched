@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 
+from ..db.base import DbTxn
 from ..db.sqlite import DbSQLite
 from ..engine import fsa_claims, investment
 from ..engine.currency import reporting_currency_handle
@@ -259,6 +260,16 @@ def build_transaction(
     return ServiceResult.success(candidate)
 
 
+def ensure_currency(db: DbSQLite, transaction: Transaction, txn: DbTxn) -> None:
+    """Store the default currency when ``transaction`` is the first to name it."""
+    if (
+        transaction.currency == DEFAULT_CURRENCY_HANDLE
+        and db.get_commodity(DEFAULT_CURRENCY_HANDLE) is None
+    ):
+        db.add_commodity(Commodity.from_dict(DEFAULT_CURRENCY.serialize()), txn)
+        db.set_metadata("default_currency", DEFAULT_CURRENCY_HANDLE, txn)
+
+
 def save_transaction(
     db: DbSQLite,
     request: SaveTransaction,
@@ -282,12 +293,7 @@ def save_transaction(
 
     try:
         with db.transaction(f"{action} {candidate.description}") as txn:
-            if (
-                candidate.currency == DEFAULT_CURRENCY_HANDLE
-                and db.get_commodity(DEFAULT_CURRENCY_HANDLE) is None
-            ):
-                db.add_commodity(Commodity.from_dict(DEFAULT_CURRENCY.serialize()), txn)
-                db.set_metadata("default_currency", DEFAULT_CURRENCY_HANDLE, txn)
+            ensure_currency(db, candidate, txn)
             if request.existing_handle is None:
                 db.add_transaction(candidate, txn)
             else:

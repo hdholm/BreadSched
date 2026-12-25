@@ -113,6 +113,8 @@ select, input, button.action {
 button.action { cursor: pointer; }
 button.action:hover { border-color: var(--accent); color: var(--accent); }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.action.primary:hover { color: #fff; }
+.replace-changes { margin-top: 12px; }
 .shortfall { background: #fdecea; }
 .hidden { display: none; }
 .print-only { display: none; }

@@ -344,9 +344,11 @@ anywhere else; use **Attach file**, or the desktop, for those.
 unlinks a document without deleting the file. A document linked in GnuCash can only
 be opened. See [Tags and linked documents](../USER_GUIDE.md#tags-and-linked-documents).
 
-## Find transactions
+## Find and replace
 
-**Find** searches every register with the same choices as the desktop: text,
+**Find** searches every register with the same choices as the desktop; **Find…** in a
+register's toolbar opens it on that account alone, with what its filter holds, and you
+can choose more accounts, or none for all. The choices are text,
 accounts (choose several with Ctrl or Shift; none searches all, with their
 subaccounts), dates, an exact amount or a range (either direction), money in or
 out, a tag, the sort, and **Subtotal by** account, month, year, tag, description, or
@@ -354,8 +356,13 @@ notes, with two **Then by** choices to nest groups inside it. Each group ends wi
 its subtotal and the last line is the total, per currency. Each transaction shows
 all its legs, the ones found in **Amount** and the rest in **Other legs**. Choose a
 leg's account, or double-click its row, to open that register on the transaction. **Print…** prints the result alone, as the Transaction detail
-report. See
-[Find transactions](../USER_GUIDE.md#find-transactions).
+report.
+
+Open **Replace** to change the description, notes, memo, tag, or account of what the
+choices find. **List changes** shows each change before and after, and changes nothing;
+uncheck any you do not want, then **Replace checked** makes the rest together. One that
+cannot be made says why. See
+[Find and replace](../USER_GUIDE.md#find-and-replace).
 
 ## Reconcile a statement
 
