@@ -100,6 +100,10 @@ class TestFillTrade:
         assert filled.price == Decimal("27.5")
         assert filled.amount == Decimal("110.00")
 
+    def test_a_cleared_amount_is_worked_out_again(self):
+        assert self._fill("4", "27.5", None, "amount").amount == Decimal("110.00")
+        assert self._fill("4", None, None, "amount").amount is None
+
     def test_an_amount_with_only_a_price_gives_shares_to_the_share_unit(self):
         filled = self._fill(None, "30", "100", "amount")
         assert filled.shares == Decimal("3.333")
@@ -463,6 +467,168 @@ class TestSecuritySheet:
         assert sheet.enter(), sheet.message
         saved = next(t for t in db.iter_transactions() if t.description == "Buy with fee")
         assert saved.split_for(account.handle).quantity == Money(2)
+
+
+def _other_fund(db, book, commodity=None):
+    """A second security account: another fund, or with ``commodity`` the same one."""
+    fund = Commodity(namespace="FUND", mnemonic="OTHER", fullname="Other fund", fraction=1000)
+    account = Account(
+        name="Other Fund",
+        atype=AccountType.INVESTMENT,
+        parent=book.assets,
+        commodity=commodity or fund.handle,
+        commodity_scu=1000,
+    )
+    with db.transaction("Other fund") as txn:
+        if commodity is None:
+            db.add_commodity(fund, txn)
+        db.add_account(account, txn)
+    return account
+
+
+def _line(sheet, line, column, text):
+    sheet.cursor = sheet.header_index() + 1 + line
+    _type(sheet, column, text)
+
+
+def _exchange(sheet, transfer="Assets:Other Fund"):
+    """Two shares sold for 100.00 into another account, typed on one line."""
+    sheet.to_blank()
+    _type(sheet, "description", "Exchange")
+    _type(sheet, "transfer", transfer)
+    _type(sheet, "shares", "2")
+    _type(sheet, "decrease", "100")
+
+
+def _saved(db, description="Exchange"):
+    return next(t for t in db.iter_transactions() if t.description == description)
+
+
+class TestExchangeBetweenSecurities:
+    def test_a_two_split_exchange_asks_for_the_other_funds_shares(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        other = _other_fund(db, book)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        before = [t.serialize() for t in db.iter_transactions()]
+        _exchange(sheet)
+        assert not sheet.enter()
+        assert [t.serialize() for t in db.iter_transactions()] == before
+        assert sheet.draft.expanded and "Assets:Other Fund" in sheet.message
+        assert (sheet.rows[sheet.cursor].line, sheet.column) == (1, "shares")
+        _type(sheet, "shares", "4")
+        assert sheet.draft.lines[1].price == "25.00"
+        assert sheet.enter(), sheet.message
+        saved = _saved(db)
+        mine, theirs = saved.split_for(account.handle), saved.split_for(other.handle)
+        assert (mine.value, mine.quantity) == (Money(-100), Money(-2))
+        assert (theirs.value, theirs.quantity) == (Money(100), Money(4))
+
+    def test_a_purchase_from_cash_asks_for_the_shares_bought(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        sheet = RegisterSheet(db, book.checking, today=date(2026, 4, 1))
+        sheet.to_blank()
+        _type(sheet, "description", "Buy from cash")
+        _type(sheet, "transfer", "Assets:VTTHX")
+        _type(sheet, "decrease", "100")
+        assert not sheet.enter()
+        assert (sheet.rows[sheet.cursor].line, sheet.column) == (1, "shares")
+        _type(sheet, "shares", "4")
+        assert sheet.enter(), sheet.message
+        assert _saved(db, "Buy from cash").split_for(account.handle).quantity == Money(4)
+
+    def test_moving_one_security_between_accounts_needs_its_shares_once(self, db, book):
+        account, fund, _usd = _imported(db, book)
+        other = _other_fund(db, book, fund.handle)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        _exchange(sheet)
+        assert sheet.enter(), sheet.message
+        saved = _saved(db)
+        assert saved.split_for(other.handle).quantity == Money(2)
+        # Changing the shares later moves both sides.
+        sheet.move_to(_row(sheet, "Exchange"))
+        _type(sheet, "shares", "2.5")
+        sheet.answer_trade("price")
+        assert sheet.enter(), sheet.message
+        saved = _saved(db)
+        assert saved.split_for(account.handle).quantity == Money("-2.5")
+        assert saved.split_for(other.handle).quantity == Money("2.5")
+
+    def test_a_cleared_sell_amount_is_worked_out_again_under_sell(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        _exchange(sheet, "Assets:Checking")
+        _type(sheet, "decrease", "")
+        assert (sheet.draft.increase, sheet.draft.decrease) == ("", "100.00")
+        assert sheet.trade_question is None
+
+    def test_a_cleared_sell_line_fills_under_sell_whatever_is_retyped(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        other = _other_fund(db, book)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        _exchange(sheet)
+        assert not sheet.enter()
+        _type(sheet, "shares", "4")
+        for column in ("price", "decrease", "shares"):
+            _line(sheet, 0, column, "")
+        assert sheet.draft.lines[0].decrease == ""
+        _line(sheet, 0, "shares", "2")
+        _line(sheet, 0, "price", "50")
+        line = sheet.draft.lines[0]
+        assert (line.increase, line.decrease) == ("", "100.00")
+        assert sheet.enter(), sheet.message
+        assert _saved(db).split_for(other.handle).quantity == Money(4)
+
+    def test_a_line_with_no_amount_yet_fills_the_side_that_balances(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        _other_fund(db, book)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        sheet.to_blank()
+        _type(sheet, "description", "Exchange")
+        assert sheet.toggle_split()
+        _line(sheet, 1, "transfer", "Assets:Other Fund")
+        _line(sheet, 1, "shares", "4")
+        _line(sheet, 1, "price", "25")
+        assert sheet.draft.lines[1].increase == "100.00"  # nothing to balance: a purchase
+        _line(sheet, 0, "shares", "2")
+        _line(sheet, 0, "price", "50")
+        assert sheet.draft.lines[0].decrease == "100.00"
+        assert sheet.enter(), sheet.message
+        assert _saved(db).split_for(account.handle).quantity == Money(-2)
+
+    def test_opening_a_stored_exchange_keeps_both_sides_shares(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        other = _other_fund(db, book)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        _exchange(sheet)
+        assert not sheet.enter()
+        _type(sheet, "shares", "4")
+        assert sheet.enter(), sheet.message
+        sheet.move_to(_row(sheet, "Exchange"))
+        assert not sheet.draft.expanded and sheet.toggle_split()
+        assert (sheet.draft.lines[1].shares, sheet.draft.lines[1].price) == ("4", "25.00")
+        _line(sheet, 0, "description", "Out")
+        assert sheet.enter(), sheet.message
+        assert _saved(db).split_for(other.handle).quantity == Money(4)
+
+    def test_changing_a_stored_exchanges_amount_asks_for_the_other_shares(self, db, book):
+        account, _fund_, _usd = _imported(db, book)
+        other = _other_fund(db, book)
+        sheet = RegisterSheet(db, account.handle, today=date(2026, 4, 1))
+        _exchange(sheet)
+        assert not sheet.enter()
+        _type(sheet, "shares", "4")
+        assert sheet.enter(), sheet.message
+        sheet.move_to(_row(sheet, "Exchange"))
+        _type(sheet, "decrease", "120")
+        sheet.answer_trade("price")
+        assert not sheet.enter()
+        assert (sheet.rows[sheet.cursor].line, sheet.column) == (1, "shares")
+        assert sheet.draft.lines[1].shares == ""
+        assert _saved(db).split_for(other.handle).value == Money(100)
+        _type(sheet, "shares", "5")
+        assert sheet.enter(), sheet.message
+        theirs = _saved(db).split_for(other.handle)
+        assert (theirs.value, theirs.quantity) == (Money(120), Money(5))
 
 
 # ------------------------------------------------------------------ the footer

@@ -8,6 +8,16 @@ GitHub releases.
 
 ## Unreleased
 
+- **An exchange between two funds can be saved.** Moving money from one security to
+  another, typed on one line of a register, was refused for want of the other fund's
+  shares with nowhere to type them. The entry now opens into its splits with the
+  cursor on that fund's **Shares**; so does a purchase typed in a cash register.
+  Moving shares of the same security between two accounts takes them once. Clearing
+  an amount beside shares and a price works it out again, and in the column it was
+  in: a cleared **Sell** came back under **Buy**, leaving the splits out of balance.
+  Showing the splits of a saved exchange keeps the other fund's shares. On the
+  desktop and in the browser.
+
 ## 2026.12.24.0
 
 The twenty-first beta, published as a GitHub pre-release; its Windows installer and

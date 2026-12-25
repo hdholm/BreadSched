@@ -608,11 +608,20 @@ cell: shares and a price give the amount (to the cent), shares and an amount giv
 the price, and a price and an amount give the shares (to the fraction of a share
 the account records). When all three are already filled, changing one asks which of
 the other two should change to match, or **Cancel** puts it back; nothing changes
-unasked. Shares are entered as a number
+unasked. Clearing the amount works it out again from the shares and price, in the same
+column. Shares are entered as a number
 of shares; whether they are bought or sold follows the amount's column. A
 transaction needs its shares: without them it is not saved, and the cursor moves
 to **Shares**. A share split, which changes shares with no amount, shows its shares
 and no price.
+
+To exchange one fund for another, enter the sale in the first fund's register with the
+second fund as its transfer account, and press Enter: the entry opens into its splits
+with the cursor on the second fund's **Shares**. Type the shares received (their price
+is worked out) and press Enter again. Both lines must have the same amount, one under
+**Sell** and one under **Buy**; a cent's difference from a rounded price is corrected
+by typing the amount. If the second account holds the same fund, its shares are filled
+in for you and the first Enter saves.
 
 In the transaction editor, a split in such an account takes **Shares** and
 **Price** on its line, as in the register; any two of shares, price, and amount

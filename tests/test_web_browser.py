@@ -1655,6 +1655,62 @@ def test_a_security_register_shows_and_takes_shares(page, served):
     assert sorted(t.handle for t in db.iter_transactions()) == before
 
 
+def test_an_exchange_between_funds_takes_both_funds_shares(page, served):
+    """The other fund's shares are asked for on its split line, and a cleared Sell
+    amount is worked out again under Sell, so an exchange can be saved."""
+    from breadsched.gen.lib import Account, AccountType, Commodity, Money
+
+    db, httpd = served
+    account, _cash = _add_fund(db)
+    fund = Commodity(namespace="FUND", mnemonic="OTHER", fullname="Other fund", fraction=1000)
+    other = Account(
+        name="Other Fund",
+        atype=AccountType.INVESTMENT,
+        parent=account.parent,
+        commodity=fund.handle,
+        commodity_scu=1000,
+    )
+    with db.transaction("Other fund") as txn:
+        db.add_commodity(fund, txn)
+        db.add_account(other, txn)
+    page.goto("about:blank")
+    page.goto(f"http://127.0.0.1:{httpd.server_port}/#token={httpd.token}")
+    _open_register(page)
+    page.locator("select").first.select_option(account.handle)
+    page.wait_for_selector("th:has-text('Shares Held')")
+
+    _blank(page, "description").fill("Exchange")
+    _blank(page, "transfer account").select_option(other.handle)
+    _blank(page, "shares").fill("2")
+    sell = page.locator("tr.entry-row [aria-label='New transaction sell']").first
+    sell.fill("100")
+    sell.press("Enter")
+    page.wait_for_selector("text=on its split line.")
+    assert not any(t.description == "Exchange" for t in db.iter_transactions())
+    theirs = page.locator("[aria-label='New split 2 shares']")
+    theirs.fill("4")
+    theirs.press("Tab")
+
+    sold = page.locator("[aria-label='New split 1 sell']")
+    sold.fill("")
+    sold.press("Tab")
+    page.wait_for_function(
+        "() => document.querySelector(\"[aria-label='New split 1 sell']\").value === '100.00'"
+    )
+    assert page.locator("[aria-label='New split 1 buy']").input_value() == ""
+    sold.press("Enter")
+    page.wait_for_selector("text=Posted Exchange.")
+    saved = next(t for t in db.iter_transactions() if t.description == "Exchange")
+    assert saved.split_for(account.handle).quantity == Money(-2)
+    assert saved.split_for(other.handle).quantity == Money(4)
+
+    # Opening the stored exchange's splits keeps the other fund's shares.
+    page.locator("tr:has-text('Exchange')").first.click()
+    page.locator("tr.entry-row").get_by_role("button", name="Split").first.click()
+    page.wait_for_selector("[aria-label='Edited split 2 shares']")
+    assert page.locator("[aria-label='Edited split 2 shares']").input_value() == "4"
+
+
 def test_a_cash_register_shows_a_security_leg_and_asks_which_value_changes(page, served):
     """#407: the checking register shows a purchase's shares and price, and changing
     one of three filled values asks which other changes."""

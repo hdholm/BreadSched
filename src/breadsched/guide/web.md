@@ -314,7 +314,9 @@ is no price yet. Type any two of shares, price, and amount and the third is fill
 in when you leave the field, as in the
 [desktop register](desktop.md#shares-in-an-investment-register); when all three are
 already filled, changing one asks which of the other two to change, or **Cancel**
-puts it back. A purchase or sale is not saved without its shares. A cash register a
+puts it back. A purchase or sale is not saved without its shares; an exchange for
+another fund opens its splits at that fund's shares when you save, as on the desktop.
+A cash register a
 security has moved through shows **Shares** and **Price** for its security legs, and
 a split line in a security takes them there; choosing a security for a split line
 adds the columns.

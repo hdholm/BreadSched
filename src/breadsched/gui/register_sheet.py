@@ -850,6 +850,18 @@ class RegisterSheet(SplitEntry):
             ]
             draft.expanded = True
             self.column = "description"
+            stored = next(
+                (split for split in getattr(draft.source, "splits", ()) if split.handle == other),
+                None,
+            )
+            if (
+                stored is not None
+                and stored.account in self.security_accounts
+                and self.account_names.get(draft.transfer) == stored.account
+                and (amount or Money(0)) == -stored.value
+            ):
+                # Unchanged, the other side keeps the shares it was saved with.
+                self._load_trade(draft.lines[1], stored)
             self._rebuild()
             self.cursor = self.header_index() + 1
             return True
@@ -1158,6 +1170,8 @@ class RegisterSheet(SplitEntry):
         try:
             saved = self._save_transaction(when, description, currency, splits)
         except ApiError as error:
+            if self._ask_other_shares(error, splits):
+                return False
             return self._fail(str(error))
         finally:
             self.saving = False
@@ -1194,6 +1208,26 @@ class RegisterSheet(SplitEntry):
         self.reload(keep_cursor=False, changed=changed)
         if draft.source is not None:
             self.select_transaction(draft.source.handle)
+        return True
+
+    def _ask_other_shares(self, error: ApiError, splits) -> bool:
+        """Open the splits at the other account's Shares when only they are missing.
+
+        A two-split entry has one Shares cell, for this register's account. When its
+        transfer account holds another security (or this register holds cash), that
+        account's shares can only be typed on its own split line.
+        """
+        if self.draft.expanded or error.code not in (
+            "transaction.quantity.required",
+            "transaction.quantity.conversion",
+        ):
+            return False
+        other = splits[1].account
+        if other not in self.security_accounts:
+            return False
+        self.draft.transfer = self._name(other)
+        self._toggle_split()
+        self._fail(f"Enter the shares for {self._name(other)} on its split line.", "shares", 1)
         return True
 
     def _save_transaction(self, when, description: str, currency: str, splits):

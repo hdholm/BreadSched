@@ -730,7 +730,14 @@ parallel transaction models:
   (a share split) keep their own sign, and shares left as loaded keep the stored
   quantity exactly. Split lines in a security take shares the same way. A buy or
   sell without shares is refused at the Shares cell before the service, which
-  also requires them. The footer is `presentation.register_share_summary`: shares
+  also requires them. A two-split entry has one Shares cell, so when the service
+  refuses it for the transfer account's missing quantity
+  (`transaction.quantity.required` or `.conversion`), both registers open the splits
+  at that line's Shares; between two accounts of one security the service itself
+  gives the other side the opposite quantity (`transactions._with_moved_shares`). An
+  amount worked out where none stands goes under Sell for negative shares, else in
+  the column a cleared amount stood in, else in the one that balances the other
+  split lines, else under Buy. The footer is `presentation.register_share_summary`: shares
   held and their market value with the quote's date and source, or "no quote" and
   the ledger amount, never an unquoted conversion. The transaction editor's
   split grid takes shares and price on a security's line the same way.
