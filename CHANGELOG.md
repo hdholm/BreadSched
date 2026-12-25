@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.25.0
+
+The twenty-second beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are still not code-signed, so check them against `SHA256SUMS`. Books
+stay at native schema 16, so 2026.12.24.0 still opens a book this version has used.
+
 - **Find and replace, in one register or all.** Ctrl+F now opens the one Find window,
   starting with the register you are in; choose more accounts, or all, to widen it (the
   register keeps its filter box). **Replace** (Ctrl+H) changes the description, notes,
