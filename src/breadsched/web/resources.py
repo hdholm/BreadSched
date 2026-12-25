@@ -41,7 +41,7 @@ from .entry_input_resource import (
     entry_trade,
 )
 from .expense_resource import expense_report
-from .find_resource import find
+from .find_resource import find, replace_apply, replace_preview
 from .fsa_claim_resource import (
     fsa_claim_close,
     fsa_claim_delete,
@@ -306,6 +306,8 @@ from .v1_resource import (
     register_view_get,
     reimbursement_proposals_accept,
     reimbursement_proposals_get,
+    replacements_post,
+    replacements_preview_post,
     reporting_currency_get,
     review_claim_v1,
     review_detail_get,
@@ -700,6 +702,8 @@ POST_ROUTES: dict[str, PostRoute] = {
     "/api/transaction/attachment/remove": transaction_attachment_remove,
     "/api/transaction/attachment/relink": transaction_attachment_relink,
     "/api/register/entry": register_entry_save,
+    "/api/replace/preview": replace_preview,
+    "/api/replace": replace_apply,
     "/api/register/cleared": register_cleared_toggle,
     "/api/savings-goal/save": savings_goal_save,
     "/api/savings-goal/allocate": savings_goal_allocate,
@@ -921,6 +925,8 @@ V1_ROUTES: tuple[tuple[str, str, Callable[..., object]], ...] = (
     ("GET", "/dashboard/settings/defaults", dashboard_defaults_get),
     ("PATCH", "/dashboard/settings", dashboard_settings_patch),
     ("POST", "/find", find_post),
+    ("POST", "/replacements/preview", replacements_preview_post),
+    ("POST", "/replacements", replacements_post),
     ("GET", "/commodities", commodities_get),
     ("GET", "/transaction-editor", transaction_editor_get),
     ("POST", "/plan/cell", plan_cell_v1),

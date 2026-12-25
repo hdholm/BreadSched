@@ -2000,6 +2000,41 @@ def test_find_reads_alike(target, book):
     assert db.summary() == before
 
 
+def test_find_and_replace_works_alike(target, book):
+    """#512: the preview and the chosen changes travel alike, and write once."""
+    from breadsched.gen.engine.transaction_query import TransactionQuery
+    from breadsched.gen.services.transaction_replace import (
+        ReplaceChoice,
+        ReplaceRequest,
+        ReplaceTransactions,
+        preview_replacements,
+    )
+
+    api, db = target.api, target.db
+    with db.transaction("Shop") as txn:
+        for day in (3, 9):
+            db.add_transaction(
+                Transaction.simple(
+                    date(2026, 3, day), f"Shop {day}", book.groceries, book.checking, "12.50"
+                ),
+                txn,
+            )
+    request = ReplaceRequest(
+        TransactionQuery(text="shop"), "account", book.groceries, book.rent, match_case=True
+    )
+    preview = api.preview_replacements(request)
+    assert preview == preview_replacements(db, request).value
+    assert len(preview.changes) == 2
+    first = preview.changes[0]
+    choice = ReplaceChoice(first.transaction, first.split, first.before)
+    done = api.replace_transactions(ReplaceTransactions(request, (choice,)))
+    assert (done.changes, done.transactions) == (1, 1)
+    assert len(api.preview_replacements(request).changes) == 1
+    with pytest.raises(ApiError) as refused:
+        api.replace_transactions(ReplaceTransactions(request, (choice,)))
+    assert (refused.value.status, refused.value.code) == (400, "replace.changed")
+
+
 def test_the_schedules_page_reads_alike(target, book):
     """#358: the browser's Schedules page reads one view through the server."""
     from breadsched.api.typed_codec import to_data

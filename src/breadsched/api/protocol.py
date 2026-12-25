@@ -195,6 +195,12 @@ from ..gen.services.security_prices import SavedSecurityPrice, SaveSecurityPrice
 from ..gen.services.setup import AppliedSetup, ApplySetup
 from ..gen.services.tax import SetTaxMarks, TaxMarks
 from ..gen.services.transaction_editing import TransactionEditorView
+from ..gen.services.transaction_replace import (
+    ReplacedTransactions,
+    ReplacePreview,
+    ReplaceRequest,
+    ReplaceTransactions,
+)
 from ..gen.services.transaction_search import FindResult
 
 __all__ = ["BookApi", "Change", "Listener"]
@@ -1090,6 +1096,14 @@ class BookApi(Protocol):
 
     def find(self, query: TransactionQuery) -> FindResult:
         """Splits across the book that match ``query``, grouped, with totals (#382)."""
+        ...
+
+    def preview_replacements(self, request: ReplaceRequest) -> ReplacePreview:
+        """Every change a find and replace would make, and why any cannot be made (#512)."""
+        ...
+
+    def replace_transactions(self, request: ReplaceTransactions) -> ReplacedTransactions:
+        """Make the chosen previewed changes as one change, or none of them (#512)."""
         ...
 
     # ------------------------------------------------------------- attachments

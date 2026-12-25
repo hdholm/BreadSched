@@ -194,7 +194,8 @@ class ViewManager(Gtk.ApplicationWindow):
             ("previous-tab", lambda *_: self.step_tab(-1)),
             ("move-tab-right", lambda *_: self.shift_tab(1)),
             ("move-tab-left", lambda *_: self.shift_tab(-1)),
-            ("find", self._on_find),
+            ("find", lambda *_: self.open_find()),
+            ("replace", lambda *_: self.open_find(replacing=True)),
         ):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
@@ -209,6 +210,7 @@ class ViewManager(Gtk.ApplicationWindow):
             application.set_accels_for_action("win.move-tab-right", ["<Shift><Control>Page_Down"])
             application.set_accels_for_action("win.move-tab-left", ["<Shift><Control>Page_Up"])
             application.set_accels_for_action("win.find", ["<Control>f"])
+            application.set_accels_for_action("win.replace", ["<Control>h"])
 
     # ----------------------------------------------------------------- chrome
 
@@ -1307,14 +1309,21 @@ class ViewManager(Gtk.ApplicationWindow):
             return self._views.get("register")
         return None
 
-    def _on_find(self, *_args) -> None:
-        """Ctrl+F: the shown register's filter, the one search a view has."""
+    def open_find(self, *, replacing: bool = False):
+        """Ctrl+F and Ctrl+H: the one Find and replace window, starting with the shown
+        register's account and what its filter holds; from another view, every
+        account (#512)."""
+        application = self.get_application()
+        if application is None:
+            return None
         register = self.shown_register()
         entry = getattr(register, "filter_entry", None)
-        if entry is not None:
-            # A tab's own request to focus its cursor's cell is overtaken.
-            register.cancel_focus_entry()
-            entry.grab_focus()
+        return application.on_find_transactions(
+            window=self,
+            account=getattr(register, "account_handle", None),
+            text=entry.get_text() if entry is not None else "",
+            replacing=replacing,
+        )
 
     @property
     def tabs(self) -> list[tuple[str, str]]:

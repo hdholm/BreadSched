@@ -1065,11 +1065,12 @@ Reconciling imported GnuCash transactions is safe: re-import keeps their Reconci
 state and holds any GnuCash change to them for review. See
 [Review GnuCash changes to reconciled transactions](#review-gnucash-changes-to-reconciled-transactions).
 
-### Find transactions
+### Find and replace
 
-A register's filter searches one account. **Find transactions** searches every
-register ([desktop](guide/desktop.md#find-transactions),
-[browser](guide/web.md#find-transactions)), and is the basis for simple
+A register's filter narrows the register you are in. **Find** searches one register or
+all of them ([desktop](guide/desktop.md#find-and-replace),
+[browser](guide/web.md#find-and-replace)): opened from a register it starts with that
+account, and you can widen it. It can replace what it finds, and is the basis for simple
 reports: every split in an account over a period, sorted and totalled, or every
 split matching other choices, with subtotals.
 
@@ -1098,6 +1099,32 @@ in the total. Totals are kept per currency and never converted.
 **As a report.** The result prints, groups and subtotals included. On the desktop,
 **Reports → Transaction Detail…** opens the same window as the Transaction Detail
 report.
+
+**Replacing.** A replacement changes one thing in the transactions found:
+
+- A **description** or **notes**: the text found, or the whole field when it contains
+  the text.
+- A **memo**: only in the splits that match, so choose an account to leave the other
+  legs' memos alone.
+- A **tag**: renamed, merged into a tag the transaction already has, removed (replace
+  with nothing), or added (find nothing).
+- An **account**: every matching split in one account moves to another, to
+  recategorize a payee, say. It keeps its amount, shares, memo, and planning purpose.
+  This changes both accounts' balances and every report, budget, and plan that reads them.
+
+Dates, amounts, and shares are never replaced. You first see a list of every change,
+before and after, and choose which to make; they are then made together as one change,
+which **Undo** puts back, or not at all. If a listed transaction was changed
+meanwhile, nothing is replaced and you are asked to list the changes again.
+
+Some changes are listed but cannot be made, each with its reason:
+
+- A **reconciled** split does not move to another account, because it was agreed with a
+  statement. Its description, notes, memo, and tags can still change.
+- A split moves only between accounts that hold the same commodity: shares never
+  become another fund or cash.
+- A transaction cannot end up with a single account, or without a description.
+- An entry BreadSched keeps for a receivable is changed from the receivable.
 
 ## Scheduled activity
 

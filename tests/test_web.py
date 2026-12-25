@@ -4149,6 +4149,61 @@ class TestFindApi:
         assert keys["2026-03"] == "1134.25" and keys["2026-04"] == "42.10"
         assert monthly["totals"]["USD"] == "1176.35"
 
+    def _refused(self, client, path, payload):
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            client.post(path, payload)
+        return caught.value.code, json.loads(caught.value.read())["error"]
+
+    def test_replacing_lists_changes_then_makes_the_chosen_ones(self, found):
+        """#512: the preview writes nothing; the chosen changes are made together."""
+        client, _groceries = found
+        db = client.database
+
+        def described():
+            return sorted(item.description for item in db.iter_transactions())
+
+        before = described()
+        request = {
+            "search": "text=grocer&start=2026-03-01&end=2026-03-01",
+            "field": "description",
+            "find": "corner",
+            "replacement": "Village",
+        }
+        status, payload = client.post("/api/replace/preview", request)
+        assert status == 200 and described() == before
+        [change] = payload["changes"]
+        assert (change["before"], change["after"]) == ("Corner grocer", "Village grocer")
+        assert (change["date"], change["problem"]) == ("2026-03-01", None)
+        choice = {key: change[key] for key in ("transaction", "split", "before")}
+        stale = {**choice, "before": "Something else"}
+        status, error = self._refused(client, "/api/replace", {**request, "choices": [stale]})
+        assert status == 400 and "list them again" in error
+        assert described() == before
+        status, done = client.post("/api/replace", {**request, "choices": [choice]})
+        assert (status, done) == (200, {"changes": 1, "transactions": 1})
+        assert "Village grocer" in described()
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"field": "amount"},
+            {"find": ""},
+            {"find": 7},
+            {"whole": "yes"},
+            {"search": "colour=red"},
+            {"choices": []},
+            {"choices": "all"},
+        ],
+    )
+    def test_a_replacement_that_cannot_run_is_refused(self, found, bad):
+        client, _groceries = found
+        before = [item.serialize() for item in client.database.iter_transactions()]
+        request = {"search": "", "field": "description", "find": "o", "replacement": "x"}
+        path = "/api/replace" if "choices" in bad else "/api/replace/preview"
+        status, error = self._refused(client, path, {**request, **bad})
+        assert status == 400 and error
+        assert [item.serialize() for item in client.database.iter_transactions()] == before
+
     def test_several_accounts_and_nested_subtotals(self, found):
         """#408: accounts repeat, and subtotals nest in the order given."""
         client, groceries = found

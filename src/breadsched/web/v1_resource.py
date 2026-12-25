@@ -155,6 +155,9 @@ Resources so far, all under ``/api/v1``:
   reads only.
 * ``POST /find`` (``TransactionQuery``) – splits across the book that match, grouped,
   with per-currency totals; it reads only (#382).
+* ``POST /replacements/preview`` (``ReplaceRequest``) – every change a find and replace
+  would make, and why any cannot be made; it reads only. ``POST /replacements``
+  (``ReplaceTransactions``) makes the chosen ones as one change, or none (#512).
 * ``GET /attachments`` (``missing``, ``transaction``) – linked documents checked
   against the file system; ``POST /transactions/{handle}/attachments`` (``location``),
   ``/attachments/files`` (``path`` as the server sees it, ``copy``), ``/remove``, and
@@ -308,6 +311,10 @@ from ..gen.services.schedules import (
 from ..gen.services.security_prices import SaveSecurityPrice
 from ..gen.services.setup import ApplySetup
 from ..gen.services.tax import SetTaxMarks
+from ..gen.services.transaction_replace import (
+    ReplaceRequest,
+    ReplaceTransactions,
+)
 from .autocomplete_resource import entry_choices_request
 from .context import Api
 
@@ -359,6 +366,8 @@ __all__ = [
     "dashboard_defaults_get",
     "dashboard_settings_patch",
     "find_post",
+    "replacements_post",
+    "replacements_preview_post",
     "fsa_claim_standing_get",
     "commodities_get",
     "schedule_draft_fixed",
@@ -1788,6 +1797,14 @@ def dashboard_settings_patch(api: Api, _path: Path, body: dict[str, Any]) -> dic
 
 def find_post(api: Api, _path: Path, body: dict[str, Any]) -> dict:
     return to_data(api.book.find(from_data(TransactionQuery, body, "request")))
+
+
+def replacements_preview_post(api: Api, _path: Path, body: dict[str, Any]) -> dict:
+    return to_data(api.book.preview_replacements(from_data(ReplaceRequest, body, "request")))
+
+
+def replacements_post(api: Api, _path: Path, body: dict[str, Any]) -> dict:
+    return to_data(api.book.replace_transactions(from_data(ReplaceTransactions, body, "request")))
 
 
 @dataclass(frozen=True, slots=True)

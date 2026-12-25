@@ -17,6 +17,7 @@ import pytest
 from breadsched.gen.engine import dashboard
 from breadsched.gen.engine.ledger import balance_amount
 from breadsched.gen.engine.receivables import POSTING_NOTE, receivable_summary
+from breadsched.gen.engine.transaction_query import TransactionQuery
 from breadsched.gen.lib import Account, AccountType, Money, Transaction
 from breadsched.gen.lib.account import GnuCashAccountType
 from breadsched.gen.lib.commodity import Commodity
@@ -37,6 +38,13 @@ from breadsched.gen.services.receivables import (
     reimbursement_proposals,
     save_receivable,
     unoffered_receivable_accounts,
+)
+from breadsched.gen.services.transaction_replace import (
+    ReplaceChoice,
+    ReplaceRequest,
+    ReplaceTransactions,
+    preview_replacements,
+    replace_transactions,
 )
 from breadsched.gen.services.transactions import (
     DeleteTransaction,
@@ -252,6 +260,30 @@ def test_editing_a_linked_expense_follows_through_to_the_receivable(db, book):
     assert receivable_summary(db, receivable).owed == Money("200.00")
     assert balance_amount(db, receivable.account).value == Money("200.00")
     assert balance_amount(db, book.groceries).value == Money(0)
+
+
+def test_replacing_a_linked_expense_account_follows_through(db, book):
+    """#512: a replaced account moves the reclassification; the posting itself never moves."""
+    receivable, expense = _track(db, book)
+    [posting] = receivable.postings
+    request = ReplaceRequest(TransactionQuery(), "account", book.groceries, book.rent)
+    problems = {
+        change.transaction: change.problem
+        for change in preview_replacements(db, request).value.changes
+    }
+    assert problems == {expense[0]: None, posting: "transaction.receivable_posting"}
+    choices = {
+        change.transaction: ReplaceChoice(change.transaction, change.split, change.before)
+        for change in preview_replacements(db, request).value.changes
+    }
+    refused = replace_transactions(db, ReplaceTransactions(request, tuple(choices.values())))
+    assert [error.code for error in refused.errors] == ["transaction.receivable_posting"]
+    assert balance_amount(db, book.rent).value == Money(0)
+    assert replace_transactions(db, ReplaceTransactions(request, (choices[expense[0]],))).ok
+    # The whole cost is still owed, so neither expense keeps any of it.
+    assert balance_amount(db, book.groceries).value == Money(0)
+    assert balance_amount(db, book.rent).value == Money(0)
+    assert balance_amount(db, db.get_receivable(receivable.handle).account).value == Money("150")
 
 
 def test_an_explicit_account_must_be_a_receivable_in_the_expense_currency(db, book):

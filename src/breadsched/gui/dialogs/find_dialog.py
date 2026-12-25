@@ -1,4 +1,4 @@
-"""Find Transactions: search every register, then sort, group, and total (#382).
+"""Find and replace: search one register or all, sort, group, total, replace (#382, #512).
 
 The register's filter searches one account; this window searches the whole book
 through the book server's ``find`` (``services.transaction_search``), the same
@@ -8,9 +8,12 @@ account picks out the leg that has it; matched legs are bold with their amounts 
 the Amount column, which the totals add, and the rest are in Other legs. Subtotals
 nest in the order chosen (account, month, year, tag, description, or notes), several
 accounts can be searched at once, and the last line is the grand total, per
-currency (#408). Activating a row opens its register on that transaction.
-**Print…** prints the result; opened from the Reports menu the same window is the Transaction Detail
-report.
+currency (#408). Opened from a register (Ctrl+F) it starts with that account chosen;
+**All accounts** widens it. **Replace** names what to change in what the criteria find;
+**List changes…** opens :class:`ReplaceDialog`, where each change is shown before and
+after and nothing is written until **Replace checked**. Activating a row opens its
+register on that transaction. **Print…** prints the result; opened from the Reports
+menu the same window is the Transaction Detail report.
 """
 
 from __future__ import annotations
@@ -24,13 +27,24 @@ from ...api import ApiError
 from ...api.local import book_server
 from ...gen.engine.transaction_query import DIRECTIONS, GROUPINGS, SORTS, TransactionQuery
 from ...gen.lib import Money
+from ...gen.services import ServiceError
+from ...gen.services.transaction_replace import (
+    REPLACE_FIELDS,
+    ReplaceChange,
+    ReplaceChoice,
+    ReplacedTransactions,
+    ReplacePreview,
+    ReplaceRequest,
+    ReplaceTransactions,
+)
 from ...gen.services.transaction_search import FindResult, FoundGroup
-from ...presentation import currency_totals_text
+from ...presentation import currency_totals_text, service_error_message
 from .. import printing
 from ..gi_setup import Gio, Gtk
 from ..remote_book import OpenBook
 from ..views._base import Row, column
 from ..widgets.bounded import BoundedWindow
+from ..widgets.cells import show_status
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import (
     attach_date_keys,
@@ -41,7 +55,7 @@ from ..widgets.date_entry import (
 )
 from ..widgets.form_pages import FormGrid
 
-__all__ = ["FindDialog", "ResultLine"]
+__all__ = ["FindDialog", "ReplaceDialog", "ResultLine"]
 
 _DIRECTION_LABELS = {
     "any": "In or out",
@@ -62,6 +76,13 @@ _GROUP_LABELS = {
     "tag": "Tag",
     "description": "Description",
     "notes": "Notes",
+}
+_REPLACE_LABELS = {
+    "description": "Description",
+    "notes": "Notes",
+    "memo": "Memo",
+    "tag": "Tag",
+    "account": "Account",
 }
 #: How many subtotals can be nested.
 SUBTOTAL_LEVELS = 3
@@ -169,9 +190,12 @@ class FindDialog(BoundedWindow):
         open_transaction: Callable[[str, str], None] | None = None,
         *,
         report: bool = False,
+        account: str | None = None,
+        text: str = "",
+        replacing: bool = False,
     ) -> None:
         #: Opened from the Reports menu: the Transaction Detail report (#408).
-        self.title = "Transaction Detail" if report else "Find transactions"
+        self.title = "Transaction Detail" if report else "Find and replace"
         super().__init__(title=self.title, transient_for=parent, modal=False)
         self.db = db
         self.book = book_server(db)
@@ -266,7 +290,12 @@ class FindDialog(BoundedWindow):
             subtotals.append(Gtk.Label(label="then"))
             subtotals.append(then)
         form.add("Subtotal by", subtotals)
-        box.append(form)
+        # The criteria scroll on a short screen, so the results always show.
+        criteria_scroller = Gtk.ScrolledWindow(child=form, propagate_natural_height=True)
+        criteria_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        criteria_scroller.set_min_content_height(80)
+        box.append(criteria_scroller)
+        self._build_replace(box, records)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
         box.append(self.status)
@@ -300,10 +329,119 @@ class FindDialog(BoundedWindow):
         scroller = Gtk.ScrolledWindow(child=self.results)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_vexpand(True)
+        scroller.set_min_content_height(90)
         box.append(scroller)
 
         self.actions(box, primary=self.find_button, extra=(self.print_button,))
         self.lines: list[ResultLine] = []
+        if account is not None and account in self.account_checks:
+            # From a register: that account alone, until widened.
+            self.choose_accounts((account,))
+            self.subaccounts_check.set_active(False)
+        self.text_entry.set_text(text)
+        self.replace_section.set_expanded(replacing)
+        if replacing:
+            self.replace_find.grab_focus()
+
+    # -------------------------------------------------------------- replacing
+
+    def _build_replace(self, box: Gtk.Box, records) -> None:
+        """What to change in what is found: a folded section under the criteria."""
+        self.replace_section = Gtk.Expander(label="Replace")
+        form = FormGrid()
+        self.replace_field = bounded_dropdown([_REPLACE_LABELS[name] for name in REPLACE_FIELDS])
+        form.add("Change", self.replace_field)
+        self.replace_find = Gtk.Entry()
+        self.replace_with = Gtk.Entry()
+        # Only accounts that can hold a transaction can be moved to or from.
+        self.movable = [record for record in records if not record.account.placeholder]
+        names = [record.full_name for record in self.movable] or ["(no accounts)"]
+        self.replace_from = bounded_dropdown(names)
+        self.replace_to = bounded_dropdown(names)
+        for label, entry, picker in (
+            ("Find", self.replace_find, self.replace_from),
+            ("Replace with", self.replace_with, self.replace_to),
+        ):
+            both = Gtk.Box()
+            for widget in (entry, picker):
+                widget.set_hexpand(True)
+                widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
+                both.append(widget)
+            form.add(label, both)
+        options = Gtk.Box(spacing=12)
+        self.match_case = Gtk.CheckButton(label="Match case")
+        self.whole_field = Gtk.CheckButton(label="Replace the whole field")
+        self.whole_field.set_tooltip_text(
+            "Replace all of a field that contains the text, not only the text found"
+        )
+        self.list_button = Gtk.Button(label="List changes…", hexpand=True, halign=Gtk.Align.END)
+        self.list_button.connect("clicked", lambda *_: self.list_changes())
+        for widget in (self.match_case, self.whole_field, self.list_button):
+            options.append(widget)
+        form.add(None, options)
+        self.replace_section.set_child(form)
+        box.append(self.replace_section)
+        self.replace_field.connect("notify::selected", lambda *_: self._show_replace_field())
+        self._show_replace_field()
+
+    def _show_replace_field(self) -> None:
+        name = REPLACE_FIELDS[self.replace_field.get_selected()]
+        for entry, picker in (
+            (self.replace_find, self.replace_from),
+            (self.replace_with, self.replace_to),
+        ):
+            entry.set_visible(name != "account")
+            picker.set_visible(name == "account")
+        self.match_case.set_visible(name != "account")
+        self.whole_field.set_visible(name not in ("account", "tag"))
+        self.replace_find.set_placeholder_text("Blank adds the tag" if name == "tag" else "")
+        self.replace_with.set_placeholder_text("Blank removes what is found")
+        if name == "account":
+            chosen = self.chosen_accounts()
+            handles = [record.account.handle for record in self.movable]
+            if len(chosen) == 1 and chosen[0] in handles:
+                self.replace_from.set_selected(handles.index(chosen[0]))
+
+    def replacement(self) -> ReplaceRequest:
+        """What to replace as typed; ``ValueError`` when the criteria cannot be read."""
+        name = REPLACE_FIELDS[self.replace_field.get_selected()]
+        if name == "account":
+            find, new = (
+                self.movable[picker.get_selected()].account.handle if self.movable else ""
+                for picker in (self.replace_from, self.replace_to)
+            )
+            return ReplaceRequest(self.query(), name, find, new)
+        return ReplaceRequest(
+            self.query(),
+            name,
+            self.replace_find.get_text(),
+            self.replace_with.get_text(),
+            match_case=self.match_case.get_active(),
+            whole=name != "tag" and self.whole_field.get_active(),
+        )
+
+    def list_changes(self) -> ReplaceDialog | None:
+        """Show every change the replacement would make; None when there are none."""
+        try:
+            request = self.replacement()
+            preview = self.book.preview_replacements(request)
+        except (ApiError, ValueError) as exc:
+            show_status(self.status, f"Cannot replace: {exc}.", True)
+            return None
+        if not preview.changes:
+            show_status(self.status, "Nothing to replace in what these choices find.")
+            return None
+        dialog = ReplaceDialog(self, self.db, request, preview, replaced=self._replaced)
+        dialog.present()
+        return dialog
+
+    def _replaced(self, done: ReplacedTransactions) -> None:
+        self.find()
+        show_status(
+            self.status,
+            f"Made {done.changes} change(s) in {done.transactions} transaction(s). "
+            "Edit → Undo puts them back.",
+        )
 
     # ---------------------------------------------------------------- reading
 
@@ -426,3 +564,148 @@ class FindDialog(BoundedWindow):
             return
         if line.handle and line.transaction:
             self.open_transaction(line.handle, line.transaction)
+
+
+class ReplaceDialog(BoundedWindow):
+    """Every change a replacement would make, before and after, each with a check.
+
+    A change that cannot be made says why and cannot be checked. **Replace checked**
+    writes the checked ones as one change (one Undo), or none if any is refused.
+    """
+
+    def __init__(
+        self,
+        parent: Gtk.Window | None,
+        db: OpenBook,
+        request: ReplaceRequest,
+        preview: ReplacePreview,
+        *,
+        replaced: Callable[[ReplacedTransactions], None] | None = None,
+    ) -> None:
+        super().__init__(title="Changes to make", transient_for=parent, modal=True)
+        self.book = book_server(db)
+        self.request = request
+        self.changes = preview.changes
+        self.replaced = replaced
+        #: The changes to make, by position.
+        self.chosen = {i for i, change in enumerate(self.changes) if change.problem is None}
+        self.checks: dict[int, Gtk.CheckButton] = {}
+        self.set_default_size(960, 620)
+        box = self.frame("find")
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        box.append(self.status)
+
+        view = Gtk.ColumnView()
+        view.add_css_class("data-table")
+        view.set_show_row_separators(True)
+        view.append_column(
+            column(
+                "Make",
+                lambda row: "",
+                cell=lambda row: self._check(row[0]),
+                sort_key=lambda row: row[0] in self.chosen,
+            )
+        )
+
+        def shown(title, text, expand=False, numeric=False, sort_key=None) -> None:
+            view.append_column(
+                column(
+                    title,
+                    lambda row: text(row[1]),
+                    expand,
+                    numeric,
+                    sort_key=(lambda row: sort_key(row[1])) if sort_key else None,
+                )
+            )
+
+        shown("Date", lambda c: shown_date(c.date), sort_key=lambda c: c.date)
+        if request.field != "description":
+            shown("Description", lambda c: c.description, True)
+        if request.field != "account":
+            shown("Account", lambda c: c.account_name, True)
+        shown(
+            "Amount",
+            lambda c: c.amount.format(parens_negative=True),
+            numeric=True,
+            sort_key=lambda c: c.amount,
+        )
+        shown("Before", lambda c: c.before, True)
+        shown("After", lambda c: c.after, True)
+        shown("Cannot change", self._problem, True)
+        store = Gio.ListStore.new(Row)
+        for index, change in enumerate(self.changes):
+            store.append(Row((index, change)))
+        view.set_model(
+            Gtk.NoSelection(model=Gtk.SortListModel(model=store, sorter=view.get_sorter()))
+        )
+        scroller = Gtk.ScrolledWindow(child=view, vexpand=True)
+        scroller.set_min_content_height(200)
+        box.append(scroller)
+
+        self.all_button = Gtk.Button(label="Check all")
+        self.all_button.connect("clicked", lambda *_: self.check_all(True))
+        self.none_button = Gtk.Button(label="Check none")
+        self.none_button.connect("clicked", lambda *_: self.check_all(False))
+        self.replace_button = Gtk.Button(label="Replace checked")
+        self.replace_button.connect("clicked", lambda *_: self.apply())
+        self.actions(
+            box,
+            dismiss="Cancel",
+            primary=self.replace_button,
+            extra=(self.all_button, self.none_button),
+        )
+        self._count()
+
+    @staticmethod
+    def _problem(change: ReplaceChange) -> str:
+        return service_error_message(ServiceError(change.problem)) if change.problem else ""
+
+    def _check(self, index: int) -> Gtk.CheckButton:
+        """The check box of one change, kept so scrolling never loses its state."""
+        check = self.checks.get(index)
+        if check is None:
+            check = Gtk.CheckButton(active=index in self.chosen)
+            check.set_sensitive(self.changes[index].problem is None)
+            check.update_property([Gtk.AccessibleProperty.LABEL], ["Make this change"])
+            check.connect("toggled", lambda button: self.choose(index, button.get_active()))
+            self.checks[index] = check
+        return check
+
+    def choose(self, index: int, on: bool) -> None:
+        if on and self.changes[index].problem is None:
+            self.chosen.add(index)
+        else:
+            self.chosen.discard(index)
+        check = self.checks.get(index)
+        if check is not None and check.get_active() != (index in self.chosen):
+            check.set_active(index in self.chosen)
+        self._count()
+
+    def check_all(self, on: bool) -> None:
+        for index in range(len(self.changes)):
+            self.choose(index, on)
+
+    def _count(self) -> None:
+        blocked = sum(change.problem is not None for change in self.changes)
+        text = f"{len(self.chosen)} of {len(self.changes)} change(s) checked."
+        if blocked:
+            text += f" {blocked} cannot be made; each says why."
+        show_status(self.status, text)
+        self.replace_button.set_sensitive(bool(self.chosen))
+
+    def apply(self) -> ReplacedTransactions | None:
+        """Make the checked changes; None, with the reason shown, when refused."""
+        choices = tuple(
+            ReplaceChoice(change.transaction, change.split, change.before)
+            for index, change in enumerate(self.changes)
+            if index in self.chosen
+        )
+        try:
+            done = self.book.replace_transactions(ReplaceTransactions(self.request, choices))
+        except ApiError as exc:
+            show_status(self.status, f"Nothing was changed: {exc}.", True)
+            return None
+        self.close()
+        if self.replaced is not None:
+            self.replaced(done)
+        return done

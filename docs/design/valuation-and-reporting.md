@@ -539,8 +539,8 @@ dialog's Change buttons, `html_report.net_worth_change_report`, and
 
 ## Finding transactions
 
-`gen.engine.transaction_query` is the one search behind the desktop's **Find
-Transactions** window (`dialogs.find_dialog`), and the browser's Find view
+`gen.engine.transaction_query` is the one search behind the desktop's **Find and
+replace** window (`dialogs.find_dialog`), and the browser's Find view
 (`GET /api/find`, `web/find_resource.py`). It is the basis of the Transaction Detail report.
 
 - **Rows.** `run_query` returns `QueryRow`s, and each row is a split.
@@ -571,6 +571,22 @@ Transactions** window (`dialogs.find_dialog`), and the browser's Find view
   - the CLI reports it with exit status 2;
   - the browser returns a 400 `request.invalid`;
   - the desktop shows it on the window's status line.
+- **Replacing** (#512). `services.transaction_replace` changes the description, notes,
+  memo, tag, or account of what a query finds.
+  - `preview_replacements` (a read) lists every change before and after, with the
+    service error code of any that cannot be made. `replace_transactions` (a write)
+    works the preview out again and refuses all of it if a chosen change is no longer
+    offered with the same text, or cannot be made; the rest is one database
+    transaction, so one Undo.
+  - Each candidate comes from `transactions.build_transaction`, so a replacement obeys
+    the rules of a register edit and keeps each split's shares, plan and lot links.
+    Linked receivables are brought up to date in the same write.
+  - Only an account replacement is refused for a reconciled, frozen, or void split, or
+    between different commodities. Dates, amounts, and shares are never replaced.
+  - It reaches the desktop through the book server (`POST /api/v1/replacements/preview` and
+    `/api/v1/replacements`) and the browser through `POST /api/replace/preview` and
+    `/api/replace`, whose `search` is `/api/find`'s own query string. The command line
+    finds but does not replace.
 
 ## Printable reports
 

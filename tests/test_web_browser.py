@@ -2344,6 +2344,65 @@ def test_quick_entry_offers_investment_activity_only_for_investment_accounts(pag
         assert form.locator(".investment-activity").is_visible()
 
 
+def test_find_from_a_register_replaces_the_checked_changes(page, served):
+    """#512: Find starts with the register's account; checked changes are made."""
+    from breadsched.gen.lib import Transaction
+
+    db, _httpd = served
+    checking = next(a for a in db.iter_accounts() if a.atype.value == "BANK" and not a.placeholder)
+    rent, other = [
+        a for a in db.iter_accounts() if a.account_class.value == "expense" and not a.placeholder
+    ][:2]
+    entries = [
+        Transaction.simple(date(2026, 3, day), f"Zebra {day}", rent.handle, checking.handle, "5")
+        for day in (1, 2)
+    ]
+    with db.transaction("Zebra") as txn:
+        for entry in entries:
+            db.add_transaction(entry, txn)
+    page.wait_for_selector("#nav button")
+    page.evaluate(
+        "(account) => { state.account = account; state.registerFilter = 'zebra';"
+        " current = 'Register'; return render(); }",
+        rent.handle,
+    )
+    page.get_by_role("button", name="Find…").click()
+    form = page.locator("form.find-form")
+    form.wait_for()
+    assert form.locator("input[name=text]").input_value() == "zebra"
+    chosen = form.locator("select[name=accounts]").evaluate(
+        "(box) => [...box.selectedOptions].map((option) => option.value)"
+    )
+    assert chosen == [rent.handle]
+
+    page.locator("details.replace summary").click()
+    replace = page.locator("form.replace-form")
+    assert replace.get_by_label("Account to move to").is_hidden()
+    replace.get_by_label("Text to find").fill("zebra")
+    replace.get_by_label("Replacement").fill("Lion")
+    replace.get_by_role("button", name="List changes").click()
+    checks = page.locator(".replace-changes tbody input[type=checkbox]")
+    checks.first.wait_for()
+    assert checks.count() == 2
+    assert "Lion 1" in page.locator(".replace-changes").inner_text()
+    checks.first.uncheck()
+    page.get_by_role("button", name="Replace checked").click()
+    page.wait_for_function("() => !document.querySelector('.replace-changes table')")
+    names = [db.get_transaction(entry.handle).description for entry in entries]
+    assert names == ["Zebra 1", "Lion 2"]
+
+    replace.get_by_label("Change").select_option("account")
+    assert replace.get_by_label("Text to find").is_hidden()
+    assert replace.get_by_label("Account to move from").input_value() == rent.handle
+    replace.get_by_label("Account to move to").select_option(other.handle)
+    replace.get_by_role("button", name="List changes").click()
+    checks.first.wait_for()
+    assert checks.count() == 1  # the search still says zebra
+    page.get_by_role("button", name="Replace checked").click()
+    page.wait_for_function("() => !document.querySelector('.replace-changes table')")
+    assert db.get_transaction(entries[0].handle).split_for(other.handle) is not None
+
+
 def test_find_searches_every_register_with_subtotals(page, served):
     """#382: the Find view runs the shared query and shows group subtotals."""
     db, _httpd = served

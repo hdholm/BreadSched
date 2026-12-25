@@ -1750,6 +1750,9 @@ async function showRegister() {
           state.reconcileReturn = null;
           if (account) openReconciliation(account).catch((error)=>say(error.message,"error"));
         }}, "Back to reconciliation") : null,
+      el("button", {class:"action", type:"button",
+        title:"Find and replace, starting with this account",
+        onclick:()=>findFrom(state.account) }, "Find…"),
       // Filters by anything a transaction holds, amounts included (#382).
       el("input", { type:"search", class:"register-filter", value:filterText,
         placeholder:"Filter this register", "aria-label":"Filter this register",
@@ -1770,6 +1773,116 @@ async function showRegister() {
            { label: data.security ? "Shares Held" : "Balance", num: true }, ""], rows));
 }
 
+
+// Find opened from a register: its account alone, and what its filter holds (#512).
+function findFrom(account) {
+  if (entryDirty() && !window.confirm(
+    "Discard the transaction you were entering or editing?")) return;
+  state.entryDrafts = {};
+  state.editing = null;
+  state.find = { accounts:[account], no_subaccounts:"true", text:state.registerFilter || "" };
+  current = "Find";
+  render();
+}
+
+// Replace in what the criteria find (#512). Listing shows every change before and
+// after and writes nothing; the server makes the checked ones together, or none.
+function replaceSection({ search, chosen, replaced }) {
+  const pick = (label, options) => el("select", { "aria-label": label },
+    options.map(([value, text]) => el("option", { value }, text)));
+  const accounts = state.accounts.filter((a) => a.type !== "ROOT" && !a.placeholder)
+    .map((a) => [a.handle, a.full_name]);
+  const what = pick("Change", [["description", "Description"], ["notes", "Notes"],
+    ["memo", "Memo"], ["tag", "Tag"], ["account", "Account"]]);
+  const find = el("input", { "aria-label": "Text to find" });
+  const put = el("input", { "aria-label": "Replacement",
+    placeholder: "Blank removes what is found" });
+  const from = pick("Account to move from", accounts);
+  const to = pick("Account to move to", accounts);
+  const matchCase = el("input", { type: "checkbox" });
+  const whole = el("input", { type: "checkbox" });
+  const caseLabel = el("label", { class: "check" }, matchCase, " Match case");
+  const wholeLabel = el("label", { class: "check" }, whole, " Replace the whole field");
+  const list = el("div", { class: "replace-changes" });
+  const show = () => {
+    const account = what.value === "account";
+    find.hidden = put.hidden = caseLabel.hidden = account;
+    from.hidden = to.hidden = !account;
+    wholeLabel.hidden = account || what.value === "tag";
+    find.placeholder = what.value === "tag" ? "Blank adds the tag" : "";
+    list.replaceChildren();
+    if (account && chosen().length === 1) from.value = chosen()[0];
+  };
+  what.addEventListener("change", show);
+  const request = () => ({ search: search(), field: what.value,
+    find: what.value === "account" ? from.value : find.value,
+    replacement: what.value === "account" ? to.value : put.value,
+    match_case: what.value !== "account" && matchCase.checked,
+    whole: !wholeLabel.hidden && whole.checked });
+  const preview = async () => {
+    // What is listed is what is replaced, whatever is typed above afterwards.
+    const asked = request();
+    const { changes } = await post("/api/replace/preview", asked);
+    if (!changes.length) {
+      list.replaceChildren(el("p", { class: "note" },
+        "Nothing to replace in what these choices find."));
+      return;
+    }
+    const checks = changes.map((change) => el("input", { type: "checkbox",
+      "aria-label": `Change ${change.date} ${change.description}`,
+      checked: change.problem ? null : "checked", disabled: change.problem ? "disabled" : null,
+      onchange: () => count() }));
+    const status = el("span", { class: "muted" });
+    const apply = el("button", { class: "action primary", type: "button", onclick: async () => {
+      apply.disabled = true;
+      try {
+        const choices = changes.filter((_change, index) => checks[index].checked)
+          .map(({ transaction, split, before }) => ({ transaction, split, before }));
+        const done = await post("/api/replace", { ...asked, choices });
+        list.replaceChildren();
+        say(`Made ${done.changes} change(s) in ${done.transactions} transaction(s).`);
+        await replaced();
+      } catch (error) { say(`Nothing was changed: ${error.message}`, "error"); count(); }
+    } }, "Replace checked");
+    const count = () => {
+      const made = checks.filter((check) => check.checked).length;
+      const blocked = changes.filter((change) => change.problem).length;
+      status.textContent = `${made} of ${changes.length} change(s) checked.`
+        + (blocked ? ` ${blocked} cannot be made; each says why.` : "");
+      apply.disabled = !made;
+    };
+    const all = (on) => () => {
+      checks.forEach((check) => { if (!check.disabled) check.checked = on; });
+      count();
+    };
+    list.replaceChildren(
+      el("div", { class: "toolbar" },
+        el("button", { class: "action", type: "button", onclick: all(true) }, "Check all"),
+        el("button", { class: "action", type: "button", onclick: all(false) }, "Check none"),
+        apply, status),
+      table(["", "Date", "Description", "Account", { label: "Amount", num: true }, "Before",
+        "After", "Cannot change"], changes.map((change, index) => el("tr", {},
+        el("td", {}, checks[index]), el("td", {}, change.date), el("td", {}, change.description),
+        el("td", {}, change.account_name), el("td", { class: "num" }, money(change.amount)),
+        el("td", {}, change.before), el("td", {}, change.after),
+        el("td", { class: "muted" }, change.problem || "")))));
+    count();
+  };
+  const section = el("details", { class: "panel panel-pad-16 no-print replace" },
+    el("summary", {}, "Replace"),
+    el("form", { class: "entry replace-form", onsubmit: (event) => {
+      event.preventDefault();
+      preview().catch((error) => { list.replaceChildren(); say(error.message, "error"); });
+    } },
+      el("label", {}, "Change", what),
+      el("label", {}, "Find", find, from),
+      el("label", {}, "Replace with", put, to),
+      caseLabel, wholeLabel,
+      el("button", { class: "action primary", type: "submit" }, "List changes")),
+    list);
+  show();
+  return section;
+}
 
 // Find transactions across every register, sorted, grouped, and totalled (#382).
 // The search is the shared transaction query; it matches legs, so an amount finds
@@ -1799,14 +1912,17 @@ async function showFind() {
       el("option", { value,
         selected: value === ((saved.subtotals || [])[index] || "") ? "selected" : null }, label)));
   const results = el("div", { class: "find-results" });
-  const form = el("form", { class: "entry find-form", onsubmit: (event) => {
-    event.preventDefault();
+  const readCriteria = () => {
     state.find = Object.fromEntries(new FormData(form).entries());
     state.find.accounts = [...accountChoice.selectedOptions].map((option) => option.value);
     state.find.subtotals = [0, 1, 2].map((index) => form.elements[`subtotal${index}`].value);
     const stop = state.find.subtotals.indexOf("");
     if (stop >= 0) state.find.subtotals = state.find.subtotals.slice(0, stop);
     state.find.no_subaccounts = form.elements.subaccounts.checked ? "" : "true";
+  };
+  const form = el("form", { class: "entry find-form", onsubmit: (event) => {
+    event.preventDefault();
+    readCriteria();
     run().catch((error) => say(error.message, "error"));
   } },
     field("Text", input("text", { placeholder: "Anything a transaction holds" })),
@@ -1831,7 +1947,7 @@ async function showFind() {
     el("button", { class: "action primary", type: "submit" }, "Find"));
   const totals = (map) => Object.entries(map).map(([code, value]) => `${money(value)} ${code}`)
     .join(", ") || money("0");
-  const run = async () => {
+  const criteria = () => {
     const values = state.find || {};
     const query = new URLSearchParams();
     for (const name of ["text", "start", "end", "amount", "min", "max", "direction",
@@ -1842,7 +1958,10 @@ async function showFind() {
     for (const level of values.subtotals || []) query.append("subtotal", level);
     if (values.no_subaccounts === "true") query.set("no_subaccounts", "true");
     if (values.descending) query.set("descending", "true");
-    const data = await get(`/api/find?${query}`);
+    return query;
+  };
+  const run = async () => {
+    const data = await get(`/api/find?${criteria()}`);
     const grouped = (data.subtotals || []).length > 0;
     const rows = [];
     const indent = (depth) => ({ style: `padding-left:${depth * 1.5}em` });
@@ -1890,9 +2009,13 @@ async function showFind() {
   };
   if (state.find) run().catch((error) => say(error.message, "error"));
   return el("div", {},
-    el("p", { class: "note" }, "Search every register. An amount finds the leg of that size, "
+    el("p", { class: "note" }, "Search every register, or the accounts chosen. "
+      + "An amount finds the leg of that size, "
       + "in or out; text finds anything a transaction holds. Each transaction shows all its "
       + "legs; the totals add the ones found, in the Amount column. Choose an account, or "
       + "double-click a row, to open that register on the transaction."),
-    el("div", { class: "panel panel-pad-16 no-print" }, form), results);
+    el("div", { class: "panel panel-pad-16 no-print" }, form),
+    replaceSection({ search: () => { readCriteria(); return criteria().toString(); },
+      chosen: () => [...accountChoice.selectedOptions].map((option) => option.value),
+      replaced: run }), results);
 }
