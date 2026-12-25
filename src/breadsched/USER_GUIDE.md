@@ -878,6 +878,11 @@ all three filled, changing one asks which of the other two should change. A cash
 register that a security has moved through shows the security leg's shares and
 price too, and takes them in its split lines.
 
+An exchange of one security for another needs the shares of both. Type it on one line
+of either register, and saving opens its splits at the other security's shares; add
+them and save again. Moving shares of one security between two of your accounts needs
+them only once.
+
 ### How dates are shown
 
 The desktop shows every date one way, chosen in **Edit → Preferences** under

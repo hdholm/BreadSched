@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from ..db.sqlite import DbSQLite
@@ -90,6 +90,39 @@ def transaction_currency(db: DbSQLite, preferred: str | None = None) -> str:
     return reporting_currency_handle(db)
 
 
+def _with_moved_shares(
+    db: DbSQLite, definition: TransactionInput, existing: Transaction | None, currency: str
+) -> TransactionInput:
+    """``definition`` with the shares of a move between two accounts of one security.
+
+    What leaves one account arrives in the other, so a two-split entry between them
+    needs its shares given once. A stored split whose value and whose other side are
+    unchanged keeps its own quantity. Two different securities are never inferred.
+    """
+    if len(definition.splits) != 2:
+        return definition
+    stored = {split.handle: split for split in existing.splits} if existing else {}
+    splits = list(definition.splits)
+    for index, item in enumerate(definition.splits):
+        other = definition.splits[1 - index]
+        if item.quantity is not None or other.quantity is None:
+            continue
+        account = db.get_account(item.account)
+        commodity = account.commodity if account is not None else None
+        if commodity is None or commodity == currency or other.quantity.commodity != commodity:
+            continue
+        mine, theirs = stored.get(item.handle or ""), stored.get(other.handle or "")
+        if (
+            mine is not None
+            and theirs is not None
+            and (mine.account, mine.value) == (item.account, item.value.value)
+            and (theirs.account, theirs.quantity) == (other.account, other.quantity.value)
+        ):
+            continue
+        splits[index] = replace(item, quantity=Amount(-other.quantity.value, commodity))
+    return replace(definition, splits=tuple(splits))
+
+
 def build_transaction(
     db: DbSQLite,
     request: SaveTransaction,
@@ -131,6 +164,7 @@ def build_transaction(
     elif currency_commodity is not None and not currency_commodity.is_currency:
         errors.append(ServiceError("transaction.currency.invalid", ("currency",)))
 
+    definition = _with_moved_shares(db, definition, existing, currency)
     source_splits = {split.handle: split for split in existing.splits} if existing else {}
     seen_handles: set[str] = set()
     candidate_splits: list[Split] = []

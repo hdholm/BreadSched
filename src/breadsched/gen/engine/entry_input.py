@@ -426,7 +426,8 @@ def fill_trade(
     when the other is known; an amount recomputes the price when shares are
     known, else the shares from the price. With all three already filled the
     caller asks which to change and names it in ``recompute`` (#407), and that
-    one is worked out from the other two. Signs are the caller's: every value
+    one is worked out from the other two. An amount cleared while shares and price
+    stay is worked out again from them. Signs are the caller's: every value
     here is a size. A value that cannot be worked out (no shares to divide by)
     is left as it was.
     """
@@ -453,4 +454,6 @@ def fill_trade(
             price = trade_price(amount, shares)
         elif price:
             shares = _round(Fraction(amount) / Fraction(price), share_fraction)
+    elif shares and price:
+        amount = _round(Fraction(shares) * Fraction(price), currency_fraction)
     return TradeFill(shares, price, amount)

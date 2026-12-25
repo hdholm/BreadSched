@@ -164,6 +164,12 @@ function blankLine() {
     settled:{} };
 }
 
+function rememberSide(holder, field) {
+  // The amount column about to change, if it holds one: an amount cleared and then
+  // worked out again returns to it.
+  if (holder[field].trim()) holder.side = field;
+}
+
 function tradeCells(holder) {
   return { shares:(holder.shares || "").trim(), price:(holder.price || "").trim(),
     increase:(holder.increase || "").trim(), decrease:(holder.decrease || "").trim() };
@@ -280,12 +286,12 @@ function registerEntry(data, usable, row) {
     const down = el("input", { value:holder.decrease, inputmode:"decimal", class:"num",
       placeholder:"0.00", "aria-label":`${label} ${data.credit_label.toLowerCase()}` });
     up.addEventListener("input", () => {
-      holder.increase = up.value; touch();
+      rememberSide(holder, "increase"); holder.increase = up.value; touch();
       if (up.value) { holder.decrease = ""; down.value = ""; }
       updateImbalance();
     });
     down.addEventListener("input", () => {
-      holder.decrease = down.value; touch();
+      rememberSide(holder, "decrease"); holder.decrease = down.value; touch();
       if (down.value) { holder.increase = ""; up.value = ""; }
       updateImbalance();
     });
@@ -301,7 +307,8 @@ function registerEntry(data, usable, row) {
     // Any two of shares, price, and amount give the third, by the server's
     // shared rule (gen/services/entry_input.read_entry_trade).
     const field = changed === "amount"
-      ? (holder.increase.trim() ? "increase" : "decrease") : changed;
+      ? (holder.increase.trim() || (!holder.decrease.trim() && holder.settled?.increase)
+        ? "increase" : "decrease") : changed;
     if ((holder[field] || "").trim() === (holder.settled?.[field] ?? "")) return;
     // With all three already filled, changing one changes neither of the others
     // until you say which (#407); Cancel puts it back.
@@ -337,7 +344,7 @@ function registerEntry(data, usable, row) {
     if (filled.price !== null) written.price = shownDecimal(filled.price);
     if (filled.amount !== null) {
       const target = amountText ? (sent.increase ? "increase" : "decrease")
-        : (selling ? "decrease" : "increase");
+        : tradeSide(holder, selling);
       written[target] = entryText(entryUnits(filled.amount, "dot"));
       written[target === "increase" ? "decrease" : "increase"] = "";
     }
@@ -351,6 +358,15 @@ function registerEntry(data, usable, row) {
     touch();
     updateImbalance();
   };
+  function tradeSide(holder, selling) {
+    // Where an amount worked out from shares and a price goes when neither column
+    // holds one: Sell for negative shares, the column a cleared amount stood in, or
+    // on a split line the one that balances the others; otherwise Buy.
+    if (selling) return "decrease";
+    if (holder.side) return holder.side;
+    const rest = draft.split ? othersTotal(holder) : undefined;
+    return rest !== undefined && rest > 0n ? "decrease" : "increase";
+  }
   const tradeInputs = (holder, label, up, down, accountOf) => {
     // The Shares and Price cells of a security's row or split line.
     const shares = el("input", { value:holder.shares, inputmode:"decimal", class:"num",
@@ -539,6 +555,17 @@ function registerEntry(data, usable, row) {
   function takeRest(line) {
     // A line given an account with no amount yet takes what balances the entry.
     if (line.increase.trim() || line.decrease.trim()) return;
+    const total = othersTotal(line);
+    if (total === undefined || total === 0n) return;
+    if (total < 0n) line.increase = entryText(-total); else line.decrease = entryText(total);
+    if (line.nodes) {
+      line.nodes.up.value = line.increase;
+      line.nodes.down.value = line.decrease;
+    }
+    touch();
+  }
+  function othersTotal(line) {
+    // What the other split lines add up to; undefined while one is unreadable.
     const others = draft.lines.filter((item) => item !== line);
     const units = others.map((item) => {
       const up = entryUnits(item.increase);
@@ -546,15 +573,8 @@ function registerEntry(data, usable, row) {
       if (up === undefined || down === undefined) return undefined;
       return up !== null ? up : down !== null ? -down : 0n;
     });
-    if (units.some((value) => value === undefined)) return;
-    const total = units.reduce((sum, value) => sum + value, 0n);
-    if (total === 0n) return;
-    if (total < 0n) line.increase = entryText(-total); else line.decrease = entryText(total);
-    if (line.nodes) {
-      line.nodes.up.value = line.increase;
-      line.nodes.down.value = line.decrease;
-    }
-    touch();
+    if (units.some((value) => value === undefined)) return undefined;
+    return units.reduce((sum, value) => sum + value, 0n);
   }
   function fail(message, node) {
     say(message, "error");
@@ -666,7 +686,20 @@ function registerEntry(data, usable, row) {
       }
       render();
       return true;
-    } catch (error) { say(error.message, "error"); return false; }
+    } catch (error) {
+      if (!draft.split && holdsShares.has(draft.transfer)
+          && ["transaction.quantity.required", "transaction.quantity.conversion"]
+            .includes(error.code)) {
+        // This row's Shares are its own account's; the other account's are typed on
+        // that account's split line.
+        const other = accounts.find((item) => item.handle === draft.transfer);
+        openSplits("line-1-shares");
+        say(`Enter the shares for ${other.full_name} on its split line.`, "error");
+        return false;
+      }
+      say(error.message, "error");
+      return false;
+    }
   }
   state.entryCommits ??= {};
   state.entryCommits[key] = commit;
@@ -737,40 +770,54 @@ function registerEntry(data, usable, row) {
     entryChoices("description", () => ({ account:state.account, exclude:editing ? row.handle : null })),
     () => propose());
 
+  function openSplits(focus) {
+    const up = entryUnits(draft.increase);
+    const down = entryUnits(draft.decrease);
+    const value = up ? up : (down ? -down : null);
+    draft.lines = [
+      { ...blankLine(), handle:draft.handles[0], account:state.account,
+        increase:value > 0n ? entryText(value) : "", decrease:value < 0n ? entryText(-value) : "",
+        shares:draft.shares, price:draft.price, settled:{ ...draft.settled } },
+      { ...blankLine(), handle:draft.handles[1], account:draft.transfer,
+        increase:value < 0n ? entryText(-value) : "", decrease:value > 0n ? entryText(value) : "" },
+      blankLine(),
+    ];
+    const stored = editing ? row.splits.find((split) => split.handle === draft.handles[1]) : null;
+    if (stored?.quantity && holdsShares.has(stored.account) && stored.account === draft.transfer
+        && entryUnits(stored.value, "dot") === -(value ?? 0n)) {
+      // Unchanged, the other side keeps the shares it was saved with.
+      const line = draft.lines[1];
+      line.shares = shownDecimal(value ? sizeText(stored.quantity) : stored.quantity);
+      line.settled = tradeCells(line);
+    }
+    draft.split = true;
+    if (holdsShares.has(draft.transfer)) state.registerTrades = state.account;
+    state.entryFocus = { key, field:focus };
+    touch();
+    render();
+  }
   splitButton.addEventListener("click", () => {
     if (!draft.split) {
-      const up = entryUnits(draft.increase);
-      const down = entryUnits(draft.decrease);
-      const value = up ? up : (down ? -down : null);
-      draft.lines = [
-        { ...blankLine(), handle:draft.handles[0], account:state.account,
-          increase:value > 0n ? entryText(value) : "", decrease:value < 0n ? entryText(-value) : "",
-          shares:draft.shares, price:draft.price, settled:{ ...draft.settled } },
-        { ...blankLine(), handle:draft.handles[1], account:draft.transfer,
-          increase:value < 0n ? entryText(-value) : "", decrease:value > 0n ? entryText(value) : "" },
-        blankLine(),
-      ];
-      draft.split = true;
-      state.entryFocus = { key, field:"line-0" };
-    } else {
-      const filled = draft.lines.filter((line) => line.account || line.memo.trim()
-        || line.increase.trim() || line.decrease.trim());
-      const mine = filled.find((line) => line.account === state.account);
-      if (filled.length > 2 || (filled.length && !mine)) {
-        return fail("Remove splits until two remain, one in this account, or keep splitting.",
-          null);
-      }
-      const other = filled.find((line) => line !== mine);
-      draft.increase = mine ? mine.increase : "";
-      draft.decrease = mine ? mine.decrease : "";
-      draft.shares = mine ? mine.shares : "";
-      draft.price = mine ? mine.price : "";
-      draft.settled = mine ? { ...mine.settled } : {};
-      if (other?.account) { draft.transfer = other.account; draft.transferTouched = true; }
-      draft.handles = [mine?.handle ?? null, other?.handle ?? null];
-      draft.split = false;
-      draft.lines = [];
+      openSplits("line-0");
+      return;
     }
+    const filled = draft.lines.filter((line) => line.account || line.memo.trim()
+      || line.increase.trim() || line.decrease.trim());
+    const mine = filled.find((line) => line.account === state.account);
+    if (filled.length > 2 || (filled.length && !mine)) {
+      return fail("Remove splits until two remain, one in this account, or keep splitting.",
+        null);
+    }
+    const other = filled.find((line) => line !== mine);
+    draft.increase = mine ? mine.increase : "";
+    draft.decrease = mine ? mine.decrease : "";
+    draft.shares = mine ? mine.shares : "";
+    draft.price = mine ? mine.price : "";
+    draft.settled = mine ? { ...mine.settled } : {};
+    if (other?.account) { draft.transfer = other.account; draft.transferTouched = true; }
+    draft.handles = [mine?.handle ?? null, other?.handle ?? null];
+    draft.split = false;
+    draft.lines = [];
     touch();
     render();
   });
@@ -843,6 +890,7 @@ function registerEntry(data, usable, row) {
       const [lineShares, linePrice] = trades
         ? tradeInputs(line, label, up, down, () => line.account) : [null, null];
       lineShares?.addEventListener("input", grow);
+      if (lineShares) focusable[`line-${index}-shares`] = lineShares;
       return el("tr", { class:"entry-row entry-line", onkeydown:keys },
         el("td", {}), el("td", {}), el("td", {}, earlierEntries(memo, entryChoices("memo",
           () => ({ description:draft.description, exclude:editing ? row.handle : null })))),

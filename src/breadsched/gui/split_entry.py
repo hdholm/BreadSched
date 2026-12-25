@@ -72,6 +72,12 @@ def _trade_cells(holder) -> dict[str, str]:
     return {column: getattr(holder, column).strip() for column in _TRADE_COLUMNS}
 
 
+def _remember_side(holder, column: str) -> None:
+    """Note the amount column about to change, if it holds an amount."""
+    if column in ("increase", "decrease") and getattr(holder, column).strip():
+        holder.side = column
+
+
 TradeField = Literal["shares", "price", "amount"]
 #: What changing one of shares, price, or amount may work out again.
 TRADE_CHOICES: tuple[TradeField, ...] = ("shares", "price", "amount")
@@ -92,6 +98,8 @@ class Line:
     price: str = ""
     #: The trade cells as last read, so leaving one unchanged recomputes nothing.
     settled: dict[str, str] = field(default_factory=dict)
+    #: The amount column a cleared amount stood in, so one worked out again returns to it.
+    side: str = ""
     #: Planning purpose and investment activity, as their labels; blank is ordinary.
     purpose: str = ""
     activity: str = ""
@@ -184,6 +192,8 @@ class Draft:
     transfer_touched: bool = False
     #: The trade cells as last read, so leaving one unchanged recomputes nothing.
     settled: dict[str, str] = field(default_factory=dict)
+    #: The amount column a cleared amount stood in, so one worked out again returns to it.
+    side: str = ""
     snapshot: tuple = ()
 
     def state(self) -> tuple:
@@ -226,6 +236,7 @@ class Draft:
 
     def set_cell(self, column: str, text: str) -> None:
         if column in _SECURITY_TRANSACTION_FIELDS:
+            _remember_side(self, column)
             setattr(self, column, text)
             if column == "transfer":
                 self.transfer_touched = True
@@ -459,16 +470,14 @@ class SplitEntry:
             )
         except ApiError as error:
             return self._fail(str(error))
-        selling = holder.shares.strip().startswith("-")
+        side = self._trade_side(holder)
         if filled.shares is not None and (amount_text or filled.amount):
             holder.shares = shares_text(Money(filled.shares))
         if filled.price is not None:
             holder.price = trade_price_text(filled.price)
         if filled.amount is not None:
             target = (
-                ("increase" if holder.increase.strip() else "decrease")
-                if amount_text
-                else ("decrease" if selling else "increase")
+                ("increase" if holder.increase.strip() else "decrease") if amount_text else side
             )
             other = "decrease" if target == "increase" else "increase"
             setattr(holder, target, Money(filled.amount).format())
@@ -477,6 +486,20 @@ class SplitEntry:
         if isinstance(holder, Line):
             self._grow_lines()
         return True
+
+    def _trade_side(self, holder: Draft | Line) -> str:
+        """The column an amount worked out from shares and a price goes in, when
+        neither holds one: Sell for shares typed negative, else the column the
+        cleared amount stood in, else (on a split line) the one that balances the
+        other splits, as the line holding the rest does; otherwise Buy."""
+        if holder.shares.strip().startswith("-"):
+            return "decrease"
+        if holder.side:
+            return holder.side
+        # The line has no amount of its own here, so this is the other splits' total.
+        if isinstance(holder, Line) and self.residual() > 0:
+            return "decrease"
+        return "increase"
 
     def answer_trade(self, choice: TradeField | None) -> None:
         """Answer :attr:`trade_question`: work out ``choice`` again from the other
@@ -700,6 +723,7 @@ class SplitEntry:
             and text.strip()
             else None
         )
+        _remember_side(line, column)
         setattr(line, LINE_ATTRIBUTES[column], text)
         if balancing is not None:
             line.increase, line.decrease = balancing

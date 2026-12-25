@@ -3353,6 +3353,34 @@ class TestDialogs:
             "10.5"
         )
 
+    def test_a_register_purchase_opens_its_splits_for_the_funds_shares(
+        self, app, window, populated_book
+    ):
+        """Entered on one line of a cash register, a fund purchase had nowhere to type
+        its shares: the grid opens the splits with its cursor on that cell."""
+        app.open_book(populated_book)
+        account, _buy = _security_account(app.db)
+        checking = app.db.get_account_by_name("Assets:Checking Account")
+        window.open_register(checking.handle)
+        grid = window._views["register"].grid
+        sheet = grid.sheet
+        sheet.to_blank()
+        for column, text in (
+            ("description", "Fund exchange"),
+            ("transfer", "Assets:VTTHX"),
+            ("decrease", "100"),
+        ):
+            sheet.column = column
+            sheet.set_text(text)
+            assert sheet.settle(), sheet.message
+        assert grid.enter() is False
+        assert (sheet.rows[sheet.cursor].line, sheet.column) == (1, "shares")
+        assert "shares" in sheet.columns
+        grid.editor.set_text("4")
+        assert grid.enter() is True, sheet.message
+        saved = next(t for t in app.db.iter_transactions() if t.description == "Fund exchange")
+        assert saved.split_for(account.handle).quantity == Money(4)
+
     def test_transaction_editor_explains_an_escrow_balance_adjustment(
         self, app, window, populated_book
     ):
