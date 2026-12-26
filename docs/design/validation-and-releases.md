@@ -233,6 +233,42 @@ the script stops before compiling. Both installer jobs time out after 30 minutes
   commit and hands only the installer and a one-line checksum file to the
   publisher, which never executes them.
 
+### Signing the Windows installer
+
+The SignPath Foundation, which signs free software in its own name, is to sign the
+installer; the public [policy](../../website/code-signing.md) says what and who. It was
+chosen over Azure Artifact Signing, which costs a monthly fee and publishes the
+maintainer's legal name and city. Signing is off until the repository variable
+`SIGNPATH_ORGANIZATION_ID` exists; without it a release publishes the unsigned installer.
+With it, the release workflow:
+
+1. builds and tests the installer as above, then stores it alone as a GitHub artifact,
+   the only form SignPath signs;
+2. submits it in `sign-installer`, which holds the API token and runs no repository
+   code, so nothing a build runs can reach the token. The action is pinned to a commit.
+   It waits up to 5 hours 40 minutes for the maintainer to approve the request;
+3. in `verify-signed-installer`, which has no token, requires a valid, timestamped
+   signature from SignPath Foundation (`verify-signature.ps1`), runs
+   `test-installer.ps1` on the signed file, and checksums it, since signing changes the
+   file; and
+4. publishes that file. A refused, late, or failed signature stops the release rather
+   than publishing the unsigned installer.
+
+`signpath-artifact-configuration.xml` is the configuration SignPath holds: it refuses a
+file whose name, product name, or version (`VIAddVersionKey` in `breadsched.nsi`) is not
+the release's. Programs from MSYS2 are not ours to sign, `.cmd` launchers cannot carry
+this kind of signature, and NSIS writes the uninstaller during the build, so only
+`setup.exe` is signed. While a request waits, nothing may merge to `main`: the later jobs
+stop when it moves.
+
+To turn signing on once SignPath accepts the project:
+
+1. in SignPath, name the project `BreadSched` and its policy `release-signing`, link the
+   GitHub.com trusted build system, and paste in the artifact configuration;
+2. in GitHub, make the environment `release-signing`, allow only `main` to use it, and
+   store a SignPath submitter's token there as `SIGNPATH_API_TOKEN`; and
+3. set the repository variable `SIGNPATH_ORGANIZATION_ID`, last.
+
 ## Releases
 
 Versions are calendar versions (`YYYY.M.D.PATCH`, without leading zeros, as PEP 440
