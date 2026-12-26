@@ -23,11 +23,12 @@ its release notes; a merge without new notes publishes nothing.
 
 ## Soon
 
-- **Signed builds.** The betas so far are unsigned. Sign `setup.exe` and the installed
-  launchers through a hardware-backed signing service (Azure Artifact Signing
-  under the maintainer's name, or SignPath Foundation's free open-source program;
-  the choice is still being evaluated), verify the signatures in CI, and compute
-  `SHA256SUMS` over the signed files.
+- **Signed builds.** The betas so far are unsigned. The release workflow can have the
+  SignPath Foundation sign `setup.exe`, but stays off until the maintainer's application
+  is accepted and [the settings](docs/design/validation-and-releases.md#signing-the-windows-installer)
+  are made. Then release a signed installer and replace the "not yet code-signed"
+  notes in the README, User Guide, and website. The uninstaller stays unsigned: NSIS
+  makes it inside the build, which must not be able to sign.
 - **Submit the Flatpak to Flathub** (the maintainer's account and review; releases
   already attach a tested bundle). Keep wheel and source releases available.
 - **Documentation site.** The website (`scripts/build_site.py`) already carries the

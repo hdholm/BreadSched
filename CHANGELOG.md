@@ -8,6 +8,10 @@ GitHub releases.
 
 ## Unreleased
 
+- **A code signing policy**, on the website: who will sign the Windows installer, what is
+  signed, and what BreadSched sends over the network. The installer is not signed yet; its
+  file properties now show the product name and version.
+
 ## 2026.12.25.0
 
 The twenty-second beta, published as a GitHub pre-release; its Windows installer and
