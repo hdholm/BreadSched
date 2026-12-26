@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath's artifact configuration for the Windows installer. SignPath keeps its own
+  copy (project BreadSched): paste this file there when it changes. The release
+  workflow uploads the tested installer alone as a GitHub artifact, which SignPath
+  receives as a ZIP file, and passes the version. A file whose name, product name, or
+  product version differs is refused.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="BreadSched-${version}-setup.exe" product-name="BreadSched" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

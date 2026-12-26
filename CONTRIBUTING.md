@@ -338,7 +338,10 @@ notes, and attaches:
 - the wheel and source distribution;
 - the Windows installer, built, installed over the newest published installer,
   exercised, and uninstalled on Windows from the same commit by the workflow's
-  `windows-installer` job;
+  `windows-installer` job, and, once
+  [signing is turned on](docs/design/validation-and-releases.md#signing-the-windows-installer),
+  signed by SignPath after the maintainer approves it and tested again (merge nothing
+  to `main` while a release waits for that approval);
 - the Flatpak bundle, built and installed in its sandbox (`flatpak-bundle`);
 - the Debian/Ubuntu and Fedora packages, built and installed on their
   distributions (`linux-packages`); and

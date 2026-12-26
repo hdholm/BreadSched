@@ -120,6 +120,8 @@ jobs:
     runs-on: windows-latest
     # A silent installer that waits forever must fail the job, not hold it for hours.
     timeout-minutes: 30
+    outputs:
+      unsigned-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -192,6 +194,102 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-installer
+          path: release-installer/
+          if-no-files-found: error
+          retention-days: 1
+
+      # SignPath signs a GitHub artifact, so the tested installer is stored alone too.
+      - name: Offer the tested installer for signing
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-to-sign
+          path: release-installer/BreadSched-${{ env.VERSION }}-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signing is off until the repository variable SIGNPATH_ORGANIZATION_ID is set. Once it
+  # is, a release cannot be published with an unsigned installer: see publish's condition.
+  sign-installer:
+    name: Have SignPath sign the Windows installer
+    needs: [prepare, windows-installer]
+    if: needs.prepare.outputs.selected == 'true' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    runs-on: ubuntu-latest
+    # Holds SIGNPATH_API_TOKEN, for main only. This job runs no repository code.
+    environment: release-signing
+    permissions:
+      actions: read
+      contents: read
+    # The maintainer approves each request in SignPath; allow most of a job's six hours.
+    timeout-minutes: 350
+    steps:
+      - name: Submit the tested installer and wait for approval
+        # v3.3, pinned to its commit: whoever controls this action could swap the installer.
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: BreadSched
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ needs.windows-installer.outputs.unsigned-artifact-id }}
+          parameters: |
+            version: "${{ needs.prepare.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 20400
+          output-artifact-directory: signed
+
+      - name: Transfer the signed installer as data
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-from-signpath
+          path: signed/BreadSched-${{ needs.prepare.outputs.version }}-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  verify-signed-installer:
+    name: Check and test the signed Windows installer
+    needs: [prepare, sign-installer]
+    if: needs.prepare.outputs.selected == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: main
+
+      - name: Require the tested main checkout before running source code
+        run: |
+          if ($env:TESTED_SHA -notmatch '^[0-9a-f]{40}$') { throw "bad tested SHA" }
+          if ((git rev-parse HEAD) -ne $env:TESTED_SHA) { throw "main moved after testing" }
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-from-signpath
+          path: signed
+
+      # Signing changes the file, so the signed one is tested and only then checksummed.
+      - name: Verify the signature, then test and stage the signed installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = Join-Path "signed" "BreadSched-$env:VERSION-setup.exe"
+          ./packaging/windows/verify-signature.ps1 $installer "SignPath Foundation"
+          $previous = ./packaging/windows/fetch-previous.ps1 $env:VERSION previous-release
+          ./packaging/windows/test-installer.ps1 $installer -Previous "$previous"
+          ./packaging/windows/stage-release.ps1 $installer release-installer
+
+      - name: Transfer only the signed and tested installer as data
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-installer-signed
           path: release-installer/
           if-no-files-found: error
           retention-days: 1
@@ -331,8 +429,18 @@ jobs:
 
   publish:
     name: Tag and publish verified artifacts
-    needs: [prepare, windows-installer, flatpak-bundle, linux-packages]
-    if: needs.prepare.outputs.selected == 'true'
+    needs: [prepare, windows-installer, verify-signed-installer, flatpak-bundle, linux-packages]
+    # A skipped signing job would skip this one too, so every result is named: the signed
+    # installer's when signing is on, and none when it is off.
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.selected == 'true' &&
+      needs.windows-installer.result == 'success' &&
+      needs.flatpak-bundle.result == 'success' &&
+      needs.linux-packages.result == 'success' &&
+      needs.verify-signed-installer.result ==
+      (vars.SIGNPATH_ORGANIZATION_ID != '' && 'success' || 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -359,7 +467,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: release-installer
+          name: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && 'release-installer-signed' || 'release-installer' }}
           path: release-inputs/installer
 
       - uses: actions/download-artifact@v8

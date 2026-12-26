@@ -41,6 +41,17 @@ OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 InstallDirRegKey HKCU "Software\${APP}" "InstallDir"
 RequestExecutionLevel user
+
+; The file's own details (Properties > Details), which the uninstaller shares. SignPath
+; signs only a file whose product name and version are these.
+VIProductVersion "${VERSION}"
+VIFileVersion "${VERSION}"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "${APP} installer"
+VIAddVersionKey "CompanyName" "BreadSched contributors"
+VIAddVersionKey "LegalCopyright" "BreadSched contributors, GNU AGPL 3.0 or later"
 SetCompressor /SOLID lzma
 
 !define MUI_ABORTWARNING

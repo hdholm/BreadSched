@@ -306,6 +306,26 @@ jobs:
           ./packaging/windows/test-installer.ps1 $installer.FullName -Previous "$previous"
           ./packaging/windows/stage-release.ps1 $installer.FullName release-installer
 
+      - name: Check the installer's details and the release signature check
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem dist/windows/BreadSched-*-setup.exe | Select-Object -First 1).FullName
+          $version = (Split-Path -Leaf $installer) -replace '^BreadSched-(.+)-setup\.exe$', '$1'
+          $details = (Get-Item $installer).VersionInfo
+          if ($details.ProductName.Trim() -ne 'BreadSched') { throw "product name '$($details.ProductName)'" }
+          if ($details.ProductVersion.Trim() -ne $version) { throw "product version '$($details.ProductVersion)'" }
+          $verify = './packaging/windows/verify-signature.ps1'
+          # PowerShell itself is signed and timestamped by Microsoft.
+          $signed = (Get-Process -Id $PID).Path
+          & $verify $signed 'Microsoft Corporation'
+          function Assert-Refused([string]$File, [string]$Publisher, [string]$Reason) {
+            $message = ''
+            try { & $verify $File $Publisher } catch { $message = $_.Exception.Message }
+            if ($message -notlike "*$Reason*") { throw "expected '$Reason', got '$message'" }
+          }
+          Assert-Refused $signed 'SignPath Foundation' 'is signed by'
+          Assert-Refused $installer 'SignPath Foundation' 'has no valid signature'
+
       - name: Check the staged release checksum the way the publisher does
         run: |
           cd release-installer

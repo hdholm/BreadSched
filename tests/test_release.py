@@ -2,10 +2,12 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -102,7 +104,6 @@ def test_released_notes_still_name_a_schema_once_later_work_begins(tmp_path: Pat
 
 
 def test_the_version_is_a_calendar_version_and_names_its_stage():
-    import re
     from datetime import date
 
     from breadsched import RELEASE_STAGE
@@ -145,7 +146,7 @@ def test_release_smoke_compares_the_installed_version_with_the_source():
 
 def test_release_builds_and_tests_the_windows_installer_from_the_tested_commit():
     workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    windows = workflow.split("\n  windows-installer:\n", 1)[1].split("\n  flatpak-bundle:\n", 1)[0]
+    windows = workflow.split("\n  windows-installer:\n", 1)[1].split("\n  sign-installer:\n", 1)[0]
     publication = workflow.split("\n  publish:\n", 1)[1]
 
     assert "needs: prepare" in windows and "runs-on: windows-latest" in windows
@@ -160,8 +161,11 @@ def test_release_builds_and_tests_the_windows_installer_from_the_tested_commit()
     assert windows.index("test-installer.ps1") < stage
     assert "BreadSched-$env:VERSION-setup.exe" in windows
     assert "name: release-installer" in windows
-    assert "needs: [prepare, windows-installer, flatpak-bundle, linux-packages]" in publication
-    assert "name: release-installer" in publication
+    assert (
+        "needs: [prepare, windows-installer, verify-signed-installer, flatpak-bundle, "
+        "linux-packages]" in publication
+    )
+    assert "|| 'release-installer' }}" in publication
     assert '"installer/BreadSched-${VERSION}-setup.exe" \\' in publication
     assert "test-installer.ps1" not in publication and "build-installer" not in publication
 
@@ -463,5 +467,77 @@ def test_workflows_use_artifact_actions_that_run_on_node_24():
         assert "actions/upload-artifact@v4" not in text, workflow
         assert "actions/download-artifact@v4" not in text, workflow
     release = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert release.count("actions/upload-artifact@v7") == 4
-    assert release.count("actions/download-artifact@v8") == 6
+    assert release.count("actions/upload-artifact@v7") == 7
+    assert release.count("actions/download-artifact@v8") == 7
+
+
+def _release_job(name: str) -> str:
+    """One job of the release workflow, up to the next job."""
+    workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    body = workflow.split(f"\n  {name}:\n", 1)[1]
+    return re.split(r"\n  (?:# |[a-z-]+:\n)", body, maxsplit=1)[0]
+
+
+def test_signing_keeps_the_token_away_from_repository_code():
+    signing = _release_job("sign-installer")
+    workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+
+    assert "environment: release-signing" in signing
+    assert workflow.count("secrets.SIGNPATH_API_TOKEN") == 1
+    assert "secrets.SIGNPATH_API_TOKEN" in signing
+    assert "actions/checkout" not in signing and "run:" not in signing
+    assert "write" not in signing
+    assert re.search(r"signpath/github-action-submit-signing-request@[0-9a-f]{40}\n", signing)
+    assert "vars.SIGNPATH_ORGANIZATION_ID != ''" in signing
+
+
+def test_the_signed_installer_is_verified_before_it_runs_and_checksummed_last():
+    verified = _release_job("verify-signed-installer")
+
+    steps = [
+        verified.index("(git rev-parse HEAD) -ne $env:TESTED_SHA"),
+        verified.index('verify-signature.ps1 $installer "SignPath Foundation"'),
+        verified.index("test-installer.ps1 $installer"),
+        verified.index("stage-release.ps1 $installer"),
+        verified.index("name: release-installer-signed"),
+    ]
+    assert steps == sorted(steps)
+    assert "secrets." not in verified and "write" not in verified
+
+
+def test_a_release_is_never_published_unsigned_once_signing_is_on():
+    """Evaluate the publish condition for each result the signing jobs can have."""
+    condition = _release_job("publish").split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
+    expression = " ".join(condition.split()).replace("!cancelled()", "True")
+    expression = expression.replace("vars.SIGNPATH_ORGANIZATION_ID != ''", "signing")
+    expression = expression.replace("needs.prepare.outputs.selected", "'true'")
+    expression = re.sub(r"needs\.verify-signed-installer\.result", "verified", expression)
+    expression = re.sub(r"needs\.[a-z-]+\.result", "other", expression)
+    expression = expression.replace("&&", "and").replace("||", "or")
+
+    def publishes(signing: bool, verified: str, other: str = "success") -> bool:
+        return bool(eval(expression, {}, locals()))  # noqa: S307 - our own workflow's text
+
+    assert publishes(True, "success") and publishes(False, "skipped")
+    for result in ("skipped", "failure", "cancelled"):
+        assert not publishes(True, result), result
+    assert not publishes(True, "success", other="failure")
+    assert not publishes(False, "skipped", other="failure")
+
+
+def test_signpath_accepts_only_the_installer_the_workflow_submits():
+    """The configuration's names agree with the workflow and the installer's own details."""
+    root = ElementTree.parse("packaging/windows/signpath-artifact-configuration.xml").getroot()
+    space = {"s": "http://signpath.io/artifact-configuration/v1"}
+    [parameter] = root.findall("s:parameters/s:parameter", space)
+    [program] = root.findall("s:zip-file/s:pe-file", space)
+    signing = _release_job("sign-installer")
+    script = Path("packaging/windows/breadsched.nsi").read_text(encoding="utf-8")
+
+    assert parameter.get("name") == "version" and parameter.get("required") == "true"
+    assert 'version: "${{ needs.prepare.outputs.version }}"' in signing
+    assert program.get("path") == "BreadSched-${version}-setup.exe"
+    assert program.find("s:authenticode-sign", space) is not None
+    assert '!define APP "BreadSched"' in script and program.get("product-name") == "BreadSched"
+    assert 'VIAddVersionKey "ProductName" "${APP}"' in script
+    assert 'VIAddVersionKey "ProductVersion" "${VERSION}"' in script
