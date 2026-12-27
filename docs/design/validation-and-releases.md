@@ -117,8 +117,8 @@ UCRT64 Python, which the installer job builds and exercises). The `.deb` is
 installed on Ubuntu 24.04 and 26.04 and the `.rpm` on the latest Fedora, so the
 packages run on the oldest and newest system Pythons they support.
 
-**Flatpak.** The manifest builds the application into `/app` with the GNOME 49 SDK
-and grants Documents access (the default book location) and network access (the
+**Flatpak.** The manifest builds the application into `/app` with the GNOME SDK
+its `runtime-version` names, and grants Documents access (the default book location) and network access (the
 loopback web interface). Desktop integration files under `data/` are named by the
 application id: a desktop entry launching `breadsched-gtk`, AppStream metainfo
 (listing every release, newest first, the newest being the application version),
@@ -136,6 +136,12 @@ unshared, runs the CLI (a Dashboard report, CSV export, backup, restore, importe
 integrity, competing-writer lock) and `scripts/flatpak_gtk_smoke.py` (every view,
 every guide part, the icon, settings under `~/.var/app/<id>/config`, and each
 printable report through `Gtk.PrintOperation` to PDF).
+
+Flathub supports each GNOME runtime for about a year. `scripts/flatpak_runtime.py`
+compares the manifest with the newest one it supports, before each release and weekly
+in the **GNOME runtime** workflow, which opens a pull request and never merges it.
+The three scripts that drive GTK in the installed packages turn on Python's
+`faulthandler`, so a crash in GTK leaves every thread's stack in the CI log.
 
 Portals are exercised for real. `scripts/flatpak_portal_check.sh` starts the
 document portal, grants the installed app an existing schema 6 book and a book that

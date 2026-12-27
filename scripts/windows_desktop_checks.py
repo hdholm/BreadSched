@@ -26,6 +26,7 @@ Usage: python windows_desktop_checks.py BOOK OTHER_BOOK WORK_DIR REPORT
 from __future__ import annotations
 
 import ctypes
+import faulthandler
 import json
 import os
 import sys
@@ -179,6 +180,8 @@ class _Win32:
 
 
 def main(book: str, other_book: str, work_dir: str, report_path: str) -> int:
+    # A crash in GTK ends the process outright: leave every thread's stack in the log.
+    faulthandler.enable(all_threads=True)
     from breadsched import APP_ID
     from breadsched.gui import printing
     from breadsched.gui.app import BreadSchedApplication

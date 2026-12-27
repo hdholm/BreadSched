@@ -312,18 +312,29 @@ release; a beta is published as a GitHub pre-release.
 
 Releases are opt-in, not automatic for every merge. To prepare one:
 
-1. set `__version__` in `src/breadsched/__init__.py`;
-2. move the changelog's `## Unreleased` entries under a heading for that version,
+1. build the Flatpak on the newest GNOME runtime Flathub supports: with Flatpak and its
+   `flathub` user remote set up, `python scripts/flatpak_runtime.py` compares it with the
+   manifest's `runtime-version`, and `--update` changes the manifest. Merge the change
+   only when CI's Flatpak job passes on it;
+2. set `__version__` in `src/breadsched/__init__.py`;
+3. move the changelog's `## Unreleased` entries under a heading for that version,
    keeping an empty `## Unreleased` above it;
-3. add `docs/releases/vVERSION.md` using the exact application version and the
+4. add `docs/releases/vVERSION.md` using the exact application version and the
    required compatibility, upgrade/rollback, and verified-artifact headings enforced
    by `scripts/check_release_notes.py`;
-4. add the version, newest first, to the `<releases>` of
+5. add the version, newest first, to the `<releases>` of
    `data/org.breadsched.BreadSched.metainfo.xml`, which software centres show
    (`tests/test_desktop_integration.py` holds it to the version, the stage, and the
    notes); and
-5. refresh the website's pictures with `scripts/site_screenshots.py` when the
+6. refresh the website's pictures with `scripts/site_screenshots.py` when the
    interface they show has changed.
+
+The **GNOME runtime** workflow makes the same comparison every week and opens a pull
+request when Flathub supports a newer GNOME. It needs **Settings → Actions → General →
+Allow GitHub Actions to create and approve pull requests**. An automated commit carries
+no DCO sign-off, so the maintainer takes it over with
+`git commit --amend --reset-author --signoff` and pushes it, which also starts its CI.
+It proposes each version once: closing the pull request declines that version.
 
 A merge to `main` whose version has no notes, or whose version is already tagged at
 an earlier commit, runs the release workflow but publishes nothing. Merging the

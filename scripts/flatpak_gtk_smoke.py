@@ -13,11 +13,14 @@ Usage: python3 flatpak_gtk_smoke.py BOOK REPORT
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import sys
 
 
 def main(book: str, report_path: str) -> int:
+    # A crash in GTK ends the process outright: leave every thread's stack in the log.
+    faulthandler.enable(all_threads=True)
     from breadsched import APP_ID
     from breadsched.gui.app import BreadSchedApplication
     from breadsched.gui.gi_setup import Gdk, GLib, Gtk
