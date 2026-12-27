@@ -42,17 +42,9 @@ SignPath.
 This program will not transfer any information to other networked systems unless
 specifically requested by the user or the person installing or operating it.
 
-Two features reach other computers, and only when you use them:
-
-- **Online quotes.** When you ask for current prices, BreadSched contacts the source
-  you chose for each security or currency: [tsp.gov](https://www.tsp.gov/), the
-  [European Central Bank](https://www.ecb.europa.eu/), or
-  [Alpha Vantage](https://www.alphavantage.co/), which receives the symbol and your
-  own Alpha Vantage key. If Finance::Quote is installed, it contacts the sources it
-  supports for the symbols you gave it. Amounts and account names are never sent. Those
-  services' own privacy policies apply.
-- **A shared book.** Opening a book that another computer shares connects to the
-  server you name.
+Nothing goes to BreadSched's developers unless you send a bug report or feature request.
+The [privacy policy](../PRIVACY.md) lists every use of the network, such as fetching the
+quotes you ask for, and what each one sends.
 
 ## Reporting a problem
 

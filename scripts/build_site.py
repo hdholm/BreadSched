@@ -5,7 +5,8 @@ Usage, from the repository root::
     python scripts/build_site.py [OUTPUT]      # default: _site
 
 The hand-written pages in ``website/`` (HTML, CSS, images) are copied as they are;
-each ``website/*.md`` becomes a page of the same name; and the user guide's three
+each ``website/*.md`` becomes a page of the same name, and the repository's
+``PRIVACY.md`` becomes ``privacy.html``; and the user guide's three
 parts, the changelog and the roadmap become ``guide/*.html``, with their links
 between one another rewritten to the built pages and links to any other repository
 file sent to it on GitHub. Standard library only; the Markdown it reads is the
@@ -55,8 +56,11 @@ GUIDE_PAGES = (
     Page(ROOT / "ROADMAP.md", "guide/roadmap.html", "Roadmap"),
 )
 
+#: Kept at the repository's root, where GitHub readers look for it.
+PRIVACY_PAGE = Page(ROOT / "PRIVACY.md", "privacy.html", "Privacy policy", nav=False)
+
 #: Each Markdown source's file name, mapped to the page it became.
-BUILT = {page.source.name: page.target for page in GUIDE_PAGES}
+BUILT = {page.source.name: page.target for page in (*GUIDE_PAGES, PRIVACY_PAGE)}
 
 
 def slug(text: str) -> str:
@@ -310,7 +314,8 @@ HEADER = """<!doctype html>
 FOOTER = """<footer class="site"><div class="wrap">
   BreadSched is free software. <a href="https://github.com/hdholm/BreadSched">Source code</a> ·
   <a href="https://github.com/hdholm/BreadSched/issues">Report a problem</a> ·
-  <a href="{up}guide/changelog.html">What's new</a>
+  <a href="{up}guide/changelog.html">What's new</a> ·
+  <a href="{up}privacy.html">Privacy</a>
 </div></footer>
 </body>
 </html>
@@ -325,7 +330,7 @@ def _page(page: Page, *, guide: bool) -> str:
     head = HEADER.format(
         title=html.escape(page.title),
         up=up,
-        basics="" if guide else current,
+        basics=current if page.target == "money-basics.html" else "",
         guide=current if guide else "",
         search="",
     )
@@ -411,6 +416,7 @@ def build(output: Path) -> list[Path]:
         Page(source, f"{source.stem}.html", _title(source), nav=False)
         for source in sorted(WEBSITE.glob("*.md"))
     ]
+    pages.append(PRIVACY_PAGE)
     for page in pages:
         written.append(_write(output, page, _page(page, guide=False)))
     for page in GUIDE_PAGES:

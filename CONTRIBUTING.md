@@ -106,6 +106,9 @@ Never put user financial data or credentials in a commit message or pull request
     pictures would mislead. To preview search, install Pagefind
     (`pip install "pagefind[extended]"`) and run `scripts/build_site.py --search`;
     the application never needs it;
+  - `PRIVACY.md` is the privacy policy, also a page of the site. A change that sends
+    anything new over the network, or adds to what a problem report fills in, updates
+    it and its *Last changed* date in the same pull request;
   - `src/breadsched/USER_GUIDE.md` is the packaged user guide's interface-neutral
     overview, with the `breadsched` command in its **Command line** section, and
     `src/breadsched/guide/desktop.md` and `guide/web.md` give each interface's
