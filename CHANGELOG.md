@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.27.0
+
+The twenty-third beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are still not code-signed, so check them against `SHA256SUMS`. Books
+stay at native schema 16, so 2026.12.25.0 still opens a book this version has used.
+
 - **Scheduling a recorded transaction, the first due date follows the frequency.**
   **Make scheduled…** set it a month after the transaction and left it there when you
   chose every two weeks or every year. It is now one repeat after the transaction, until
@@ -20,8 +26,8 @@ GitHub releases.
   developers nothing unless you choose to send a bug report or feature request, and the
   policy lists what those contain and what else uses the internet when you ask for it.
 - **A code signing policy**, on the website: who will sign the Windows installer and what
-  is signed. The installer is not signed yet; its
-  file properties now show the product name and version.
+  is signed. The installer is not signed yet; its file properties now show the product
+  name and version.
 
 ## 2026.12.25.0
 
