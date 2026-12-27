@@ -35,6 +35,7 @@ def test_every_page_is_built(site):
         "index.html",
         "money-basics.html",
         "code-signing.html",
+        "privacy.html",
         "guide/overview.html",
         "guide/desktop.html",
         "guide/web.html",
@@ -87,6 +88,36 @@ def test_every_guide_page_has_a_search_box_that_needs_no_script(site):
         assert page.count("<article data-pagefind-body>") == 1
 
 
+def test_every_page_links_the_privacy_policy(site):
+    for page in site.rglob("*.html"):
+        up = "../" * len(page.relative_to(site).parent.parts)
+        assert f'<a href="{up}privacy.html">Privacy</a>' in page.read_text("utf-8"), page
+    signing = (site / "code-signing.html").read_text(encoding="utf-8")
+    assert '<a href="privacy.html">privacy policy</a>' in signing
+
+
+def test_the_privacy_policy_names_what_a_bug_report_fills_in(site):
+    """The policy lists each line the desktop puts in the form, so a new one must be
+    added to it; a feature request gets none."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from breadsched.versioning import issue_details, issue_url
+
+    text = " ".join((ROOT / "PRIVACY.md").read_text(encoding="utf-8").split())
+    said = {
+        "BreadSched": "the BreadSched version",
+        "Interface": "the interface",
+        "Platform": "the operating system and its version",
+        "Python": "the Python version",
+        "Installed from": "how BreadSched was installed",
+    }
+    lines = issue_details().splitlines()
+    assert [line.split(":")[0].split(" 2")[0] for line in lines] == list(said)
+    assert all(words in text for words in said.values())
+    assert set(parse_qs(urlsplit(issue_url("bug")).query)) == {"template", "details"}
+    assert set(parse_qs(urlsplit(issue_url("feature")).query)) == {"template"}
+
+
 def test_the_application_opens_these_pages_for_its_guide_parts(site):
     from breadsched.user_guide import GUIDE_PARTS, ONLINE_GUIDE, online_url
 
@@ -114,8 +145,8 @@ def test_pagefind_indexes_every_article(tmp_path):
     module.index_search(output)
     entry = json.loads((output / "pagefind/pagefind-entry.json").read_text(encoding="utf-8"))
     pages = [p for p in output.rglob("*.html") if "data-pagefind-body" in p.read_text("utf-8")]
-    # The guide's five pages, money basics, and the code signing policy.
-    assert len(pages) == 7
+    # The guide's five pages, money basics, and the code signing and privacy policies.
+    assert len(pages) == 8
     assert sum(language["page_count"] for language in entry["languages"].values()) == len(pages)
     assert (output / "pagefind/pagefind-ui.js").is_file()
 

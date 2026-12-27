@@ -39,7 +39,9 @@ To report a problem or ask for a change, open a
 [bug report](https://github.com/hdholm/BreadSched/issues/new?template=bug_report.yml)
 or a [feature request](https://github.com/hdholm/BreadSched/issues/new?template=feature_request.yml)
 on GitHub (in the desktop application, **Help → Report a Problem…** fills in the
-version for you). Describe the problem with neutral names and amounts; never attach
+version for you). These reports are the only thing that reaches BreadSched's developers;
+the [privacy policy](https://hdholm.github.io/BreadSched/privacy.html) says what is in them, and what else uses the
+internet when you ask for it. Describe the problem with neutral names and amounts; never attach
 a real book, statement, or screenshot of real accounts.
 
 ## Getting started

@@ -64,6 +64,8 @@ rhyme for a name.
   security problems privately as [`SECURITY.md`](SECURITY.md) describes.
 - [`CHANGELOG.md`](CHANGELOG.md) records what each release changed, from the
   first beta.
+- [`PRIVACY.md`](PRIVACY.md) is the privacy policy: BreadSched sends nothing to
+  its developers unless you choose to report a problem or request a feature.
 - [`DESIGN.md`](DESIGN.md) explains the current architecture and design
   rationale for anyone who wants to dig into the code, with a part for each
   topic under `docs/design/`.

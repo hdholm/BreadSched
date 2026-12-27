@@ -16,8 +16,11 @@ GitHub releases.
 - **The question whether to pay a card statement stays until you answer it.** On the
   desktop, finishing a credit card's reconciliation showed it for an instant, then went
   back to the start of a new statement.
-- **A code signing policy**, on the website: who will sign the Windows installer, what is
-  signed, and what BreadSched sends over the network. The installer is not signed yet; its
+- **A privacy policy**, in the source code and on the website. BreadSched sends its
+  developers nothing unless you choose to send a bug report or feature request, and the
+  policy lists what those contain and what else uses the internet when you ask for it.
+- **A code signing policy**, on the website: who will sign the Windows installer and what
+  is signed. The installer is not signed yet; its
   file properties now show the product name and version.
 
 ## 2026.12.25.0

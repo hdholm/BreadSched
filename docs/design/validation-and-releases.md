@@ -300,7 +300,8 @@ The website is the same documents for someone deciding whether to use BreadSched
 hand-written pages in `website/` (the staged "use what you want" walk-through,
 `money-basics.md`, the stylesheet, and screenshots of the browser interface on the
 synthetic sample book from `scripts/site_screenshots.py`) and the User Guide, the
-changelog and the roadmap rendered by `scripts/build_site.py`. The builder is
+changelog, the roadmap and the privacy policy (`PRIVACY.md`, linked from every page's
+footer) rendered by `scripts/build_site.py`. The builder is
 standard-library Python: it renders the Markdown subset the guide uses, gives
 headings GitHub's anchors (`user_guide.heading_slug`, numbered when repeated), turns
 links between the guide's parts into links between pages, and sends links to any
