@@ -126,7 +126,9 @@ The reconcile window (`dialogs/reconciliation_dialog`) is the one statement
 dialog that is not modal: `ReconciliationDialog.present_for` keeps one per book and
 account and brings it forward, and the window follows `database-changed` (coalesced
 on idle) so a transaction entered or edited elsewhere appears in its Funds In and
-Funds Out lists while it stays open. Each check is saved through
+Funds Out lists while it stays open. Finishing a statement, and paying it, are such
+changes too, so while the window offers a card statement's payment it is redrawn only
+if a statement is reopened (#518). Each check is saved through
 `update_reconciliation` at once, so Close is a plain close and Abandon is
 `cancel_reconciliation`; multi-selection checks or unchecks several rows in one
 update. Rows for `after_statement` candidates sit below an "After" heading with the

@@ -253,6 +253,9 @@ class ReconciliationDialog(BoundedWindow):
 
         #: The open statement shown, or None on the start page.
         self.session: str | None = None
+        #: True while a finished statement's payment is offered in place of the
+        #: start page, until the window closes or the statement is reopened (#518).
+        self._offering = False
         self._keys: tuple = ()
         self._checks: dict[str, Gtk.CheckButton] = {}
         self._updating = False
@@ -345,6 +348,10 @@ class ReconciliationDialog(BoundedWindow):
             return
         handle = state.reconciliation.handle if state is not None else None
         if handle != self.session or state is None:
+            if handle is None and self._offering:
+                # Finishing the statement, and paying it, change the book too: the
+                # offer stays until it is answered.
+                return
             if handle is None and self.session is None:
                 self._show_starting_balance()
                 return
@@ -365,6 +372,7 @@ class ReconciliationDialog(BoundedWindow):
             child = box.get_first_child()
 
     def _render(self) -> None:
+        self._offering = False
         self._clear(self.body)
         self._clear(self.footer)
         self.set_primary(None)
@@ -1225,6 +1233,9 @@ class ReconciliationDialog(BoundedWindow):
     def _show_payment_offer(self, offer: CardPaymentOffer) -> None:
         """A card statement just reconciled still owes something: offer its payment."""
         self.offer = offer
+        self._offering = True
+        # No statement is open now; one reopened elsewhere takes the offer's place.
+        self.session = None
         #: The statement's minimum, once asked for, to save the payment with.
         self.minimum_payment: Money | None = offer.minimum_payment
         self._clear(self.body)

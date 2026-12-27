@@ -841,14 +841,18 @@ class RegisterView(BaseView):
                 "Put the cursor on a transaction to make a scheduled transaction from it."
             )
         try:
-            draft = book_server(self.db).schedule_draft(handle).schedule
+            draft = book_server(self.db).schedule_draft(handle)
         except ApiError as refused:
             return self._refuse_scheduling(refused.message or refused.code)
         from ..dialogs.schedule_dialog import ScheduleDialog
 
         root = self.get_root()
         dialog = ScheduleDialog(
-            root if isinstance(root, Gtk.Window) else None, self.db, source=draft, creating=True
+            root if isinstance(root, Gtk.Window) else None,
+            self.db,
+            source=draft.schedule,
+            creating=True,
+            repeats_after=draft.repeats_after,
         )
         dialog.present()
         return dialog

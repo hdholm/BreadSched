@@ -25,6 +25,7 @@ from ..gen.lib import (
     InvestmentActivityKind,
     Money,
     PlanningFlowKind,
+    Recurrence,
     ScheduleGrowthPolicy,
     occurrence_preview,
 )
@@ -55,6 +56,7 @@ from .schedule_controls import (
     parse_new_version,
     parse_skipped,
     parse_versions,
+    repeats_after,
     schedule_recurrence,
     simple_parts,
     versions_json,
@@ -261,12 +263,25 @@ def scheduled_draft(api: Api, payload: dict) -> dict:
         "additional_splits": simple["additional_splits"],
         "account_handles": [split.account for split in draft.splits],
         "start": draft.recurrence.start.isoformat(),
+        # What the first due date is worked out from as the frequency changes (#517).
+        "repeats_after": editor.repeats_after.isoformat() if editor.repeats_after else None,
         "end": None,
         "count": None,
         "weekend": "none",
         "versions": [],
         "skipped": [],
     }
+
+
+def scheduled_first_due(_api: Api, payload: dict) -> dict:
+    """The first due date of a schedule repeating a recorded transaction: one repeat
+    after its date (``repeats_after``), at the frequency chosen (#517)."""
+    posted = repeats_after(payload)
+    if posted is None:
+        raise ValueError("the recorded transaction's date is required")
+    chosen = schedule_recurrence({**payload, "start": posted.isoformat(), "repeats_after": None})
+    proposed = Recurrence.repeating_after(posted, chosen.period, chosen.interval)
+    return {"start": proposed.start.isoformat()}
 
 
 def scheduled_occurrence_options(api: Api, payload: dict) -> dict:

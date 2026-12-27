@@ -2067,6 +2067,7 @@ def test_the_schedules_page_reads_alike(target, book):
     before = len(list(db.iter_scheduled()))
     draft = api.schedule_draft(paid.handle)
     assert draft.schedule.name == "Gym" and draft.schedule.recurrence.start == date(2026, 10, 1)
+    assert draft.repeats_after == date(2026, 9, 1) and rent.repeats_after is None
     assert len(list(db.iter_scheduled())) == before
     for call, status, code in (
         (lambda: api.schedule_editor("no-such-schedule"), 404, "schedule.not_found"),

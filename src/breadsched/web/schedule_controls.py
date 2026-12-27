@@ -111,6 +111,17 @@ def frequency_key(recurrence: Recurrence) -> str | None:
     return frequency_unit(recurrence.period)
 
 
+def repeats_after(payload: dict) -> date | None:
+    """The date of the recorded transaction a new schedule repeats, if it is one's."""
+    raw = str(payload.get("repeats_after") or "").strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError("the recorded transaction's date is invalid") from exc
+
+
 def schedule_recurrence(
     payload: dict,
     existing: ScheduledTransaction | None = None,
@@ -118,7 +129,9 @@ def schedule_recurrence(
     """Parse the editors' recurrence controls.
 
     With ``existing`` of the same period and interval, its day-of-month details
-    (which the browser editors do not show) are kept.
+    (which the browser editors do not show) are kept. A new schedule made from a
+    recorded transaction names its date (``repeats_after``), which gives the same
+    details while the first due date is the one worked out from it (#517).
     """
     frequency = str(payload.get("frequency") or "months")
     # The earlier preset keys (weekly, biweekly, quarterly, …) still arrive from
@@ -188,6 +201,13 @@ def schedule_recurrence(
     second_day_of_month = (
         existing.recurrence.second_day_of_month if existing and preserve_shape else None
     )
+    if existing is None and (posted := repeats_after(payload)) is not None:
+        # The days worked out with the first due date, unless another was typed.
+        proposed = Recurrence.repeating_after(posted, period, interval)
+        if start == proposed.start:
+            period = proposed.period
+            day_of_month = proposed.day_of_month
+            second_day_of_month = proposed.second_day_of_month
     return Recurrence(
         period=period,
         interval=interval,
