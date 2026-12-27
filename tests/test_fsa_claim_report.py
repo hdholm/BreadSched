@@ -4,8 +4,8 @@ from datetime import date
 
 import pytest
 
-from breadsched.gen.engine import dashboard, fsa_claims
-from breadsched.gen.engine.fsa_claim_report import claim_report
+from breadsched.gen.engine import dashboard, fsa, fsa_claims
+from breadsched.gen.engine.fsa_claim_report import claim_report, unclaimed_flows
 from breadsched.gen.lib import (
     Account,
     AccountType,
@@ -18,6 +18,7 @@ from breadsched.gen.lib import (
     SplitLink,
     Transaction,
 )
+from breadsched.gen.services.claims import fsa_years_view
 
 YEAR = date(2026, 7, 1)
 
@@ -116,7 +117,7 @@ def test_each_kind_of_attention_is_reported(db, claims):
     assert _codes(report, made["done"]) == []
     assert _codes(report, made["waiting"]) == ["eob"]
     assert _codes(report, made["rejected"]) == ["deadline", "rejected"]
-    assert _codes(report, made["over"]) == ["over"]
+    assert _codes(report, made["over"]) == ["overpaid", "over"]
     texts = {item.code: item.text for line in report.lines for item in line.attention}
     assert texts["deadline"] == "Claim by 2027-09-30: 300.00 still to reimburse"
     assert texts["rejected"].startswith("300.00 rejected on 2027-07-01 (No itemized bill)")
@@ -343,3 +344,121 @@ def test_one_fsa_card_payment_for_several_visits_reimburses_each_its_part(db, bo
     assert [s.reimbursed for s in summaries] == [Money("50"), Money("60"), Money("70")]
     report = claim_report(db, as_of=date(2026, 9, 1))
     assert report.totals.reimbursed == Money("180")
+
+
+def _card(db, book, account, when, amount, text="Card"):
+    payment = Transaction.simple(when, text, book.groceries, account.handle, amount)
+    with db.transaction(text) as txn:
+        db.add_transaction(payment, txn)
+    return payment
+
+
+def test_used_is_what_claims_count_plus_what_is_on_no_claim(db, book):
+    """Field report: Used was more than the claims' Reimbursed, with no reason shown."""
+    account = _fsa(db, book)
+    paid = _paid(db, book, date(2026, 8, 2), "200.00")
+    back = _reimbursed(db, book, account, date(2026, 8, 20), "200.00")
+    _claim(db, account, "Dentist", date(2026, 8, 1), [paid], eob="200.00", reimbursed=[back])
+    fee = _card(db, book, account, date(2026, 9, 1), "25.00", "Plan fee")
+    refund = Transaction.simple(
+        date(2026, 9, 5), "Refund", account.handle, book.groceries, Money("5.00")
+    )
+    payroll = Transaction.simple(
+        date(2026, 9, 6), "Payroll", account.handle, book.salary, Money("100.00")
+    )
+    with db.transaction("More") as txn:
+        db.add_transaction(refund, txn)
+        db.add_transaction(payroll, txn)
+    view = fsa_years_view(db, date(2026, 10, 1))
+    [status] = view.years
+    # Funding is not use, so it is never listed.
+    assert [(item.transaction, item.amount) for item in view.unclaimed] == [
+        (fee.handle, Money("25.00")),
+        (refund.handle, Money("-5.00")),
+    ]
+    assert view.not_claimed(status) == Money("20.00")
+    counted = claim_report(db, as_of=date(2026, 10, 1)).totals.reimbursed
+    assert status.used == counted + view.not_claimed(status) == Money("220.00")
+    # Before the fee was paid, everything used was on the claim.
+    earlier = fsa.dashboard_statuses(db, as_of=date(2026, 8, 31))
+    assert unclaimed_flows(db, earlier) == ()
+
+
+def test_linking_only_the_payment_side_leaves_nothing_unclaimed(db, book):
+    account = _fsa(db, book)
+    card = _card(db, book, account, date(2026, 8, 2), "40.00")
+    assert len(fsa_years_view(db, date(2026, 9, 1)).unclaimed) == 1
+    _claim(
+        db,
+        account,
+        "Clinic",
+        date(2026, 8, 2),
+        [SplitLink(card.handle, card.splits[0].handle)],
+    )
+    assert fsa_years_view(db, date(2026, 9, 1)).unclaimed == ()
+
+
+def test_reimbursed_beyond_what_was_paid_is_flagged_before_the_eob(db, book):
+    """A claim reimbursed more than was paid only said Waiting for EOB."""
+    account = _fsa(db, book)
+    claim = _claim(
+        db,
+        account,
+        "Clinic",
+        date(2026, 8, 1),
+        [_paid(db, book, date(2026, 8, 2), "30.00")],
+        reimbursed=[_reimbursed(db, book, account, date(2026, 8, 20), "90.00")],
+    )
+    summary = fsa_claims.claim_summary(db, claim, as_of=date(2026, 8, 21))
+    assert summary.status is fsa_claims.FsaClaimStatus.OVER_REIMBURSED
+    assert (summary.over_reimbursed, summary.overpaid) == (Money("60.00"), Money(0))
+    [line] = claim_report(db, as_of=date(2026, 8, 21)).lines
+    assert [(item.code, item.text) for item in line.attention] == [
+        (
+            "over",
+            "Reimbursed 60.00 more than was paid: link the missing payment, or repay the "
+            "FSA and link the repayment",
+        )
+    ]
+    # The EOB is still missed when it is late.
+    assert _codes(claim_report(db, as_of=date(2026, 10, 1)), claim) == ["over", "eob"]
+    # Linking the missing payment settles it back to waiting.
+    claim.payments.append(_paid(db, book, date(2026, 8, 3), "60.00"))
+    fsa_claims.save_claim(db, claim)
+    again = fsa_claims.claim_summary(db, claim, as_of=date(2026, 8, 21))
+    assert again.status is fsa_claims.FsaClaimStatus.WAITING_EOB
+
+
+def test_a_claim_paid_more_than_its_eob_is_overpaid_until_refunded_or_closed(db, book):
+    account = _fsa(db, book)
+    claim = _claim(
+        db,
+        account,
+        "Clinic",
+        date(2026, 8, 1),
+        [_paid(db, book, date(2026, 8, 2), "50.00")],
+        eob="40.00",
+        reimbursed=[_reimbursed(db, book, account, date(2026, 8, 20), "40.00")],
+    )
+    when = date(2026, 9, 1)
+    summary = fsa_claims.claim_summary(db, claim, as_of=when)
+    # The FSA paid what the EOB allows, so only the provider owes anything.
+    assert summary.status is fsa_claims.FsaClaimStatus.FULLY_REIMBURSED
+    assert (summary.overpaid, summary.over_reimbursed) == (Money("10.00"), Money(0))
+    [line] = claim_report(db, as_of=when).lines
+    assert [item.code for item in line.attention] == ["overpaid"]
+    assert line.attention[0].text.startswith("Overpaid: 10.00 more was paid than the EOB")
+
+    fsa_claims.close_claim(db, claim.handle, on=when, reason="Kept as credit")
+    assert claim_report(db, as_of=when).needing_attention == ()
+    fsa_claims.reopen_claim(db, claim.handle, on=when)
+
+    refund = Transaction.simple(
+        date(2026, 9, 1), "Refund", book.checking, book.groceries, Money("10.00")
+    )
+    with db.transaction("Refund") as txn:
+        db.add_transaction(refund, txn)
+    stored = db.get_fsa_claim(claim.handle)
+    stored.refunds.append(SplitLink(refund.handle, refund.splits[1].handle))
+    fsa_claims.save_claim(db, stored)
+    assert claim_report(db, as_of=when).needing_attention == ()

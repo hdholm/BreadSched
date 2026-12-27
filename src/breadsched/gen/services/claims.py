@@ -8,7 +8,13 @@ from datetime import date
 from ..db.sqlite import DbSQLite
 from ..engine import fsa, fsa_claim_proposals, fsa_claims, split_links
 from ..engine.fsa import FsaYearStatus
-from ..engine.fsa_claim_report import GROUPINGS, ClaimReport, claim_report
+from ..engine.fsa_claim_report import (
+    GROUPINGS,
+    ClaimReport,
+    UnclaimedFlow,
+    claim_report,
+    unclaimed_flows,
+)
 from ..engine.fsa_claims import FsaClaimStatus, FsaClaimSummary
 from ..lib.account import Account, AccountClass, AccountType, FsaFundingYear
 from ..lib.base import create_handle
@@ -604,9 +610,22 @@ class FsaYearsView:
     years: tuple[FsaYearStatus, ...]
     #: Full names of the FSA accounts, by handle.
     names: dict[str, str]
+    #: What those years count as used that no claim counts as reimbursed.
+    unclaimed: tuple[UnclaimedFlow, ...] = ()
 
     def name(self, handle: str) -> str:
         return self.names.get(handle, handle)
+
+    def not_claimed(self, status: FsaYearStatus) -> Money:
+        """How much of one year's use is on no claim."""
+        return sum(
+            (
+                item.amount
+                for item in self.unclaimed
+                if item.account == status.account.handle and item.year == status.year.start
+            ),
+            Money(0),
+        )
 
 
 def fsa_years_view(db: DbSQLite, as_of: date | None = None) -> FsaYearsView:
@@ -617,6 +636,7 @@ def fsa_years_view(db: DbSQLite, as_of: date | None = None) -> FsaYearsView:
             status.account.handle: db.full_name(status.account) or status.account.name
             for status in statuses
         },
+        unclaimed_flows(db, statuses),
     )
 
 

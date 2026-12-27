@@ -610,6 +610,10 @@ healthcare payment links its FSA side too, so the claim counts as reimbursed by 
 **Claims report** totals every claim, grouped by the **Group by** choice: status,
 FSA account, funding year, or provider.
 
+Below the benefit years, **Used but not on a claim** lists the FSA money a year counts
+as used that is on no claim, and the year's **Not on a claim** column totals it. **Open**
+shows the transaction in the FSA's register.
+
 The FSA funding-year editor in Accounts takes each year's carryover limit and
 grace-period end, either or both, and **Dependent care FSA** marks a dependent care
 plan, and the FSA Dashboard shows what each year carried in and carried

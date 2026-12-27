@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ..gen.engine.fsa import FsaYearStatus
     from ..gen.engine.fsa_claims import SharedCost
+    from ..gen.engine.fsa_flows import FsaFlowKind
     from ..gen.engine.reimbursement_outlook import ReimbursementOutlook
     from ..gen.lib.scenario import ReimbursementOverride
 
@@ -42,6 +43,23 @@ def fsa_usage_text(status: FsaYearStatus) -> str:
     ]
     shown = [f"{amount.format()} {words}" for amount, words in parts if amount]
     return "; ".join(shown) or "—"
+
+
+def fsa_flow_text(kind: FsaFlowKind) -> str:
+    """How one movement used an FSA's election, as :func:`fsa_usage_text` words it."""
+    return {
+        "direct_payment": "Paid from the card",
+        "reimbursement": "Reimbursed",
+        "provider_refund": "Refunded to the card",
+        "repayment": "Repaid",
+    }.get(kind.value, kind.label)
+
+
+#: What the list of FSA money on no claim is, and what to do with it.
+FSA_UNCLAIMED_NOTE = (
+    "FSA money these benefit years count as used that no claim counts as reimbursed. "
+    "Link each to its claim; one that needs no claim, such as a plan fee, can stay."
+)
 
 
 def reimbursement_outlook_text(item: ReimbursementOutlook) -> str:

@@ -984,6 +984,7 @@ async function openFsaClaimsEditor(initialHandle=null, draft=null) {
       const owed = [
         Number(claim.repaid) ? `repaid to the FSA ${money(claim.repaid)}` : null,
         Number(claim.over_reimbursed) ? `to repay ${money(claim.over_reimbursed)}` : null,
+        Number(claim.overpaid) ? `overpaid ${money(claim.overpaid)}` : null,
         claim.closed_on ? `closed ${claim.closed_on}`
           + (claim.close_reason ? ` (${claim.close_reason})` : "")
           + `, gave up ${money(claim.forgone)}` : null,

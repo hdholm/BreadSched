@@ -4564,7 +4564,15 @@ class TestDashboardApi:
     def test_fsa_information_has_its_own_dashboard_endpoint(self, client):
         status, payload = client.get("/api/fsa/dashboard")
         assert status == 200
-        assert set(payload) == {"years", "claims", "report", "attention", "proposals"}
+        assert set(payload) == {
+            "years",
+            "claims",
+            "report",
+            "attention",
+            "proposals",
+            "unclaimed",
+            "unclaimed_note",
+        }
         assert payload["report"]["by"] == "status"
 
     def test_fsa_years_say_how_the_election_was_used(self, client):
@@ -4601,6 +4609,16 @@ class TestDashboardApi:
         )
         assert year["funded"] == "0.00"
         assert year["usage_text"] == "40.00 paid from the card; 15.00 refunded to the card"
+        # Neither movement is on a claim: they are what no claim counts of "used".
+        assert year["unclaimed"] == "25.00"
+        assert {
+            (item["description"], item["kind_label"], item["amount"])
+            for item in payload["unclaimed"]
+        } == {
+            ("Clinic", "Paid from the card", "40.00"),
+            ("Refund", "Refunded to the card", "-15.00"),
+        }
+        assert {item["account_handle"] for item in payload["unclaimed"]} == {account.handle}
 
     def test_fsa_dashboard_proposes_and_links_statement_lines(self, client):
         from breadsched.gen.engine import fsa_claims

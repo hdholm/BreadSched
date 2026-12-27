@@ -8,6 +8,15 @@ GitHub releases.
 
 ## Unreleased
 
+- **The FSA Dashboard lists FSA money used but not on a claim.** Each benefit year shows
+  how much of **Used** no claim counts as reimbursed, which is why **Used** and the claims'
+  **Reimbursed** can differ, and lists those transactions to open and link. On the desktop
+  and in the browser.
+- **A claim paid more than its EOB needs attention as overpaid**, so you can ask the
+  provider for the refund. Linking the refund or closing the claim clears it.
+- **A claim reimbursed more than was paid shows Over-reimbursed before its EOB is
+  entered.** It said only **Waiting for EOB**.
+
 ## 2026.12.27.0
 
 The twenty-third beta, published as a GitHub pre-release; its Windows installer and

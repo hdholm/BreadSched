@@ -229,6 +229,12 @@ transfer and the reimbursement a balance-sheet movement. Plan infers every
 non-transfer FSA flow as `BENEFIT_FUNDING`, so the benefit row is the account's net
 movement and the cash bridge has no residual for FSA-paid expense.
 
+`engine.fsa.year_flows` yields the movements `year_status` totals, and
+`fsa_claim_report.unclaimed_flows` lists those counted as used whose FSA split no
+claim allocation links (`FsaYearsView.unclaimed`). So a year's `used` equals what its
+allocations count as reimbursed plus its unclaimed flows, and the FSA Dashboard shows
+the second part instead of leaving two totals that differ.
+
 **Claims.** An `FsaClaim` is a first-class transactional object (see
 [Presentation settings and financial records](storage.md#presentation-settings-and-financial-records))
 linking payments, provider refunds, and per-funding-year allocations with their
@@ -240,7 +246,10 @@ equally, so the shares add up to the split and report totals count it once; the
 claims sharing each link are read once per book revision. Without a payer, an EOB
 responsibility above the net paid is `unbilled`: a claim whose payments are all
 reimbursed stays **Partially reimbursed** (attention `bill`) until the next bill is
-linked, and funding-year targets may reach the EOB rather than what was paid.
+linked, and funding-year targets may reach the EOB rather than what was paid. Net paid
+above a payer's share plus an entered EOB is `overpaid` (attention `overpaid`, cleared by
+a refund or closing). Before an EOB, a claim reimbursed more than its net paid is already
+**Over-reimbursed**, and a late EOB is still flagged on it.
 Payment candidates are expense legs (`ClaimCandidate`, with the leg's account and
 memo), so a payment split by leg links each claim to its own part. The desktop
 offers the other legs of a payment other claims link whatever the date range

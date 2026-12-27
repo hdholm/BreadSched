@@ -5,7 +5,8 @@ the claim selected in the claims table (also by double-clicking it, or from its
 right-click menu), or the claims window as it opens anywhere when none is
 selected, and **Link Chosen Statement Lines** links the proposed lines ticked; both
 are toolbar icons and Actions menu items. The proposed links shown are the selected
-claim's, with how many other claims have some. The ticks and the report's
+claim's, with how many other claims have some. A row of **Used but not on a claim**
+opens its transaction in the FSA account's register when double-clicked. The ticks and the report's
 grouping only choose what the view shows and what a command acts on.
 """
 
@@ -13,7 +14,13 @@ from __future__ import annotations
 
 from ...api.local import book_server
 from ...gen.services.claims import ClaimReportQuery
-from ...presentation import claim_role_label, fsa_account_text, fsa_usage_text
+from ...presentation import (
+    FSA_UNCLAIMED_NOTE,
+    claim_role_label,
+    fsa_account_text,
+    fsa_flow_text,
+    fsa_usage_text,
+)
 from ..gi_setup import Gio, Gtk
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_date
@@ -28,6 +35,10 @@ GROUPINGS = (
 )
 
 __all__ = ["FsaDashboardView"]
+
+
+def _flow_date(item):
+    return item.when
 
 
 def _service_date(line):
@@ -105,6 +116,51 @@ class FsaDashboardView(BaseView):
         content.append(self.fsa_heading)
         self.fsa_grid = self._grid()
         content.append(self.fsa_grid)
+
+        # What those years count as used that no claim counts as reimbursed: the
+        # difference between Used above and the claims report's Reimbursed.
+        self._account_names: dict[str, str] = {}
+        self.unclaimed_view = Gtk.ColumnView()
+        self.unclaimed_view.add_css_class("data-table")
+        self.unclaimed_view.set_show_row_separators(True)
+        for title, bind, numeric, expand in (
+            ("Date", lambda item: shown_date(item.when), False, False),
+            ("Transaction", lambda item: item.description, False, True),
+            (
+                "Account",
+                lambda item: self._account_names.get(item.account, item.account),
+                False,
+                True,
+            ),
+            ("How used", lambda item: fsa_flow_text(item.kind), False, False),
+            ("Amount", lambda item: item.amount.format(), True, False),
+        ):
+            key = _flow_date if title == "Date" else None
+            self.unclaimed_view.append_column(
+                column(title, bind, expand=expand, numeric=numeric, sort_key=key)
+            )
+        self.unclaimed_view.connect("activate", self._on_unclaimed_activated)
+        self.unclaimed_section = table_section(
+            self.unclaimed_view,
+            "fsa-unclaimed",
+            getattr(self.manager.get_application(), "view_settings", None),
+            title="Used but not on a claim",
+        )
+        for side in ("start", "end", "top"):
+            getattr(self.unclaimed_section, f"set_margin_{side}")(12)
+        self.unclaimed_section.scroller.set_propagate_natural_height(True)
+        self.unclaimed_note = Gtk.Label(
+            label=f"{FSA_UNCLAIMED_NOTE} Double-click a row to open it in the register.",
+            xalign=0,
+            wrap=True,
+        )
+        self.unclaimed_note.add_css_class("dim")
+        self.unclaimed_note.set_margin_start(12)
+        self.unclaimed_section.insert_child_after(
+            self.unclaimed_note, self.unclaimed_section.get_first_child()
+        )
+        self.unclaimed_section.set_visible(False)
+        content.append(self.unclaimed_section)
 
         # Every claim of a benefit year that can still be claimed, settled or not,
         # so a new claim is easy to tell from one already filed (#366). Selecting
@@ -229,6 +285,7 @@ class FsaDashboardView(BaseView):
         proposals, years, claims, grouped = data
         self._proposals = tuple(proposals)
         self._render_years(years)
+        self._render_unclaimed(years)
         self._render_claims(claims)
         # Shown for the claim selected, which the claims table has just settled.
         self._render_proposals(self._proposals)
@@ -316,6 +373,7 @@ class FsaDashboardView(BaseView):
             "Funded",
             "Used",
             "How used",
+            "Not on a claim",
             "Remaining",
             "Carried in",
             "Carried over",
@@ -335,6 +393,7 @@ class FsaDashboardView(BaseView):
                 status.funded.format(),
                 status.used.format(),
                 fsa_usage_text(status),
+                years.not_claimed(status).format(),
                 status.remaining.format(),
                 status.carried_in.format(),
                 status.carried_over.format(),
@@ -346,6 +405,21 @@ class FsaDashboardView(BaseView):
                 if not text_column:
                     label.add_css_class("numeric")
                 self.fsa_grid.attach(label, column_index, row_index, 1, 1)
+
+    def _render_unclaimed(self, years) -> None:
+        self._account_names = dict(years.names)
+        store = Gio.ListStore(item_type=Row)
+        for item in years.unclaimed:
+            store.append(Row(item))
+        selection = Gtk.SingleSelection(
+            autoselect=False, can_unselect=True, model=sorted_model(self.unclaimed_view, store)
+        )
+        self.unclaimed_view.set_model(selection)
+        self.unclaimed_section.set_visible(bool(years.unclaimed))
+
+    def _on_unclaimed_activated(self, view, position: int) -> None:
+        item = unwrap(view.get_model().get_item(position))
+        self.manager.open_register_at(item.account, item.transaction)
 
     def _render_claims(self, report) -> None:
         waiting = len(report.needing_attention)

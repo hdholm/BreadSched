@@ -330,8 +330,12 @@ class FsaClaimSummary:
     shared: SharedCost | None = None
     #: Paid back to the FSA; already taken off ``reimbursed``.
     repaid: Money = Money(0)
-    #: How much more the FSA reimbursed than the claim allows, still to repay.
+    #: How much more the FSA reimbursed than the claim allows, still to repay: more
+    #: than what was paid, or than the EOB's share of it once an EOB is entered.
     over_reimbursed: Money = Money(0)
+    #: How much more the provider was paid than the EOB says is owed, after refunds
+    #: and any payer's share: a refund to ask the provider for.
+    overpaid: Money = Money(0)
     #: What a closed claim gave up: it was never reimbursed.
     forgone: Money = Money(0)
     #: What the EOB says the household owes beyond what it has paid so far: a bill
@@ -340,6 +344,8 @@ class FsaClaimSummary:
     #: The correction that reopened this claim while money is still to come:
     #: an EOB raised after reimbursement, or the claim reopened by hand.
     reopened_by: FsaClaimEvent | None = None
+    #: Every allocation is on a dependent care FSA, whose claims need no EOB.
+    dependent_care: bool = False
 
 
 def iter_claims(db: DbSQLite) -> list[FsaClaim]:
@@ -1002,7 +1008,13 @@ def claim_summary(
         status = FsaClaimStatus.NEEDS_REVIEW
     elif responsibility is None:
         reimbursable = net_paid if payer is None else Money(0)
-        status = FsaClaimStatus.NEEDS_REVIEW if over_allocated > 0 else FsaClaimStatus.WAITING_EOB
+        if over_allocated > 0:
+            status = FsaClaimStatus.NEEDS_REVIEW
+        elif reimbursed > net_paid:
+            # Whatever the EOB will say, the FSA owes no more than was paid.
+            status = FsaClaimStatus.OVER_REIMBURSED
+        else:
+            status = FsaClaimStatus.WAITING_EOB
     else:
         reimbursable = min(net_paid, responsibility)
         if payer is not None:
@@ -1029,7 +1041,13 @@ def claim_summary(
             status = FsaClaimStatus.PARTIAL
         else:
             status = FsaClaimStatus.OPEN
-    over_reimbursed = max(reimbursed - reimbursable, Money(0))
+    # A payer's claim allows nothing until its EOB, but what was paid is the most it
+    # ever will: only more than that is known to be too much.
+    allowed = reimbursable if responsibility is not None else max(net_paid, Money(0))
+    over_reimbursed = max(reimbursed - allowed, Money(0))
+    overpaid = Money(0)
+    if claim.eob_responsibility is not None:
+        overpaid = max(net_paid - payer_share - claim.eob_responsibility, Money(0))
     remaining = max(reimbursable - reimbursed, Money(0))
     forgone = Money(0)
     # A closed claim pursues nothing more; what it still owed the household is
@@ -1073,9 +1091,11 @@ def claim_summary(
         shared=shared,
         repaid=repaid,
         over_reimbursed=over_reimbursed,
+        overpaid=overpaid,
         forgone=forgone,
         unbilled=unbilled,
         reopened_by=reopened_by,
+        dependent_care=dependent_care,
     )
 
 

@@ -8686,6 +8686,14 @@ class TestDashboardView:
             and view.fsa_grid.get_child_at(0, row).get_label().endswith("Health FSA")
         ]
         assert rows == ["40.00 paid from the card"]
+        # It is on no claim, so it is listed, and opens in the FSA's register.
+        assert view.fsa_grid.get_child_at(7, 0).get_label() == "Not on a claim"
+        assert view.fsa_grid.get_child_at(7, 1).get_label() == "40.00"
+        assert view.unclaimed_section.get_visible()
+        [flow] = [unwrap(row) for row in view.unclaimed_view.get_model()]
+        assert (flow.description, flow.amount) == ("Clinic", Money("40.00"))
+        view.unclaimed_view.emit("activate", 0)
+        assert window._views["register"].account_handle == account.handle
 
     def test_fsa_dashboard_links_proposed_statement_lines(self, app, window, populated_book):
         from breadsched.gen.engine import fsa_claims
@@ -8728,6 +8736,7 @@ class TestDashboardView:
         assert view.proposal_grid.get_child_at(5, 1).get_label() == "Paid from the FSA card"
         view._on_link_selected()
         assert view.proposal_status.get_label() == "Linked 1 claim link."
+        assert not view.unclaimed_section.get_visible()
         assert not view.proposal_heading.get_visible()
         summary = fsa_claims.claim_summary(db, db.get_fsa_claim(claim.handle))
         assert summary.paid == Money("40.00")

@@ -1039,6 +1039,8 @@ class FsaClaimsDialog(BoundedWindow):
             parts.append(f"repaid to the FSA {summary.repaid.format()}")
         if summary.over_reimbursed > 0:
             parts.append(f"to repay to the FSA {summary.over_reimbursed.format()}")
+        if summary.overpaid > 0:
+            parts.append(f"overpaid {summary.overpaid.format()}")
         if claim.closed_on is not None:
             parts.append(
                 f"closed {shown_date(claim.closed_on)}"
