@@ -1,0 +1,79 @@
+name: GNOME runtime
+
+# Flathub publishes a new GNOME runtime every six months and drops the oldest a year
+# after it appeared. This opens a pull request when the Flatpak builds on an older one,
+# so its CI shows whether BreadSched runs on the new GNOME. It never merges.
+#
+# It needs Settings > Actions > General > "Allow GitHub Actions to create and approve
+# pull requests". GitHub holds CI on a pull request opened with GITHUB_TOKEN until
+# someone with write access approves it or pushes to the branch.
+on:
+  schedule:
+    - cron: "43 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: gnome-runtime
+
+jobs:
+  update:
+    name: Propose the newest GNOME runtime
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Look up Flathub's newest supported GNOME runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          python3 scripts/flatpak_runtime.py --update
+
+      - name: Open a pull request when the manifest changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest=org.breadsched.BreadSched.json
+          if git diff --quiet -- "$manifest"; then exit 0; fi
+          version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["runtime-version"])' "$manifest")
+          branch="automation/gnome-runtime-$version"
+          # One proposal for each GNOME version: a closed one was declined.
+          existing=$(gh pr list --head "$branch" --state all --json url --jq '.[].url')
+          if [ -n "$existing" ]; then
+            echo "Already proposed: $existing"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "Build the Flatpak on GNOME $version" -- "$manifest"
+          # Replaces a branch left by a run that could not open its pull request.
+          git push --force origin "$branch"
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          ## Scope
+
+          Flathub supports GNOME $version, and the Flatpak builds on an older runtime. This
+          changes only \`runtime-version\` in \`$manifest\`.
+
+          ## Before merging
+
+          An automated commit cannot certify the DCO, so its check fails until the
+          maintainer takes the commit over. Doing so also starts CI:
+
+          \`\`\`bash
+          git fetch origin $branch && git switch $branch
+          git commit --amend --reset-author --signoff
+          git push --force-with-lease
+          \`\`\`
+
+          Add a \`CHANGELOG.md\` entry, record the document dispositions, and merge only
+          when "Build and smoke-test Flatpak sandbox" passes on the new runtime.
+          EOF
+          gh pr create --base main --head "$branch" \
+            --title "Build the Flatpak on GNOME $version" --body-file "$RUNNER_TEMP/body.md"

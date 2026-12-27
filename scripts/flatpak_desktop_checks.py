@@ -21,6 +21,7 @@ Usage: python3 flatpak_desktop_checks.py BOOK PRINT_DIR REPORT
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import sys
 import time
@@ -32,6 +33,8 @@ TIMEOUT = 60.0
 
 
 def main(book: str, print_dir: str, report_path: str) -> int:
+    # A crash in GTK ends the process outright: leave every thread's stack in the log.
+    faulthandler.enable(all_threads=True)
     from breadsched import APP_ID
     from breadsched.gen.utils.user_paths import portal_document_id
     from breadsched.gui import printing

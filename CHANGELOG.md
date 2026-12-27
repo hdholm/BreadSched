@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.27.0
+
+The twenty-third beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are still not code-signed, so check them against `SHA256SUMS`. Books
+stay at native schema 16, so 2026.12.25.0 still opens a book this version has used.
+
 - **Scheduling a recorded transaction, the first due date follows the frequency.**
   **Make scheduled…** set it a month after the transaction and left it there when you
   chose every two weeks or every year. It is now one repeat after the transaction, until
@@ -16,12 +22,14 @@ GitHub releases.
 - **The question whether to pay a card statement stays until you answer it.** On the
   desktop, finishing a credit card's reconciliation showed it for an instant, then went
   back to the start of a new statement.
+- **The Flatpak runs on GNOME 51.** GNOME 49, which it was built on, stopped getting
+  fixes in October 2026. Installing the new bundle downloads the new runtime once.
 - **A privacy policy**, in the source code and on the website. BreadSched sends its
   developers nothing unless you choose to send a bug report or feature request, and the
   policy lists what those contain and what else uses the internet when you ask for it.
 - **A code signing policy**, on the website: who will sign the Windows installer and what
-  is signed. The installer is not signed yet; its
-  file properties now show the product name and version.
+  is signed. The installer is not signed yet; its file properties now show the product
+  name and version.
 
 ## 2026.12.25.0
 
