@@ -547,7 +547,28 @@ function openScheduledEditor(data, source) {
       preview.show([]);
     }
   };
-  [frequency, form.elements.start, form.elements.end, form.elements.count, weekend]
+  // Made from a recorded transaction, the first due date is one repeat after it: it
+  // follows the frequency until another date is typed (#517).
+  let proposed = source?.repeats_after ? source.start : null;
+  let following = Promise.resolve();
+  const followFrequency = () => {
+    const start = form.elements.start;
+    if (proposed && start.value === proposed) {
+      following = following.then(async () => {
+        if (start.value !== proposed) return;
+        const values = Object.fromEntries(new FormData(form).entries());
+        try {
+          const found = await post("/api/scheduled/first-due", {
+            repeats_after:source.repeats_after, frequency:values.frequency,
+            interval:values.interval });
+          if (start.value === proposed) start.value = proposed = found.start;
+        } catch (error) { say(error.message, "error"); }
+      });
+    }
+    return following.then(refreshOccurrenceOptions);
+  };
+  frequency.addEventListener("change", followFrequency);
+  [form.elements.start, form.elements.end, form.elements.count, weekend]
     .forEach((control)=>control.addEventListener("change", refreshOccurrenceOptions));
   form.elements.start.addEventListener("input", refreshOccurrenceOptions);
   refreshTimeline = () => { countChanges(); return refreshOccurrenceOptions(); };
@@ -567,6 +588,7 @@ function openScheduledEditor(data, source) {
       versions: versions.values(),
       skipped: skipEditor.values(),
       frequency: values.frequency, interval: values.interval, start: values.start,
+      repeats_after: source?.repeats_after || null,
       end: values.end || null, count: values.count || null, weekend: values.weekend,
       auto: values.posting === "automatic" && values.kind !== "estimate",
       advance_days: values.advance_days, remind_days: values.remind_days,
@@ -576,6 +598,7 @@ function openScheduledEditor(data, source) {
   }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    await following;
     try {
       await post("/api/scheduled/save", saveBody());
       backdrop.remove(); say(source?.handle ? "Scheduled transaction updated." : "Scheduled transaction added."); render();

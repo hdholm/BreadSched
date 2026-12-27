@@ -1770,7 +1770,52 @@ class TestItServes:
         assert (draft["frequency_key"], draft["interval"]) == ("months", 1)
         posted = date.fromisoformat(rent["date"])
         assert posted.day <= 28 and draft["start"] == add_months(posted, 1).isoformat()
+        assert draft["repeats_after"] == rent["date"]
         assert draft["account_handles"] == [draft["category"], draft["funding"]]
+
+    def test_the_first_due_date_follows_the_frequency_of_a_transactions_draft(self, client):
+        """#517: one repeat after the recorded transaction, whatever the frequency."""
+
+        def first_due(**fields):
+            _status, found = client.post(
+                "/api/scheduled/first-due", {"repeats_after": "2026-01-31", **fields}
+            )
+            return found["start"]
+
+        assert first_due(frequency="weeks", interval="2") == "2026-02-14"
+        assert first_due(frequency="years", interval="1") == "2027-01-31"
+        assert first_due(frequency="months", interval="1") == "2026-02-28"
+        assert first_due(frequency="semimonthly", interval="1") == "2026-02-15"
+        for wrong in ({"repeats_after": "soon"}, {"interval": "0"}, {"frequency": "fortnights"}):
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                first_due(**{"frequency": "weeks", "interval": "1", **wrong})
+            assert caught.value.code == 400
+
+        # Saved from that date, a month-end transaction stays on the last day; from
+        # a date typed over it, the schedule repeats on that date's day.
+        _status, data = client.get("/api/scheduled")
+        category = next(a for a in data["accounts"] if a["name"].endswith(":Rent"))
+        funding = next(a for a in data["accounts"] if a["name"].endswith(":Checking"))
+        for start, second in (
+            ("2026-02-28", date(2026, 3, 31)),
+            ("2026-02-20", date(2026, 3, 20)),
+        ):
+            _status, saved = client.post(
+                "/api/scheduled/save",
+                {
+                    "name": f"Repeat from {start}",
+                    "category": category["handle"],
+                    "funding": funding["handle"],
+                    "amount": "75.00",
+                    "frequency": "months",
+                    "interval": "1",
+                    "start": start,
+                    "weekend": "none",
+                    "repeats_after": "2026-01-31",
+                },
+            )
+            stored = client.database.get_scheduled(saved["handle"])
+            assert stored.recurrence.occurrences(second) == [date.fromisoformat(start), second]
 
     def test_schedule_rejects_an_unknown_growth_policy(self, client):
         _status, data = client.get("/api/scheduled")

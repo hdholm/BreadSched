@@ -2054,6 +2054,58 @@ def test_a_schedule_repeats_every_n_units_with_a_calculated_amount(page, served)
     assert saved.amount() == Money("81.45")
 
 
+def test_the_first_due_date_follows_the_frequency_of_a_transactions_draft(page, served):
+    """#517: Make scheduled… starts one repeat after the transaction, at whatever
+    frequency is chosen, until a first due date is typed."""
+    from datetime import date
+
+    from breadsched.gen.lib import Transaction
+
+    db, _httpd = served
+    expense = next(
+        a for a in db.iter_accounts() if a.account_class.value == "expense" and not a.placeholder
+    )
+    bank = next(a for a in db.iter_accounts() if a.atype.value == "BANK" and not a.placeholder)
+    with db.transaction("Paid") as txn:
+        paid = Transaction.simple(date(2026, 1, 31), "Gym", expense.handle, bank.handle, "40")
+        db.add_transaction(paid, txn)
+    _nav(page, "Scheduled")
+    page.evaluate(
+        """async (transaction) => openScheduledEditor(
+             await get("/api/scheduled?days=90"),
+             await post("/api/scheduled/draft", {transaction}))""",
+        paid.handle,
+    )
+    form = page.locator(".detail-dialog form")
+    start = form.locator("input[name=start]")
+    unit = form.locator("select[name=frequency]")
+
+    def shows(value):
+        page.wait_for_function(
+            "(value) => document.querySelector('.detail-dialog input[name=start]').value === value",
+            arg=value,
+        )
+
+    shows("2026-02-28")
+    unit.select_option("weeks")
+    shows("2026-02-07")
+    form.locator("input[name=interval]").fill("2")
+    form.locator("input[name=interval]").press("Tab")
+    shows("2026-02-14")
+    start.fill("2026-03-10")
+    with page.expect_response("**/api/scheduled/occurrences"):
+        unit.select_option("years")
+    assert start.input_value() == "2026-03-10"
+    # Back on the date worked out, saving at once waits for the new frequency's.
+    start.fill("2026-02-14")
+    unit.select_option("months")
+    form.locator("input[name=interval]").fill("1")
+    form.get_by_role("button", name="Save").click()
+    page.wait_for_function("() => !document.querySelector('.detail-dialog form')")
+    [saved] = [item for item in db.iter_scheduled() if item.name == "Gym"]
+    assert saved.recurrence.occurrences(date(2026, 3, 31)) == [date(2026, 2, 28), date(2026, 3, 31)]
+
+
 def test_the_last_split_line_holds_the_rest_and_tab_skips_to_withdrawal(page, served):
     """#369: an unbalanced split offers the rest on its empty line; an expense
     transfer tabs to the money-out column."""

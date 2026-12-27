@@ -8,6 +8,14 @@ GitHub releases.
 
 ## Unreleased
 
+- **Scheduling a recorded transaction, the first due date follows the frequency.**
+  **Make scheduled…** set it a month after the transaction and left it there when you
+  chose every two weeks or every year. It is now one repeat after the transaction, until
+  you type a date. In the browser, one made from a month's last day also stays on the
+  last day of shorter and longer months. On the desktop and in the browser.
+- **The question whether to pay a card statement stays until you answer it.** On the
+  desktop, finishing a credit card's reconciliation showed it for an instant, then went
+  back to the start of a new statement.
 - **A code signing policy**, on the website: who will sign the Windows installer, what is
   signed, and what BreadSched sends over the network. The installer is not signed yet; its
   file properties now show the product name and version.

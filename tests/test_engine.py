@@ -524,6 +524,38 @@ class TestScheduleEngine:
         else:
             assert later[-1].day == posted.day
 
+    @pytest.mark.parametrize(
+        ("posted", "period", "interval", "firings"),
+        [
+            # 2026-01-08 is the second Thursday of its month.
+            (date(2026, 1, 8), "day", 10, [date(2026, 1, 18), date(2026, 1, 28)]),
+            (date(2026, 1, 8), "week", 2, [date(2026, 1, 22), date(2026, 2, 5)]),
+            (date(2026, 1, 8), "month", 3, [date(2026, 4, 8), date(2026, 7, 8)]),
+            (date(2026, 1, 8), "nth_weekday", 1, [date(2026, 2, 12), date(2026, 3, 12)]),
+            (date(2026, 1, 8), "last_weekday", 1, [date(2026, 2, 26), date(2026, 3, 26)]),
+            # A fifth Thursday repeats on the last one.
+            (date(2026, 1, 29), "nth_weekday", 1, [date(2026, 2, 26), date(2026, 3, 26)]),
+            (date(2026, 1, 8), "year", 1, [date(2027, 1, 8), date(2028, 1, 8)]),
+            (date(2027, 2, 28), "year", 1, [date(2028, 2, 28), date(2029, 2, 28)]),
+            (date(2028, 2, 29), "year", 2, [date(2030, 2, 28), date(2032, 2, 29)]),
+            # Twice a month: its own day and the 15th, or the 15th and the last.
+            (date(2026, 1, 1), "semi_month", 1, [date(2026, 1, 15), date(2026, 2, 1)]),
+            (date(2026, 1, 31), "semi_month", 1, [date(2026, 2, 15), date(2026, 2, 28)]),
+            (date(2026, 1, 15), "semi_month", 1, [date(2026, 1, 31), date(2026, 2, 15)]),
+            (date(2026, 1, 8), "once", 1, [date(2026, 2, 8)]),
+        ],
+    )
+    def test_a_repeat_starts_one_step_after_what_it_repeats(
+        self, posted, period, interval, firings
+    ):
+        """#517: whatever the frequency, the first firing is the next one after the
+        recorded transaction, never the transaction itself."""
+        from breadsched.gen.lib import Recurrence
+
+        rule = Recurrence.repeating_after(posted, period, interval)
+        assert rule.start == firings[0]
+        assert rule.occurrences(until=firings[-1]) == firings
+
     def test_deletion_is_atomic_and_undoable(self, db, payday_schedule):
         deleted = schedule.delete_definition(db, payday_schedule.handle)
 

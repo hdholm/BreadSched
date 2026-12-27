@@ -9,7 +9,7 @@ out (and decides whether its simple form can show it) from the view alone.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from ..db.sqlite import DbSQLite
@@ -54,6 +54,9 @@ class ScheduleEditorView:
     projection: ScheduleEditProjection
     #: The class of each account the definition's splits use, by handle.
     classes: Mapping[str, AccountClass] = field(default_factory=dict)
+    #: For a draft made from a recorded transaction, that transaction's date: the
+    #: first due date is one repeat after it, whatever frequency is chosen (#517).
+    repeats_after: date | None = None
 
 
 def editor_view(db: DbSQLite, scheduled: ScheduledTransaction) -> ScheduleEditorView:
@@ -83,11 +86,12 @@ def schedule_layout(
 
 
 def schedule_draft(db: DbSQLite, transaction: str) -> ServiceResult[ScheduleEditorView]:
-    """An unsaved one-time definition made from a recorded transaction, to review."""
+    """An unsaved monthly definition made from a recorded transaction, to review."""
     found = db.get_transaction(transaction)
     if found is None:
         return ServiceResult.failure(ServiceError("transaction.not_found", ("transaction",)))
-    return ServiceResult.success(editor_view(db, schedule_engine.from_transaction(found)))
+    view = editor_view(db, schedule_engine.from_transaction(found))
+    return ServiceResult.success(replace(view, repeats_after=found.post_date))
 
 
 @dataclass(frozen=True, slots=True)

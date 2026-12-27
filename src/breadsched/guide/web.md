@@ -442,7 +442,8 @@ is an investment or retirement account. Review the
 result before relying on a projection. Scenario-only estimates and scenario changes
 to baseline schedules are made in the same view. A register row's **Make
 scheduled…** starts a new schedule from that transaction, with its splits, monthly
-from a month later.
+from a month later. Choosing another frequency moves **First due** to one repeat after
+the transaction, until you type a date of your own.
 
 ### Paychecks and pay changes
 

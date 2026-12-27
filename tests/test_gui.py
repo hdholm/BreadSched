@@ -5055,6 +5055,59 @@ class TestScheduleEntry:
         assert copied is not None
         assert copied.name == "Independent copy"
 
+    def test_the_first_due_date_follows_the_frequency_of_a_transactions_draft(
+        self, app, window, populated_book
+    ):
+        """#517: scheduling a recorded transaction, the first due date is one repeat
+        after it, until a date is typed. Editing a schedule never moves its date."""
+        from breadsched.gen.engine import schedule
+        from breadsched.gen.lib import PeriodType, Transaction
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        app.open_book(populated_book)
+        db = app.db
+        bank = db.get_account_by_name("Assets:Checking Account")
+        rent = db.get_account_by_name("Expenses:Rent")
+        paid = Transaction.simple(date(2026, 1, 31), "Gym", rent.handle, bank.handle, "40")
+        draft = schedule.from_transaction(paid)
+        dialog = ScheduleDialog(
+            window, db, source=draft, creating=True, repeats_after=paid.post_date
+        )
+        try:
+            for period, interval, start in (
+                (PeriodType.WEEK, 2, date(2026, 2, 14)),
+                (PeriodType.YEAR, 1, date(2027, 1, 31)),
+                (PeriodType.MONTH, 1, date(2026, 2, 28)),
+            ):
+                dialog.frequency.set_value(period, interval)
+                assert dialog.start_entry.get_text() == shown_date(start)
+            # The last day of the month stays the last.
+            assert dialog._recurrence().occurrences(date(2026, 4, 30)) == [
+                date(2026, 2, 28),
+                date(2026, 3, 31),
+                date(2026, 4, 30),
+            ]
+            # A date typed over it is kept, and is the day it repeats on.
+            dialog.start_entry.set_text(shown_date(date(2026, 3, 10)))
+            assert dialog._recurrence().occurrences(date(2026, 4, 30)) == [
+                date(2026, 3, 10),
+                date(2026, 4, 10),
+            ]
+            dialog.frequency.set_value(PeriodType.WEEK, 1)
+            assert dialog.start_entry.get_text() == shown_date(date(2026, 3, 10))
+            dialog._on_save(None)
+            saved = db.get_scheduled(draft.handle)
+            assert saved.recurrence.start == date(2026, 3, 10)
+        finally:
+            dialog.destroy()
+        again = ScheduleDialog(window, db, source=saved)
+        try:
+            again.frequency.set_value(PeriodType.YEAR, 1)
+            assert again.start_entry.get_text() == shown_date(date(2026, 3, 10))
+        finally:
+            again.destroy()
+
     def test_every_shape_of_split_round_trips_through_the_editor(self, app, window, populated_book):
         """The schedule editor is the register's split grid: any balanced set of
         legs comes back as it was, in order, with each leg's memo, planning purpose,
@@ -13699,6 +13752,43 @@ class TestReconcileWindow:
             assert dialog.pay_button.get_sensitive() is False
             [paid] = [t for t in db.iter_transactions() if t.description.endswith("payment")]
             assert paid.value_for(card.handle) == Money("70")
+        finally:
+            dialog.destroy()
+
+    @staticmethod
+    def _settle():
+        """Run what the book's changes queued, as the main loop would."""
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+
+    def test_the_payment_offer_stays_until_it_is_answered(self, app, window, populated_book):
+        """#518: finishing changes the book, and following that change redrew the
+        start page over the payment offer before it could be read."""
+        db, card, _rent, made = self._card(app, populated_book)
+        dialog, _checking = self._finish_card_statement(window, db, card, made)
+        try:
+            self._settle()
+            assert dialog.payment_note.get_root() is dialog
+            assert dialog.pay_button.get_root() is dialog
+            # Saving the payment changes the book too: what it settled stays shown.
+            assert dialog.pay_statement().editor.save() is True
+            self._settle()
+            assert dialog.status.get_root() is dialog
+            assert "the payment due is settled" in dialog.status.get_text()
+        finally:
+            dialog.destroy()
+
+    def test_a_reopened_statement_replaces_its_payment_offer(self, app, window, populated_book):
+        """The offer is for a finished statement: one reopened elsewhere shows again."""
+        db, card, _rent, made = self._card(app, populated_book)
+        dialog, _checking = self._finish_card_statement(window, db, card, made)
+        try:
+            statement = next(iter(db.iter_reconciliations(card.handle)))
+            dialog.book.reopen_reconciliation(statement.handle)
+            self._settle()
+            assert dialog.session == statement.handle
+            assert dialog.payment_note.get_root() is None
         finally:
             dialog.destroy()
 

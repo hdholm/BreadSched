@@ -1138,7 +1138,9 @@ structure.
 A schedule repeats every so many days, weeks, months, or years (every 4 weeks, every
 2 months, every 3 years), on the same weekday of the month, on the last weekday, twice
 a month, or once. The day comes from the first due date: a weekly schedule repeats on
-that weekday, a monthly one on that day of the month. Any interval GnuCash imports is
+that weekday, a monthly one on that day of the month. A schedule made from a recorded
+transaction is first due one repeat after it, whatever frequency you choose, unless
+you type another date. Any interval GnuCash imports is
 an ordinary choice in the editors, so those schedules are edited like any other. An
 amount may be a calculation, such as `76.84*1.06`, as in the register; the result is
 rounded to the cent.

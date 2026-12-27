@@ -550,7 +550,13 @@ class TransactionEditor(Gtk.Box):
         from ..dialogs.schedule_dialog import ScheduleDialog
 
         draft = schedule.from_transaction(self.transaction)
-        dialog = ScheduleDialog(parent, self.db, source=draft, creating=True)
+        dialog = ScheduleDialog(
+            parent,
+            self.db,
+            source=draft,
+            creating=True,
+            repeats_after=self.transaction.post_date,
+        )
         dialog.present()
         return dialog
 

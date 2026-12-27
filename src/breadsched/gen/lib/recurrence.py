@@ -108,6 +108,47 @@ class Recurrence:
             else weekend_adjust
         )
 
+    @classmethod
+    def repeating_after(
+        cls, posted: date, period: PeriodType | str = PeriodType.MONTH, interval: int = 1
+    ) -> Recurrence:
+        """The rule that repeats something already done on ``posted``: its first
+        firing is the next one after that date, never the date itself (#392, #517).
+
+        A day late in its month is kept through the shorter ones, the last day of a
+        month staying the last. Twice a month is ``posted``'s day and the 15th, or
+        the 15th and the last day. Once is a month later, having no step of its own.
+        """
+        period = PeriodType(period)
+        last = add_months(posted, 0, day=-1).day
+        late = -1 if posted.day == last else posted.day if posted.day > 28 else None
+        if period is PeriodType.ONCE:
+            return cls(period, start=add_months(posted, 1))
+        if period is PeriodType.MONTH:
+            return cls(
+                period, interval, start=add_months(posted, interval, day=late), day_of_month=late
+            )
+        if period is PeriodType.YEAR:
+            # Only a leap day has a year too short to hold it.
+            leap = 29 if (posted.month, posted.day) == (2, 29) else None
+            start = add_months(posted, 12 * interval, day=leap)
+            return cls(period, interval, start=start, day_of_month=leap)
+        if period is PeriodType.SEMI_MONTH:
+            first = posted.day if late is None else late
+            second = -1 if posted.day == 15 else 15
+            rule = cls(
+                period, interval, start=posted, day_of_month=first, second_day_of_month=second
+            )
+            rule.start = next(
+                when for _number, when in rule._numbered_raw_occurrences() if when > posted
+            )
+            return rule
+        # Days, weeks, and weekdays of the month: one step on from ``posted``. The
+        # rule may already have moved a fifth weekday to the last.
+        rule = cls(period, interval, start=posted)
+        rule.start = next(rule._raw_occurrences(1))
+        return rule
+
     # ------------------------------------------------------------------- firing
 
     def _adjust(self, when: date) -> date:

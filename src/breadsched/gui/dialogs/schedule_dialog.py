@@ -113,8 +113,15 @@ class ScheduleDialog(BoundedWindow):
         source: ScheduledTransaction | None = None,
         read_only_reason: str | None = None,
         creating: bool = False,
+        repeats_after: date | None = None,
     ) -> None:
+        """``repeats_after`` is the date of the recorded transaction a new schedule
+        is made from: its first due date follows the frequency (#517)."""
         self.creating = source is None or creating
+        self._repeats_after = repeats_after
+        #: The first due date last worked out from the frequency; one typed over it
+        #: is kept. None until the source is loaded, and for any other schedule.
+        self._proposed: Recurrence | None = None
         super().__init__(
             title=(
                 "Scheduled transaction details"
@@ -328,7 +335,7 @@ class ScheduleDialog(BoundedWindow):
         # Every N days, weeks, months, or years (#370): any interval GnuCash
         # imports is an ordinary choice, not an uneditable "imported rule".
         self.frequency = FrequencyPicker(PeriodType.MONTH, 1)
-        self.frequency.connect_changed(self._recurrence_changed)
+        self.frequency.connect_changed(self._frequency_changed)
         basics.add("Frequency", self.frequency)
 
         self.start_entry = attach_date_keys(Gtk.Entry(text=shown_date(date.today().replace(day=1))))
@@ -598,6 +605,8 @@ class ScheduleDialog(BoundedWindow):
         self._load_basics(source)
         self.skipped_editor.set_values(source.skipped)
         self.versions_editor.set_versions(source.versions)
+        if self._repeats_after is not None:
+            self._proposed = source.recurrence
 
     # ------------------------------------------------------------- validation
 
@@ -626,7 +635,13 @@ class ScheduleDialog(BoundedWindow):
                     return None
         day_of_month = None
         second_day_of_month = None
-        if (
+        if self._proposed is not None:
+            # The days worked out with the first due date, unless another was typed.
+            if start == self._proposed.start:
+                period = self._proposed.period
+                day_of_month = self._proposed.day_of_month
+                second_day_of_month = self._proposed.second_day_of_month
+        elif (
             self.source is not None
             and period is self.source.recurrence.period
             and interval == self.source.recurrence.interval
@@ -654,6 +669,18 @@ class ScheduleDialog(BoundedWindow):
             return []
         horizon = date(min(recurrence.start.year + 10, 9999), 12, 31)
         return recurrence.occurrences(horizon)[:500]
+
+    def _frequency_changed(self, *_args) -> None:
+        """Move an untouched first due date to one repeat after the transaction."""
+        if self._proposed is not None and self._repeats_after is not None:
+            untouched = self.start_entry.get_text().strip() == shown_date(self._proposed.start)
+            if untouched:
+                self._proposed = Recurrence.repeating_after(
+                    self._repeats_after, *self.frequency.value()
+                )
+                # Its own signal follows the new date.
+                self.start_entry.set_text(shown_date(self._proposed.start))
+        self._recurrence_changed()
 
     def _recurrence_changed(self, *_args) -> None:
         self.skipped_editor.refresh_date_choices()

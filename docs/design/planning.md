@@ -276,8 +276,12 @@ Schedule lifecycle operations distinguish a reusable definition from its ledger
 history. A duplicate receives a new stable handle and clears `last_posted` and skip
 state, while retaining the template's split accounts, values, memos, planning
 purposes, formulas, and dated amount rules for review. A draft made from an actual
-likewise copies every financial split but starts as an unsaved one-time definition;
-changing its recurrence is an explicit user decision. Deleting a definition is one
+likewise copies every financial split into an unsaved monthly definition. Its first due
+date is one repeat after the actual, which is already in the ledger:
+`Recurrence.repeating_after` works it out for each frequency an editor offers, with the
+days it falls on, and both editors follow it until a date is typed (#517). The draft
+carries the actual's date as `repeats_after`; the browser asks
+`POST /api/scheduled/first-due` and sends the date back with the save. Deleting a definition is one
 undoable database transaction and never deletes actuals already posted from it.
 Deletion is refused while a saved scenario override still names the definition,
 rather than leaving an ambiguous dangling replacement. A later authoritative
