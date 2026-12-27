@@ -1630,6 +1630,7 @@ def test_fsa_claims_alike(target, book):
     assert api.fsa_claim_report(ClaimReportQuery(status=FsaClaimStatus.OPEN)).lines == ()
     years = api.benefit_years(date(2026, 4, 1))
     assert [years.name(item.account.handle) for item in years.years] == ["Assets:Health FSA"]
+    assert (years.unclaimed, years.not_claimed(years.years[0])) == ((), Money(0))
 
     api.close_fsa_claim(CloseClaim(saved.handle, date(2026, 4, 2), "done"))
     assert db.get_fsa_claim(saved.handle).closed_on == date(2026, 4, 2)

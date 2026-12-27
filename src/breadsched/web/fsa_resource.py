@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..gen.engine.fsa_claim_report import GROUPINGS, ClaimGroup
 from ..gen.services.claims import ClaimReportQuery
-from ..presentation import claim_role_label, fsa_usage_text
+from ..presentation import FSA_UNCLAIMED_NOTE, claim_role_label, fsa_flow_text, fsa_usage_text
 
 if TYPE_CHECKING:
     from .context import Api
@@ -109,6 +109,8 @@ def fsa_dashboard(api: Api, query: QueryParams) -> dict[str, object]:
                 "provider_refunds": _amount(status.provider_refunds),
                 "repaid": _amount(status.repaid),
                 "usage_text": fsa_usage_text(status),
+                # The part of "used" no claim counts as reimbursed.
+                "unclaimed": _amount(years.not_claimed(status)),
                 "remaining": _amount(status.remaining),
                 "dependent_care": status.dependent_care,
                 "overage": _amount(status.overage),
@@ -126,6 +128,22 @@ def fsa_dashboard(api: Api, query: QueryParams) -> dict[str, object]:
                 "phase": status.phase,
             }
             for status in years.years
+        ],
+        "unclaimed_note": FSA_UNCLAIMED_NOTE,
+        "unclaimed": [
+            {
+                "account": years.name(item.account),
+                "account_handle": item.account,
+                "year": item.year.isoformat(),
+                "transaction": item.transaction,
+                "split": item.split,
+                "date": item.when.isoformat(),
+                "description": item.description,
+                "kind": item.kind.value,
+                "kind_label": fsa_flow_text(item.kind),
+                "amount": _amount(item.amount),
+            }
+            for item in years.unclaimed
         ],
     }
 

@@ -144,11 +144,16 @@ def test_a_lower_eob_after_reimbursement_is_an_over_reimbursement_to_repay(
     line = claim_report(db, as_of=date(2026, 6, 1)).lines[0]
     assert [(item.code, item.text) for item in line.attention] == [
         (
+            "overpaid",
+            "Overpaid: 50.00 more was paid than the EOB says is owed: ask the provider for "
+            "a refund and link it, correct the EOB, or close the claim",
+        ),
+        (
             "over",
             "Reimbursed 50.00 more than the claim allows since the EOB changed on "
             "2026-05-01 from 200.00 to 150.00: repay the FSA and link the repayment, "
             "or correct the claim",
-        )
+        ),
     ]
 
 
@@ -174,7 +179,9 @@ def test_linking_a_repayment_settles_the_claim_and_gives_the_election_back(
         Money("50.00"),
         Money(0),
     )
-    assert claim_report(db, as_of=date(2026, 6, 1)).needing_attention == ()
+    # The FSA is settled; the provider still holds 50.00 more than the EOB says.
+    [line] = claim_report(db, as_of=date(2026, 6, 1)).needing_attention
+    assert [item.code for item in line.attention] == ["overpaid"]
     # The repayment is the year's own money coming back, not payroll funding.
     after = fsa.year_status(db, fsa_account, year, as_of=date(2026, 6, 1))
     assert (after.used, after.funded, after.repaid) == (

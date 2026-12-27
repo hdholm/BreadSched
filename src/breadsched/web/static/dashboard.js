@@ -5,7 +5,8 @@ async function showFsaDashboard() {
   const data = await get(`/api/fsa/dashboard?by=${encodeURIComponent(by)}`);
   const yearRows = data.years.map((item) => [
     item.account, `${item.start} – ${item.through}`, item.phase, money(item.election),
-    money(item.funded), money(item.used), item.usage_text || "—", money(item.remaining),
+    money(item.funded), money(item.used), item.usage_text || "—", money(item.unclaimed),
+    money(item.remaining),
     money(item.carried_in), money(item.carried_over), money(item.forfeited),
   ]);
   const claimRows = data.claims.map((claim) => [
@@ -16,6 +17,12 @@ async function showFsaDashboard() {
     el("button", { class:"action", type:"button", onclick:()=>
       openFsaClaimsEditor(claim.handle).catch((error)=>say(error.message,"error")) },
     "Review claim"),
+  ]);
+  const unclaimedRows = data.unclaimed.map((item) => [
+    item.date, item.description, item.account, item.kind_label, money(item.amount),
+    el("button", { class:"action", type:"button",
+      title:"Open this account's register on this transaction",
+      onclick:()=>jumpTo(item.account_handle, item.transaction) }, "Open"),
   ]);
   const report = data.report;
   const grouping = el("select", { name:"claims_by", onchange:(event)=>{
@@ -64,9 +71,14 @@ async function showFsaDashboard() {
     el("h2", {}, "FSA benefit years"),
     yearRows.length ? table(["Account", "Funding year", "Status",
       {label:"Election",num:true},{label:"Funded",num:true},{label:"Used",num:true},"How used",
+      {label:"Not on a claim",num:true},
       {label:"Remaining",num:true},{label:"Carried in",num:true},
       {label:"Carried over",num:true},{label:"Forfeited",num:true}], yearRows)
       : el("p", { class:"note" }, "No open or recently closed FSA benefit years."),
+    unclaimedRows.length ? el("h2", {}, "Used but not on a claim") : null,
+    unclaimedRows.length ? el("p", { class:"note" }, data.unclaimed_note) : null,
+    unclaimedRows.length ? table(["Date", "Transaction", "Account", "How used",
+      {label:"Amount",num:true}, "Action"], unclaimedRows) : null,
     el("h2", {}, "FSA claims"),
     el("p", { class:"note" }, "Every claim in a benefit year that can still be claimed, "
       + "settled or not, and any older claim still open."),

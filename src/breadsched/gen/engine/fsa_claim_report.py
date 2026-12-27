@@ -10,7 +10,10 @@ A claim *needs attention* when something is left for the household to do:
 - ``review`` — its figures disagree (refunds exceed payments, allocation targets
   or a payer's share plus the EOB exceeding what was paid);
 - ``over`` — the FSA reimbursed more than the claim allows (often after a lower
-  EOB), so the difference should be repaid to the FSA and the repayment linked;
+  EOB) or, before an EOB, more than was paid, so a payment is missing from the
+  claim or the difference should be repaid to the FSA and the repayment linked;
+- ``overpaid`` — the provider was paid more than the EOB says is owed, so it should
+  refund the difference;
 - ``reopened`` — the claim was reopened by hand, or its EOB was raised after the
   FSA reimbursed part of it, and money is still to be reimbursed;
 - ``eob`` — no EOB responsibility has been entered :data:`EOB_WAIT_DAYS` after
@@ -23,12 +26,16 @@ A claim *needs attention* when something is left for the household to do:
 
 A closed claim needs no attention unless the FSA is owed money back.
 
+:func:`unclaimed_flows` lists the other side: FSA money a benefit year counts as used
+that no claim counts as reimbursed, so the two totals differ by it.
+
 A claim in several funding years is grouped by its first allocation's account
 and year; its totals are claim-level and are never split between groups.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -36,13 +43,16 @@ from typing import Any
 from ..db.sqlite import DbSQLite
 from ..lib.fsa_claim import FsaClaimEvent
 from ..lib.money import Money
+from . import fsa
 from .fsa_claims import (
     FsaClaimStatus,
     FsaClaimSummary,
     allocation_year,
     claim_summary,
     claim_year_window,
+    iter_claims,
 )
+from .fsa_flows import FsaFlowKind
 
 __all__ = [
     "DEADLINE_WARNING_DAYS",
@@ -52,7 +62,9 @@ __all__ = [
     "ClaimGroup",
     "ClaimLine",
     "ClaimReport",
+    "UnclaimedFlow",
     "claim_report",
+    "unclaimed_flows",
 ]
 
 #: Days after the service date an EOB is normally expected by.
@@ -166,6 +178,11 @@ def _eob_change(event: FsaClaimEvent) -> str:
 
 
 def _over_text(summary: FsaClaimSummary) -> str:
+    if summary.eob_responsibility is None:
+        return (
+            f"Reimbursed {summary.over_reimbursed.format()} more than was paid: link the "
+            "missing payment, or repay the FSA and link the repayment"
+        )
     text = f"Reimbursed {summary.over_reimbursed.format()} more than the claim allows"
     changes = [event for event in summary.claim.events if event.kind == FsaClaimEvent.EOB_CHANGED]
     if changes:
@@ -188,6 +205,16 @@ def _attention(
     status = summary.status
     if status is FsaClaimStatus.NEEDS_REVIEW:
         found.extend(ClaimAttention("review", text) for text in _review_reasons(summary))
+    # First, since the status already says Over-reimbursed when both apply.
+    if summary.overpaid > 0 and status is not FsaClaimStatus.CLOSED:
+        found.append(
+            ClaimAttention(
+                "overpaid",
+                f"Overpaid: {summary.overpaid.format()} more was paid than the EOB says is "
+                "owed: ask the provider for a refund and link it, correct the EOB, or "
+                "close the claim",
+            )
+        )
     if status is FsaClaimStatus.OVER_REIMBURSED:
         found.append(ClaimAttention("over", _over_text(summary)))
     reopened = summary.reopened_by
@@ -202,7 +229,12 @@ def _attention(
             )
         )
     waited = (when - summary.claim.service_date).days
-    if status is FsaClaimStatus.WAITING_EOB and waited > EOB_WAIT_DAYS:
+    waiting = status is FsaClaimStatus.WAITING_EOB or (
+        status is FsaClaimStatus.OVER_REIMBURSED
+        and summary.eob_responsibility is None
+        and not summary.dependent_care
+    )
+    if waiting and waited > EOB_WAIT_DAYS:
         found.append(ClaimAttention("eob", f"No EOB entered {waited} days after the service"))
     open_money = summary.remaining_reimbursable > 0 and status in {
         FsaClaimStatus.OPEN,
@@ -350,3 +382,60 @@ def claim_report(
         for key, (_order, labels, members) in sorted(buckets.items(), key=lambda item: item[1][0])
     )
     return ClaimReport(as_of=when, by=by, lines=tuple(lines), groups=groups)
+
+
+@dataclass(frozen=True, slots=True)
+class UnclaimedFlow:
+    """An FSA movement a benefit year counts as used that no claim counts."""
+
+    account: str
+    #: The start of the funding year it counts for.
+    year: date
+    transaction: str
+    #: The FSA side of the movement.
+    split: str
+    when: date
+    description: str
+    kind: FsaFlowKind
+    #: What it adds to the year's use: negative for money that came back.
+    amount: Money
+
+
+_RETURNED = {FsaFlowKind.PROVIDER_REFUND, FsaFlowKind.REPAYMENT}
+_USES = {FsaFlowKind.DIRECT_PAYMENT, FsaFlowKind.REIMBURSEMENT, *_RETURNED}
+
+
+def unclaimed_flows(
+    db: DbSQLite, statuses: Iterable[fsa.FsaYearStatus]
+) -> tuple[UnclaimedFlow, ...]:
+    """What each benefit year counts as used that no claim links, oldest first.
+
+    A year's ``used`` is these amounts plus what its claims' allocations count as
+    reimbursed. A movement here belongs on a claim, or needs none (a plan fee).
+    """
+    linked = {
+        (link.transaction, link.split)
+        for claim in iter_claims(db)
+        for allocation in claim.allocations
+        for link in (*allocation.reimbursements, *allocation.repayments)
+    }
+    accounts = {item.handle: item for item in db.iter_accounts()}
+    found = [
+        UnclaimedFlow(
+            account=status.account.handle,
+            year=status.year.start,
+            transaction=transaction.handle,
+            split=split.handle,
+            when=transaction.post_date,
+            description=transaction.description,
+            kind=kind,
+            amount=-abs(split.value) if kind in _RETURNED else abs(split.value),
+        )
+        for status in statuses
+        for transaction, split, kind in fsa.year_flows(
+            db, status.account, status.year, as_of=status.as_of, accounts=accounts
+        )
+        if kind in _USES and (transaction.handle, split.handle) not in linked
+    ]
+    found.sort(key=lambda item: (item.when, item.transaction, item.split))
+    return tuple(found)

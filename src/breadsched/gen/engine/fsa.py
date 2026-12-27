@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountType, FsaFundingYear
 from ..lib.money import Money
+from ..lib.transaction import Split, Transaction
 from .fsa_flows import FsaFlowKind, classify
 
-__all__ = ["FsaYearStatus", "dashboard_statuses", "previous_year", "year_status"]
+__all__ = ["FsaYearStatus", "dashboard_statuses", "previous_year", "year_flows", "year_status"]
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,36 @@ def _belongs(split_year: date | None, post_date: date, year: FsaFundingYear) -> 
     return year.start <= post_date <= year.through
 
 
+def year_flows(
+    db: DbSQLite,
+    account: Account,
+    year: FsaFundingYear,
+    *,
+    as_of: date,
+    accounts: Mapping[str, Account] | None = None,
+) -> Iterator[tuple[Transaction, Split, FsaFlowKind]]:
+    """Every movement of ``account`` that counts for one funding year by ``as_of``.
+
+    :func:`year_status` totals these, so anything that explains its figures (what no
+    claim counts, see :mod:`fsa_claim_report`) reads the same movements.
+    """
+    end = min(as_of, year.runout_through or year.through)
+    if end < year.start:
+        return
+    known = accounts or {item.handle: item for item in db.iter_accounts()}
+    for transaction in db.iter_transactions(account=account.handle, start=year.start, end=end):
+        for split in transaction.splits:
+            if split.account != account.handle:
+                continue
+            kind = classify(transaction, split, known)
+            if kind is FsaFlowKind.FUNDING:
+                counted = year.start <= transaction.post_date <= year.through
+            else:
+                counted = _belongs(split.fsa_year_start, transaction.post_date, year)
+            if counted:
+                yield transaction, split, kind
+
+
 def year_status(
     db: DbSQLite,
     account: Account,
@@ -90,20 +122,8 @@ def year_status(
     """
     when = as_of or date.today()
     totals = dict.fromkeys(FsaFlowKind, Money(0))
-    end = min(when, year.runout_through or year.through)
-    if end >= year.start:
-        accounts = {item.handle: item for item in db.iter_accounts()}
-        for transaction in db.iter_transactions(account=account.handle, start=year.start, end=end):
-            for split in transaction.splits:
-                if split.account != account.handle:
-                    continue
-                kind = classify(transaction, split, accounts)
-                if kind is FsaFlowKind.FUNDING:
-                    counted = year.start <= transaction.post_date <= year.through
-                else:
-                    counted = _belongs(split.fsa_year_start, transaction.post_date, year)
-                if counted:
-                    totals[kind] = totals[kind] + abs(split.value)
+    for _transaction, split, kind in year_flows(db, account, year, as_of=when):
+        totals[kind] = totals[kind] + abs(split.value)
     funded = totals[FsaFlowKind.FUNDING]
     repaid = totals[FsaFlowKind.REPAYMENT]
     used = (

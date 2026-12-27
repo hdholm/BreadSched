@@ -1185,6 +1185,32 @@ def test_fsa_claims_needing_attention_show_on_both_dashboards(page, served):
     assert [row.split("\t")[0] for row in rows] == ["Clinic", "Dentist", "All claims"]
 
 
+def test_fsa_money_on_no_claim_is_listed_and_opens_in_its_register(page, served):
+    from breadsched.gen.lib import Account, AccountType, FsaFundingYear, Money, Transaction
+
+    db, httpd = served
+    today = date.today()
+    start = today.replace(month=1, day=1)
+    accounts = {a.name: a for a in db.iter_accounts()}
+    account = Account(name="Health FSA", atype=AccountType.FSA, parent=accounts["Assets"].handle)
+    account.fsa.years = [
+        FsaFundingYear(start, start.replace(month=12, day=31), Money("1000"), None)
+    ]
+    medical = Account(name="Medical", atype=AccountType.EXPENSE, parent=accounts["Expenses"].handle)
+    fee = Transaction.simple(start, "Plan fee", medical.handle, account.handle, "25")
+    with db.transaction("FSA") as txn:
+        db.add_account(account, txn)
+        db.add_account(medical, txn)
+        db.add_transaction(fee, txn)
+    page.goto(f"http://127.0.0.1:{httpd.server_port}/?fsa#token={httpd.token}")
+    _nav(page, "FSA Dashboard")
+    page.wait_for_selector("h2:text('Used but not on a claim')")
+    row = page.locator("tr", has_text="Plan fee")
+    assert "Paid from the card" in row.inner_text() and "25.00" in row.inner_text()
+    row.get_by_role("button", name="Open").click()
+    page.wait_for_selector(f"tr.jumped[data-transaction='{fee.handle}']")
+
+
 def test_a_claim_is_closed_and_reopened_in_the_claims_editor(page, served):
     from breadsched.gen.engine import fsa_claims
     from breadsched.gen.lib import (

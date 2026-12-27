@@ -71,6 +71,7 @@ def fsa_claims(api: Api, query: QueryParams) -> dict[str, object]:
                 "reimbursed": _decimal(summary.reimbursed),
                 "repaid": _decimal(summary.repaid),
                 "over_reimbursed": _decimal(summary.over_reimbursed),
+                "overpaid": _decimal(summary.overpaid),
                 "rejected": _decimal(summary.rejected),
                 "remaining": _decimal(summary.remaining_reimbursable),
                 "forgone": _decimal(summary.forgone),

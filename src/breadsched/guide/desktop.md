@@ -1105,6 +1105,10 @@ is left to do, under a line counting them; the Dashboard shows the count as **FS
 claims needing attention**. **Claims report** totals every claim, and **Group by**
 switches between status, FSA account, funding year, and provider.
 
+Below the benefit years, **Used but not on a claim** lists the FSA money a year counts
+as used that is on no claim, and the year's **Not on a claim** column totals it.
+Double-click a row to open the transaction in the FSA's register.
+
 An FSA account's funding years are edited in the account dialog. Each year's second
 line takes the plan's **Carryover limit** and **Grace through** date, either or
 both, and **Dependent care FSA** marks a dependent care plan; the FSA Dashboard's

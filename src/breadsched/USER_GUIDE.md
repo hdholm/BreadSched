@@ -2183,7 +2183,11 @@ still apply. The FSA Dashboard marks the account **(dependent care)**.
 A claim needs attention when something is left for you to do:
 
 - its figures disagree and it shows **Needs review**;
-- the FSA reimbursed more than the claim allows and it shows **Over-reimbursed**;
+- the FSA reimbursed more than the claim allows, or, before its EOB is entered, more
+  than was paid, and it shows **Over-reimbursed**;
+- it was **overpaid**: the provider was paid more than the EOB says you owe, after
+  refunds and what a payer covers. Link the provider's refund when it comes, correct
+  the EOB, or close the claim if you are not asking for the money back;
 - it was reopened, or its EOB was raised after the FSA reimbursed part of it, and
   money is still to be reimbursed;
 - no EOB has been entered 30 days after the service;
@@ -2194,6 +2198,14 @@ A claim needs attention when something is left for you to do:
 The Dashboard counts these claims, and the FSA Dashboard says why each one needs
 attention. Its **Claims report** totals every claim by status, FSA account, funding
 year, or provider: what was paid, reimbursed, rejected, and is still to come.
+
+A benefit year's **Used** counts all the FSA money that left the account for that year,
+on a claim or not, while a claim's **Reimbursed** counts only the money linked to it. The
+FSA Dashboard shows the difference for each year as **Not on a claim** and lists those
+transactions under **Used but not on a claim**: open one to see it in the FSA's
+register, and link it to its claim. One that needs no claim, such as a plan fee, can
+stay listed. The claims report covers every claim you have, so compare the two with its
+**Group by** set to **Funding year**.
 
 FSA money moves in several ways, and each is counted once. **Funding** (payroll or
 a contribution into the FSA) adds to the account but never changes what the
