@@ -25,6 +25,9 @@ EQUIVALENT = {
 def _run(args: list[str], cwd: Path) -> str:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(cwd / "src")
+    # The money tests open no window. Without this, tests/conftest.py starts a private
+    # X server for every mutant, and mutmut's workers exit without stopping it.
+    env["GUI_VISIBLE"] = "1"
     result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, check=False)
     output = result.stdout + result.stderr
     if result.returncode:

@@ -4178,6 +4178,28 @@ class TestFindApi:
                 )
         return client, groceries
 
+    def test_reconciled_yes_or_no_chooses_the_splits(self, found):
+        """#523; an unknown choice is refused rather than ignored."""
+        from breadsched.gen.lib import ReconcileState
+
+        client, _groceries = found
+        db = client.database
+        item = next(t for t in db.iter_transactions() if t.description == "Market")
+        item.splits[0].reconcile = ReconcileState.RECONCILED
+        with db.transaction("Reconcile") as txn:
+            db.commit_transaction(item, txn)
+
+        def splits(choice):
+            _status, payload = client.get(f"/api/find?text=Market&reconciled={choice}")
+            return [row["split"] for group in payload["groups"] for row in group["rows"]]
+
+        assert splits("yes") == [item.splits[0].handle]
+        assert splits("no") == [item.splits[1].handle]
+        assert len(splits("any")) == 2
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            client.get("/api/find?reconciled=perhaps")
+        assert caught.value.code == 400
+
     def test_an_amount_finds_that_leg_and_groups_carry_subtotals(self, found):
         client, groceries = found
         _status, payload = client.get("/api/find?amount=67")

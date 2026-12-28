@@ -8,6 +8,16 @@ GitHub releases.
 
 ## Unreleased
 
+- **Find can keep only reconciled splits, or only those not reconciled** (#523). Choose
+  **Reconciled**: **Yes** or **No**, on the desktop and in the browser; **Replace** changes
+  only what it keeps.
+- **The list of suggestions no longer covers the line being typed** (#524). Near the
+  bottom of a register, a short list opened over it.
+- **A proposed value stays selected until you type** (#524), so Backspace clears it and
+  typing replaces it. Returning to a cell dropped the selection, and on Linux with X11 it
+  could be lost at any time.
+- **How to check a download**: the website and User Guide give the steps for each system.
+  They replace the code signing policy page, since the installer is not being signed.
 - **The FSA Dashboard lists FSA money used but not on a claim.** Each benefit year shows
   how much of **Used** no claim counts as reimbursed, which is why **Used** and the claims'
   **Reimbursed** can differ, and lists those transactions to open and link. On the desktop

@@ -34,6 +34,7 @@ from .currency import reporting_currency_handle
 __all__ = [
     "DIRECTIONS",
     "GROUPINGS",
+    "RECONCILED",
     "SORTS",
     "QueryGroup",
     "QueryResult",
@@ -44,6 +45,9 @@ __all__ = [
 
 #: What a split's sign can be asked to be.
 DIRECTIONS = ("any", "debit", "credit")
+#: The reconcile states a split can be asked to have: agreed with a statement (GnuCash's
+#: frozen counts, as when reconciling), or not.
+RECONCILED = {"any": (), "yes": ("y", "f"), "no": ("n", "c", "v")}
 #: How rows can be ordered.
 SORTS = ("date", "amount", "account", "description")
 #: How rows can be grouped for subtotals; ``none`` gives one list and a grand total.
@@ -62,7 +66,8 @@ class TransactionQuery:
     amount_max: Money | None = None
     direction: str = "any"
     tags: tuple[str, ...] = ()
-    #: Reconcile states (``n``, ``c``, ``y``) a split must have; empty for any.
+    #: Reconcile states (``n``, ``c``, ``y``...) a split must have; empty for any.
+    #: ``RECONCILED`` names the usual choices.
     reconcile: tuple[str, ...] = ()
     sort: str = "date"
     descending: bool = False

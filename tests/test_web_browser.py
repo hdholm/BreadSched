@@ -2508,6 +2508,15 @@ def test_find_searches_every_register_with_subtotals(page, served):
     first_account = page.locator(".find-results tbody button").first.inner_text()
     assert first_account.startswith(("Expenses:", "Income:"))
     assert page.get_by_role("button", name="Print…").is_visible()
+    # #523: nothing in this book is reconciled yet.
+    everything = page.locator(".find-results tr.total").last.inner_text()
+    form.get_by_label("Reconciled").select_option("yes")
+    form.get_by_role("button", name="Find").click()
+    page.wait_for_selector("text=Total: 0 split(s) in 0 transaction(s)")
+    form.get_by_label("Reconciled").select_option("no")
+    form.get_by_role("button", name="Find").click()
+    page.wait_for_selector(".find-results tr.find-transaction")
+    assert page.locator(".find-results tr.total").last.inner_text() == everything
     # Each transaction shows all its legs, the ones found in the Amount column.
     entry = page.locator(".find-results tr.find-transaction").first
     transaction = db.get_transaction(entry.get_attribute("data-transaction"))

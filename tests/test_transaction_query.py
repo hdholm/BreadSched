@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-from breadsched.gen.engine.transaction_query import TransactionQuery, run_query
-from breadsched.gen.lib import Money, Transaction
+from breadsched.gen.engine.transaction_query import RECONCILED, TransactionQuery, run_query
+from breadsched.gen.lib import Money, ReconcileState, Transaction
 
 
 @pytest.fixture
@@ -55,6 +55,26 @@ def test_accounts_dates_and_direction_choose_the_splits(db, book, activity):
     assert [row.value for row in out.rows] == [Money("-67.00"), Money("-1067.25")]
     into = run_query(db, TransactionQuery(accounts=(book.checking,), direction="debit"))
     assert [row.transaction.description for row in into.rows] == ["Pay"]
+
+
+def test_reconciled_yes_and_no_share_out_every_split(db, book, activity):
+    """#523: each split is one or the other, whatever state it has."""
+    states = list(ReconcileState)
+    splits = [split for item in activity.values() for split in item.splits]
+    for split, state in zip(splits, states, strict=False):
+        split.reconcile = state
+    with db.transaction("Reconcile") as txn:
+        for item in activity.values():
+            db.commit_transaction(item, txn)
+
+    def found(choice):
+        rows = run_query(db, TransactionQuery(reconcile=RECONCILED[choice])).rows
+        return {row.split.handle for row in rows}
+
+    agreed = {ReconcileState.RECONCILED, ReconcileState.FROZEN}
+    assert found("yes") == {split.handle for split in splits if split.reconcile in agreed}
+    assert found("yes") | found("no") == found("any") == {split.handle for split in splits}
+    assert not found("yes") & found("no")
 
 
 def test_a_range_of_amounts_and_tags(db, book, activity):

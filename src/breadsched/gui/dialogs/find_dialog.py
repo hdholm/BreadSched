@@ -25,7 +25,13 @@ from decimal import InvalidOperation
 
 from ...api import ApiError
 from ...api.local import book_server
-from ...gen.engine.transaction_query import DIRECTIONS, GROUPINGS, SORTS, TransactionQuery
+from ...gen.engine.transaction_query import (
+    DIRECTIONS,
+    GROUPINGS,
+    RECONCILED,
+    SORTS,
+    TransactionQuery,
+)
 from ...gen.lib import Money
 from ...gen.services import ServiceError
 from ...gen.services.transaction_replace import (
@@ -62,6 +68,7 @@ _DIRECTION_LABELS = {
     "debit": "Money in (debit)",
     "credit": "Money out (credit)",
 }
+_RECONCILED_LABELS = {"any": "Yes or no", "yes": "Yes", "no": "No"}
 _SORT_LABELS = {
     "date": "Date",
     "amount": "Amount",
@@ -270,6 +277,12 @@ class FindDialog(BoundedWindow):
         )
         self.direction = bounded_dropdown([_DIRECTION_LABELS[name] for name in DIRECTIONS])
         form.add("Direction", self.direction)
+        self.reconciled = bounded_dropdown([_RECONCILED_LABELS[name] for name in RECONCILED])
+        form.add(
+            "Reconciled",
+            self.reconciled,
+            tooltip="Whether a statement has been agreed with the split; cleared is not reconciled",
+        )
         self.tag_entry = Gtk.Entry(placeholder_text="Comma-separated; every one must be present")
         form.add("Tags", self.tag_entry)
         order = Gtk.Box(spacing=6)
@@ -519,6 +532,7 @@ class FindDialog(BoundedWindow):
             amount_max=self._money(self.max_entry, "largest"),
             direction=DIRECTIONS[self.direction.get_selected()],
             tags=tags,
+            reconcile=tuple(RECONCILED.values())[self.reconciled.get_selected()],
             sort=SORTS[self.sort.get_selected()],
             descending=self.descending_check.get_active(),
             group_by=GROUPINGS[self.group_by.get_selected()],

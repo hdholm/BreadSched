@@ -351,7 +351,7 @@ register's toolbar opens it on that account alone, with what its filter holds, a
 can choose more accounts, or none for all. The choices are text,
 accounts (choose several with Ctrl or Shift; none searches all, with their
 subaccounts), dates, an exact amount or a range (either direction), money in or
-out, a tag, the sort, and **Subtotal by** account, month, year, tag, description, or
+out, whether a split is reconciled, a tag, the sort, and **Subtotal by** account, month, year, tag, description, or
 notes, with two **Then by** choices to nest groups inside it. Each group ends with
 its subtotal and the last line is the total, per currency. Each transaction shows
 all its legs, the ones found in **Amount** and the rest in **Other legs**. Choose a

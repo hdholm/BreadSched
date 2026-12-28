@@ -51,9 +51,9 @@ installs keep your choice unless you change it, and uninstalling removes it. For
 an unattended install, run the installer with `/S /ADDTOPATH`.
 Installing a newer version over an older one replaces the program and keeps your
 books, and uninstalling (from Windows Settings or the Start menu) never removes a
-book. Download it from the release page and check it against the release's
-`SHA256SUMS` (in PowerShell, `Get-FileHash BreadSched-<version>-setup.exe`). It is
-not yet code-signed, so Windows SmartScreen may ask you to confirm before it runs.
+book. The installer is not code-signed, so
+[check the download](../USER_GUIDE.md#check-a-download) before you run it; Windows
+SmartScreen may still ask you to confirm.
 
 ### Install on Linux
 
@@ -61,7 +61,7 @@ On Ubuntu 24.04 or later, Debian 13 or later, or Fedora, the release's native pa
 uses your system's Python (3.12 or later) and GTK 4; on Debian 12, whose Python is
 3.11, use the Flatpak. Unlike the Flatpak, it can use Finance::Quote
 for [online quotes](#online-quotes), which it installs as a recommended package.
-Check the file against `SHA256SUMS`, then install it with your package manager,
+[Check the download](../USER_GUIDE.md#check-a-download), then install it with your package manager,
 which also fetches what it needs:
 
 ```sh
@@ -74,8 +74,8 @@ BreadSched then appears in your application menu, and `breadsched` is the
 (`sudo apt remove breadsched` or `sudo dnf remove breadsched`) never removes a book.
 
 The Flatpak bundle (`BreadSched-<version>.flatpak`) installs BreadSched with its
-own GTK runtime from Flathub. Check it against the release's `SHA256SUMS`
-(`sha256sum BreadSched-<version>.flatpak`), then install it for your user:
+own GTK runtime from Flathub. [Check the download](../USER_GUIDE.md#check-a-download),
+then install it for your user:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -717,7 +717,9 @@ clears the choice. **Dates** bound it.
 
 **Amount** finds a split of exactly that size, either direction, so 67 finds a
 67.00 charge and never check 1067; **At least** and **At most** give a range.
-**Direction** keeps money in (debits) or money out (credits). **Tags** keeps
+**Direction** keeps money in (debits) or money out (credits). **Reconciled** keeps
+splits agreed with a statement (**Yes**) or not yet (**No**, which includes cleared
+ones). **Tags** keeps
 transactions that have every tag listed.
 
 **Sort by** and **Descending** order the rows. **Subtotal by** groups them by
