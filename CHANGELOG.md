@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.28.0
+
+The twenty-fourth beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are not code-signed, so check them against `SHA256SUMS`. Books stay at
+native schema 16, so 2026.12.27.0 still opens a book this version has used.
+
 - **Find can keep only reconciled splits, or only those not reconciled** (#523). Choose
   **Reconciled**: **Yes** or **No**, on the desktop and in the browser; **Replace** changes
   only what it keeps.
