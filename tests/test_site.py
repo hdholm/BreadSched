@@ -153,8 +153,8 @@ def test_pagefind_indexes_every_article(tmp_path):
     module.index_search(output)
     entry = json.loads((output / "pagefind/pagefind-entry.json").read_text(encoding="utf-8"))
     pages = [p for p in output.rglob("*.html") if "data-pagefind-body" in p.read_text("utf-8")]
-    # The guide's five pages, money basics, and the code signing and privacy policies.
-    assert len(pages) == 8
+    # The guide's five pages, money basics, and the privacy policy.
+    assert len(pages) == 7
     assert sum(language["page_count"] for language in entry["languages"].values()) == len(pages)
     assert (output / "pagefind/pagefind-ui.js").is_file()
 
