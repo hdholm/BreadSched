@@ -63,8 +63,8 @@ your operating system; see [Start the desktop application](guide/desktop.md#star
 The command line and the browser interface work without GTK.
 
 When downloading a packaged beta, choose the GitHub release marked
-**Pre-release**, read its notes, and compare the downloaded wheel or
-source archive against the release's `SHA256SUMS` before installing it.
+**Pre-release**, read its notes, and [check the file](#check-a-download) before
+installing it.
 Release artifacts are built from the tested main commit with read-only repository
 access, then published after their names and checksums are verified. The loopback
 web interface serves only its packaged page, script, and stylesheet.
@@ -75,9 +75,45 @@ Finance::Quote for [online quotes](#online-quotes); the Flatpak cannot. See
 [Install on Linux](guide/desktop.md#install-on-linux).
 
 For Windows, each release attaches an installer that carries its own Python and GTK
-runtime (not yet code-signed, so Windows may warn before running it; check it against
-`SHA256SUMS` first). See
-[Install on Windows](guide/desktop.md#install-on-windows).
+runtime. See [Install on Windows](guide/desktop.md#install-on-windows).
+
+### Check a download
+
+BreadSched's downloads are not code-signed, so check a file yourself before you install
+it. Each release lists every file's SHA-256 checksum, a fingerprint of its contents, in
+`SHA256SUMS`:
+
+1. Download the file and `SHA256SUMS` from the same release on
+   [BreadSched's releases page](https://github.com/hdholm/BreadSched/releases), not from
+   another site.
+2. In the folder that holds both, run the command for your system, below.
+3. On Windows and macOS, compare the result with your file's line in `SHA256SUMS`
+   (capital and small letters are the same). On Linux the command compares them, and
+   prints `OK` beside each good file.
+4. If they differ, do not install the file: delete it and download it again.
+
+Windows, in PowerShell:
+
+```powershell
+Get-FileHash BreadSched-<version>-setup.exe
+```
+
+Linux:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+macOS:
+
+```sh
+shasum -a 256 breadsched-<version>-py3-none-any.whl
+```
+
+A matching checksum shows that the file is the one the release published, whole and
+unchanged. Windows may still warn that the installer's publisher is unknown, because
+only a signature removes that: once the checksum matches, choose **More info**, then
+**Run anyway**.
 
 ### Create or import your first book
 
@@ -1085,7 +1121,8 @@ that matched are in the **Amount** column, which the totals add; the others are 
 - Text, dates, and tags choose transactions. The text matches anything the
   transaction holds, as the register filter does.
 - Accounts (any number of them, with their subaccounts), an amount or a range of
-  amounts, a direction, and a reconcile state choose the splits that match.
+  amounts, a direction, and whether they are reconciled choose the splits that match.
+  A cleared split is not reconciled until its statement is.
 - An amount matches a split's size in either direction: 67 finds both legs of a
   67.00 charge, never check 1067.
 - With no account or amount chosen, every leg of each matching transaction

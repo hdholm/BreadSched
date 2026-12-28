@@ -175,7 +175,7 @@
     <div class="card"><h3>Linux</h3><p>A Flatpak bundle, or Debian/Ubuntu and Fedora
     packages.</p></div>
     <div class="card"><h3>Python</h3><p>Each release's wheel installs with <code>pip</code>
-    (Python 3.11 or later); the desktop also needs GTK 4 and PyGObject.</p></div>
+    (Python 3.12 or later); the desktop also needs GTK 4 and PyGObject.</p></div>
   </div>
   <p class="buttons" style="margin-top:20px">
     <a class="button primary" href="https://github.com/hdholm/BreadSched/releases">All releases</a>
@@ -183,11 +183,16 @@
   </p>
   <p class="note">Try it without your own data first: <code>breadsched sample
   sample.breadsched</code> makes a book of a made-up household to open and explore.</p>
-<h3 id="code-signing-policy">Code signing policy</h3>
-<p>The Windows installer is not signed yet; BreadSched is applying to the SignPath
-Foundation, which signs free software. The <a href="code-signing.html">code signing
-policy</a> says what will be signed and who approves it. The <a href="privacy.html">privacy
-policy</a> says what BreadSched sends over the network.</p>
+<h3 id="check-your-download">Check your download</h3>
+<p>BreadSched's downloads are not code-signed, so check a file before you install it.
+Download <code>SHA256SUMS</code> from the same release, then compare your file's checksum
+with its line there. In PowerShell on Windows, <code>Get-FileHash
+BreadSched-&lt;version&gt;-setup.exe</code> shows it; on Linux, <code>sha256sum --check
+--ignore-missing SHA256SUMS</code> compares it for you. If they differ, delete the file and
+download it again. <a href="guide/overview.html#check-a-download">The steps in full</a></p>
+<h3 id="privacy">Privacy</h3>
+<p>The <a href="privacy.html">privacy policy</a> says what BreadSched sends over the network,
+and when: nothing goes to its developers unless you choose to report a problem.</p>
 </div></section>
 </main>
 

@@ -34,7 +34,6 @@ def test_every_page_is_built(site):
     assert pages == {
         "index.html",
         "money-basics.html",
-        "code-signing.html",
         "privacy.html",
         "guide/overview.html",
         "guide/desktop.html",
@@ -92,8 +91,17 @@ def test_every_page_links_the_privacy_policy(site):
     for page in site.rglob("*.html"):
         up = "../" * len(page.relative_to(site).parent.parts)
         assert f'<a href="{up}privacy.html">Privacy</a>' in page.read_text("utf-8"), page
-    signing = (site / "code-signing.html").read_text(encoding="utf-8")
-    assert '<a href="privacy.html">privacy policy</a>' in signing
+    home = (site / "index.html").read_text(encoding="utf-8")
+    assert 'The <a href="privacy.html">privacy policy</a>' in home
+
+
+def test_the_site_says_how_to_check_a_download(site):
+    home = (site / "index.html").read_text(encoding="utf-8")
+    guide = (site / "guide/overview.html").read_text(encoding="utf-8")
+    assert '<a href="guide/overview.html#check-a-download">' in home
+    for page in (home, guide):
+        assert "SHA256SUMS" in page and "Get-FileHash" in page
+        assert "sha256sum --check" in page
 
 
 def test_the_privacy_policy_names_what_a_bug_report_fills_in(site):

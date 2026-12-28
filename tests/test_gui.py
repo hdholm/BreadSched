@@ -1863,15 +1863,13 @@ class TestRegisterGrid:
         from breadsched.gui.widgets.register_grid import match_list_placement
 
         # 26-pixel rows in a 300-pixel register: rows 0-9 under the heading line.
-        assert match_list_placement(0, 8, 26, 300) == (52, 208)
-        top, height = match_list_placement(9, 8, 26, 300)
-        assert (top, height) == (260 - 208, 208)
-        assert top + height == 26 * 10  # it ends where the row begins
+        assert match_list_placement(0, 208, 26, 300) == (True, 208)
+        assert match_list_placement(9, 208, 26, 300) == (False, 208)
         # A short list opens below wherever it fits, and above the last row.
-        assert match_list_placement(3, 2, 26, 300) == (130, 52)
-        assert match_list_placement(9, 1, 26, 300) == (234, 26)
+        assert match_list_placement(3, 52, 26, 300) == (True, 52)
+        assert match_list_placement(9, 48, 26, 300) == (False, 48)
         # With little room either way, the larger side wins and the list scrolls.
-        assert match_list_placement(2, 8, 26, 130) == (0, 78)
+        assert match_list_placement(2, 208, 26, 130) == (False, 78)
 
         view = _grid_register(app, window, populated_book)
         grid, sheet = view.grid, view.sheet
@@ -1880,8 +1878,76 @@ class TestRegisterGrid:
         sheet.column = "transfer"
         grid.show_matches(["Expenses:Rent", "Expenses:Groceries", "Assets:Checking Account"])
         row_top = grid.row_height * 5
-        assert grid.match_frame.get_margin_top() + grid.row_height * 3 == row_top
+        assert grid.match_frame.get_valign() == Gtk.Align.END
+        assert grid.match_frame.get_margin_bottom() == grid._height - row_top
         grid.hide_matches()
+
+    @pytest.mark.parametrize("entries", [1, 3, 30])
+    def test_the_list_never_covers_the_line_being_typed(self, app, window, populated_book, entries):
+        """#524: a short list opened above a line was taller than the room worked out
+        for it, so it covered the text being typed."""
+        view = _grid_register(app, window, populated_book, extra=40)
+        window.present()
+        grid, sheet = view.grid, view.sheet
+        assert _spin(lambda: grid.area.get_height() > 200 and grid.editor.get_visible())
+        sheet.column = "description"
+        for index in (sheet.cursor, grid.first_row):  # the last row, then the first shown
+            sheet.cursor = index
+            grid.sync()
+            grid.show_matches([f"Earlier {n}" for n in range(entries)], select=False)
+
+            def side():
+                """Where the list is drawn, or None while it covers the line."""
+                found, line = grid.editor.compute_bounds(grid.overlay)
+                listed, box = grid.match_frame.compute_bounds(grid.overlay)
+                if not (found and listed and box.get_height() > 1):
+                    return None
+                if box.get_y() >= line.get_y() + line.get_height() - 1:
+                    return "below"
+                return "above" if box.get_y() + box.get_height() <= line.get_y() + 1 else None
+
+            # The first row has room below, wherever the list last opened.
+            wanted = {"below"} if index == grid.first_row else {"above", "below"}
+            _spin(lambda: False, seconds=0.3)  # past the layout it had before
+            assert _spin(lambda side=side, wanted=wanted: side() in wanted, seconds=3)
+            grid.hide_matches()
+
+    def test_a_proposed_memo_stays_selected_until_typed_over(self, app, window, populated_book):
+        """#524: Backspace on a proposed leg took one character, because returning to
+        the cell (or, under X11, GTK losing the primary selection) dropped the
+        selection made on arriving."""
+        view = _grid_register(app, window, populated_book, split=True)
+        window.present()
+        grid, sheet = view.grid, view.sheet
+        assert _spin(lambda: grid.area.get_height() > 200 and grid.editor.get_visible())
+        sheet.to_blank()
+        sheet.column = "description"
+        grid.sync()
+
+        def settle():
+            # GTK hears back about the primary selection a moment after a change.
+            _spin(lambda: False, seconds=0.3)
+
+        for character in "Three":
+            _type(grid, character)
+            settle()
+        assert grid.editor.get_text() == "Three-way"
+        assert grid.editor.get_selection_bounds() == (5, 9)
+        grid.key(Gdk.KEY_Tab, 0)
+        settle()
+        whole = (0, len("From checking"))
+        assert sheet.rows[sheet.cursor].kind == "split"
+        assert grid.editor.get_text() == "From checking"
+        assert grid.editor.get_selection_bounds() == whole
+        view.filter_entry.grab_focus()
+        view.focus_entry()
+        settle()
+        grid.editor.get_root().set_focus(None)
+        grid.sync()  # the keyboard comes back to the same cell
+        settle()
+        assert grid.editor.get_selection_bounds() == whole
+        grid.editor.delete_selection()
+        assert sheet.cell_text() == ""
 
     def test_a_whole_entry_by_keyboard(self, app, window, populated_book):
         view = _grid_register(app, window, populated_book)
@@ -16236,6 +16302,27 @@ class TestFindTransactions:
             assert "only once" in dialog.status.get_text()
         finally:
             dialog.destroy()
+
+    def test_reconciled_yes_or_no_chooses_the_splits(self, app, window, populated_book):
+        """#523: the search could already do this; the window had no choice for it."""
+        from breadsched.gen.lib import ReconcileState
+        from breadsched.gui.dialogs.find_dialog import FindDialog
+
+        app.open_book(populated_book)
+        first = next(iter(app.db.iter_transactions()))
+        first.splits[0].reconcile = ReconcileState.RECONCILED
+        first.splits[1].reconcile = ReconcileState.CLEARED
+        with app.db.transaction("Reconcile") as txn:
+            app.db.commit_transaction(first, txn)
+        dialog = FindDialog(window, app.db)
+        every = dialog.find().splits
+        dialog.reconciled.set_selected(1)
+        assert [row.split for row in dialog.find().rows] == [first.splits[0].handle]
+        dialog.reconciled.set_selected(2)
+        rest = dialog.find()
+        assert rest.splits == every - 1
+        assert first.splits[1].handle in {row.split for row in rest.rows}
+        dialog.destroy()
 
     def test_criteria_that_cannot_be_read_say_so(self, app, window, populated_book):
         from breadsched.gui.dialogs.find_dialog import FindDialog

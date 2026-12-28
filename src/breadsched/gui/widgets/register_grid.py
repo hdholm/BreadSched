@@ -101,23 +101,19 @@ def _typed_end(typed: str, shown: str) -> int:
     return min(end, len(shown))
 
 
-def match_list_placement(row: int, shown: int, row_height: int, height: int) -> tuple[int, int]:
-    """Where the account list opens for the cell on visible ``row``: its top and its
-    largest height, in pixels.
+def match_list_placement(row: int, wanted: int, row_height: int, height: int) -> tuple[bool, int]:
+    """Where the list of matches opens for the cell on visible ``row``: whether below
+    it, and the list's largest height, in pixels.
 
-    It opens below the row when ``shown`` rows fit there, else on whichever side has
-    more room, so the list for the last row (the blank transaction, usually) opens
-    above it instead of off the register's bottom edge (#406).
+    It opens below the row when all of its ``wanted`` pixels fit there, else on
+    whichever side has more room, so the list for the last row (the blank transaction,
+    usually) opens above it instead of off the register's bottom edge (#406).
     """
-    wanted = shown * row_height
-    row_top = row_height * (row + 1)  # the heading line is row 0
-    below_top = row_top + row_height
-    below = max(0, height - below_top)
-    above = row_top
+    above = row_height * (row + 1)  # the heading line is row 0
+    below = max(0, height - above - row_height)
     if wanted <= below or below >= above:
-        return below_top, max(row_height, min(wanted, below))
-    fitted = max(row_height, min(wanted, above))
-    return row_top - fitted, fitted
+        return True, max(row_height, min(wanted, below))
+    return False, max(row_height, min(wanted, above))
 
 
 class RegisterGrid(Gtk.Box):
@@ -350,12 +346,6 @@ class RegisterGrid(Gtk.Box):
         self.editor.set_size_request(max(int(width) - 1, 20), self.row_height - 1)
         self.editor.set_alignment(1.0 if sheet.column in _NUMERIC else 0.0)
         text = sheet.cell_text()
-        if self.editor.get_text() != text:
-            self._syncing = True
-            try:
-                self.editor.set_text(text)
-            finally:
-                self._syncing = False
         cell = (sheet.cursor, sheet.column, id(sheet.draft))
         arrived = cell != self._placed_cell
         if arrived:
@@ -368,13 +358,23 @@ class RegisterGrid(Gtk.Box):
             [Gtk.AccessibleProperty.LABEL], [f"{heading}: {sheet.summary(sheet.cursor)}"]
         )
         self.editor.set_visible(True)
-        if focus:
-            self.editor.grab_focus()
-            self.editor.set_position(-1)
         if arrived:
             # Arriving in a cell selects all of it, so typing or Backspace replaces
             # a proposed value; Left and Right go to its start or end (#332).
-            self.editor.select_region(0, -1)
+            self._show(text, 0)
+        elif self.editor.get_text() != text:
+            self._show(text, len(text))
+        if focus and not self.editor.get_delegate().is_focus():
+            # Taking the focus selects the whole cell, so put back what was selected:
+            # returning to a cell keeps a proposed value selected (#524).
+            bounds = self.editor.get_selection_bounds()
+            position = self.editor.get_position()
+            self.editor.grab_focus()
+            if not bounds:
+                self.editor.set_position(position)
+            elif bounds != self.editor.get_selection_bounds():
+                self.editor.select_region(*bounds)
+        if arrived:
             if focus and sheet.column in self.choice_columns:
                 # A short fixed list (a planning purpose, an investment activity) is
                 # listed whole on arrival, before anything is typed.
@@ -487,14 +487,22 @@ class RegisterGrid(Gtk.Box):
         self.matches.update_property([Gtk.AccessibleProperty.LABEL], [label])
         x, width = self.column_x(self.sheet.column)
         position = self.sheet.cursor - self.first_row
-        top, height = match_list_placement(
-            position, min(len(names), _MATCH_ROWS), self.row_height, self._height
-        )
+        # The theme decides how tall the list is (a row is taller than the grid's), so
+        # measure it, and above the line fix its bottom edge: it never covers the text
+        # being typed (#524). Margins count in a widget's measure, so the last place's go.
+        self.match_frame.set_margin_top(0)
+        self.match_frame.set_margin_bottom(0)
+        self.match_frame.set_max_content_height(_MATCH_ROWS * self.row_height)
+        self.match_frame.set_visible(True)
+        _least, wanted, _, _ = self.match_frame.measure(Gtk.Orientation.VERTICAL, -1)
+        below, height = match_list_placement(position, wanted, self.row_height, self._height)
+        line_top = self.row_height * (position + 1)
         self.match_frame.set_margin_start(int(x))
-        self.match_frame.set_margin_top(top)
+        self.match_frame.set_valign(Gtk.Align.START if below else Gtk.Align.END)
+        self.match_frame.set_margin_top(line_top + self.row_height if below else 0)
+        self.match_frame.set_margin_bottom(0 if below else max(0, self._height - line_top))
         self.match_frame.set_max_content_height(height)
         self.match_frame.set_size_request(int(max(width, 240)), -1)
-        self.match_frame.set_visible(True)
 
     def hide_matches(self) -> None:
         self.match_frame.set_visible(False)
@@ -641,8 +649,11 @@ class RegisterGrid(Gtk.Box):
             if picked is not None:
                 # Enter on an earlier entry picked from the list takes it and moves on,
                 # so a description picked fills the rest from its latest use.
-                self.accept_match(picked)
-                return self.key(Gdk.KEY_Tab, Gdk.ModifierType(0))
+                if self._guard():
+                    sheet.set_text(picked)
+                    self.hide_matches()
+                    self.key(Gdk.KEY_Tab, Gdk.ModifierType(0))
+                return True
             self.enter()
             return True
         if keyval == Gdk.KEY_Escape:
@@ -730,17 +741,31 @@ class RegisterGrid(Gtk.Box):
     def _replace(self, text: str, keep: int) -> None:
         """Show ``text`` in the editor with everything after ``keep`` selected."""
         assert self.sheet is not None
-        self._syncing = True
-        try:
-            self.editor.set_text(text)
-        finally:
-            self._syncing = False
+        self._show(text, keep)
         self.sheet.set_text(text)
         self._completed = text
-        if keep < len(text):
-            self.editor.select_region(keep, len(text))
-        else:
-            self.editor.set_position(-1)
+
+    def _show(self, text: str, keep: int) -> None:
+        """Put ``text`` in the editor, everything after ``keep`` selected.
+
+        The new text goes in and is selected before the old is removed, so one
+        selection becomes the next without a moment of none. Under X11 GTK gives up
+        the primary selection in such a moment, and when it hears back a little later
+        it drops the selection made since: what was typed next was then added to a
+        proposed value instead of replacing it (#524).
+        """
+        self._syncing = True
+        try:
+            old = len(self.editor.get_text())
+            if keep < len(text):
+                self.editor.insert_text(text, old)
+                self.editor.select_region(old + keep, old + len(text))
+                self.editor.delete_text(0, old)
+            else:
+                self.editor.set_text(text)
+                self.editor.set_position(-1)
+        finally:
+            self._syncing = False
 
     def enter(self) -> bool:
         """Save the transaction under the cursor, as Enter does (the Enter button)."""

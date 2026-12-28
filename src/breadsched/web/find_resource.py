@@ -18,7 +18,13 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..api.fields import text_field
-from ..gen.engine.transaction_query import DIRECTIONS, GROUPINGS, SORTS, TransactionQuery
+from ..gen.engine.transaction_query import (
+    DIRECTIONS,
+    GROUPINGS,
+    RECONCILED,
+    SORTS,
+    TransactionQuery,
+)
 from ..gen.lib import Money
 from ..gen.services import ServiceError
 from ..gen.services.transaction_replace import ReplaceChoice, ReplaceRequest, ReplaceTransactions
@@ -96,6 +102,7 @@ def find_json(result: FindResult) -> dict[str, object]:
 
 
 def _criteria(query: QueryParams) -> TransactionQuery:
+    reconciled = query.choice("reconciled", tuple(RECONCILED), "any")
     request = TransactionQuery(
         text=query.text("text") or "",
         accounts=query.texts("account"),
@@ -107,7 +114,8 @@ def _criteria(query: QueryParams) -> TransactionQuery:
         amount_max=query.money("max"),
         direction=query.choice("direction", DIRECTIONS, "any"),
         tags=query.texts("tag"),
-        reconcile=tuple(item for item in query.texts("reconcile") if item in ("n", "c", "y")),
+        reconcile=RECONCILED[reconciled]
+        or tuple(item for item in query.texts("reconcile") if item in ("n", "c", "y")),
         sort=query.choice("sort", SORTS, "date"),
         descending=query.flag("descending"),
         group_by=query.choice("group_by", GROUPINGS, "none"),

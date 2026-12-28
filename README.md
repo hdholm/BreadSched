@@ -74,12 +74,11 @@ rhyme for a name.
 
 Releases provide a wheel, source archive, a per-user Windows installer
 with its own Python and GTK runtime (`BreadSched-<version>-setup.exe`, built
-and tested on Windows from the released commit; not yet code-signed, see the
-[code signing policy](website/code-signing.md)), a Linux
+and tested on Windows from the released commit; not code-signed), a Linux
 Flatpak bundle (`BreadSched-<version>.flatpak`, built and installed from the
 released commit), Debian/Ubuntu and Fedora packages (`breadsched_<version>_all.deb`,
 `breadsched-<version>-1.noarch.rpm`), and checksums covering all of them. Read the release notes
-and verify the checksums before installing. The
+and [check your download](src/breadsched/USER_GUIDE.md#check-a-download) before installing. The
 [User Guide](src/breadsched/USER_GUIDE.md) covers current features and their
 limits, including exchange rates, imports, and recovery. CI tests the Flatpak
 in its sandbox, including the file chooser and printing through the desktop

@@ -1937,6 +1937,7 @@ async function showFind() {
     field("At most", input("max", { inputmode: "decimal" })),
     field("Direction", select("direction", [["any", "In or out"], ["debit", "Money in (debit)"],
       ["credit", "Money out (credit)"]])),
+    field("Reconciled", select("reconciled", [["any", "Yes or no"], ["yes", "Yes"], ["no", "No"]])),
     field("Tag", input("tag")),
     field("Sort by", select("sort", [["date", "Date"], ["amount", "Amount"], ["account", "Account"],
       ["description", "Description"]])),
@@ -1952,7 +1953,7 @@ async function showFind() {
     const values = state.find || {};
     const query = new URLSearchParams();
     for (const name of ["text", "start", "end", "amount", "min", "max", "direction",
-      "tag", "sort"]) {
+      "reconciled", "tag", "sort"]) {
       if (values[name]) query.set(name, values[name]);
     }
     for (const handle of values.accounts || []) query.append("account", handle);
