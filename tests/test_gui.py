@@ -6646,6 +6646,29 @@ class TestDerivedPlanView:
         assert window.lookup_action("plan-alter-baseline").get_enabled() is False
         assert window.lookup_action("plan-suppress-baseline").get_enabled() is False
 
+    def test_scenario_choices_wait_for_a_scenario_but_making_one_never_hides(
+        self, app, window, populated_book
+    ):
+        from breadsched.gen.lib import Scenario
+
+        app.open_book(populated_book)
+        for key in ("plan", "projection"):
+            window.show_category(key)
+            assert not window._views[key].scenario_choice.get_visible()
+        assert not window._views["plan"].scenario_events_box.get_visible()
+        window.show_category("plan")
+        assert window.lookup_action("plan-new-scenario").get_enabled()
+        window.show_category("projection")
+        assert window.lookup_action("projection-save-scenario").get_enabled()
+
+        with app.db.transaction("Add scenario") as txn:
+            app.db.add_scenario(Scenario(name="Lean"), txn)
+        for key in ("plan", "projection"):
+            window.show_category(key)
+            window._views[key].flush_refresh()
+            assert window._views[key].scenario_choice.get_visible()
+        assert window._views["plan"].scenario_events_box.get_visible()
+
     def test_scenario_manager_exposes_base_inheritance_and_local_override(
         self, app, window, populated_book
     ):

@@ -12,6 +12,8 @@ async function showProjection() {
   const scenarioData = data.scenario;
   const s = data.summary;
 
+  // As on Plan: the choices show once a scenario is saved, the way to make one always.
+  const scenariosSaved = data.controls.scenarios.some((item) => item.handle);
   const scenarioPicker = el("select", {
     name: "scenario",
     onchange: (event) => {
@@ -75,8 +77,8 @@ async function showProjection() {
     } catch (error) { say(error.message, "error"); }
   } },
     el("div", { class: "toolbar" },
-      el("label", {}, "Scenario ", scenarioPicker),
-      el("label", {}, "Compare with ", comparePicker),
+      scenariosSaved ? el("label", {}, "Scenario ", scenarioPicker) : null,
+      scenariosSaved ? el("label", {}, "Compare with ", comparePicker) : null,
       el("label", {}, "Years ", el("input", {
         type: "number", name: "years", min: "1", max: "100", step: "1",
         value: scenarioData.years,
@@ -110,7 +112,7 @@ async function showProjection() {
           state.scenarioManager = scenarioData.handle || "";
           switchTo("Scenarios");
         },
-      }, "Manage scenarios…")),
+      }, scenariosSaved ? "Manage scenarios…" : "New scenario…")),
     el("h3", {}, "Annual assumptions"),
     assumptionInputs(scenarioData.assumptions, "projection_"),
     el("p", { class: "note" },

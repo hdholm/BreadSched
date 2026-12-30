@@ -174,8 +174,11 @@ class ProjectionView(BaseView):
 
         self.scenario_picker = bounded_dropdown()
         self.scenario_picker.connect("notify::selected", self._on_scenario_chosen)
-        bar.append(Gtk.Label(label="Scenario"))
-        bar.append(self.scenario_picker)
+        # Shown once a scenario is saved; Save Scenario, which makes one, always is.
+        self.scenario_choice = Gtk.Box(spacing=8, visible=False)
+        self.scenario_choice.append(Gtk.Label(label="Scenario"))
+        self.scenario_choice.append(self.scenario_picker)
+        bar.append(self.scenario_choice)
 
         # Explain Month, Compare, Save Scenario, and Export are toolbar icons and
         # Actions menu items (view_catalog); the scenario and the assumptions
@@ -285,6 +288,7 @@ class ProjectionView(BaseView):
         if self.db is None:
             return
         self._scenarios = book_server(self.db).scenarios()
+        self.scenario_choice.set_visible(bool(self._scenarios))
         model = Gtk.StringList()
         model.append("Base scenario")
         selected = 0

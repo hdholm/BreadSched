@@ -1006,7 +1006,8 @@ The notes under the Projection chart begin with the
 scenario's cash lasts longer.
 
 Projection runs longer calculations in the background and lets you cancel them.
-Use **New Scenario** and **Scenarios** in Plan, and **Compare** in Projection.
+Use **New Scenario** and **Scenarios** in Plan, and **Compare** in Projection. The
+**Scenario** choice and the scenario events line appear once a scenario is saved.
 Projection's **Actions → Manage Scenarios…** opens the same scenario manager as
 **Scenarios** in Plan.
 **Save Scenario** in Projection keeps the assumptions shown: in the scenario shown,

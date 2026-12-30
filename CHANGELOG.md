@@ -54,6 +54,9 @@ it. Older versions cannot open the upgraded book.
 - **Net worth history shows why it moved**: what came in, what went out, and changes in
   prices, exchange rates, and the worth of cars and the like, for each period.
 - **Each savings goal says what it needs a month** to reach its target on time.
+- **Plan and Projection leave out the scenario choices until you save a scenario.** The
+  button that makes one always shows. In the browser, Projection now offers a scenario you
+  have just made without reloading the page.
 - **The Plan's lowest and ending cash start from today's cash.** They were counted from the
   plan's first day as if everything since had gone to plan, so the lowest point could be a
   day already past, and disagree with the Dashboard and Projection. A Plan starting after

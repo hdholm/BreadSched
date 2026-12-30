@@ -123,10 +123,13 @@ class PlanView(BaseView):
         # New Scenario, Manage Scenarios, the scenario events (Add Estimate, Alter,
         # Suppress), Resolve Actuals, and Expense Explorer are toolbar icons and
         # menu items (view_catalog); these controls choose what the Plan shows.
-        bar.append(Gtk.Label(label="Scenario"))
+        # The scenario and its events show once one is saved; New Scenario always does.
+        self.scenario_choice = Gtk.Box(spacing=8, visible=False)
+        self.scenario_choice.append(Gtk.Label(label="Scenario"))
         self.scenario = bounded_dropdown()
         self.scenario.connect("notify::selected", self._on_scenario_changed)
-        bar.append(self.scenario)
+        self.scenario_choice.append(self.scenario)
+        bar.append(self.scenario_choice)
         bar.append(Gtk.Label(label="From"))
         self.start_month = bounded_dropdown(list(_MONTHS))
         self.start_month.set_selected(self._start_date.month - 1)
@@ -169,6 +172,7 @@ class PlanView(BaseView):
         scenario_bar = Gtk.Box(spacing=8)
         self.scenario_events_box = scenario_bar
         self.scenario_events_box.set_sensitive(False)
+        self.scenario_events_box.set_visible(False)
         for side in ("bottom", "start", "end"):
             getattr(scenario_bar, f"set_margin_{side}")(8)
         scenario_bar.append(Gtk.Label(label="Scenario events:", xalign=0))
@@ -318,6 +322,8 @@ class PlanView(BaseView):
         if self.db is None:
             return
         self._scenarios = book_server(self.db).scenarios()
+        self.scenario_choice.set_visible(bool(self._scenarios))
+        self.scenario_events_box.set_visible(bool(self._scenarios))
         model = Gtk.StringList()
         model.append("Base scenario")
         selected = 0
@@ -374,7 +380,7 @@ class PlanView(BaseView):
         )
         if selected is None:
             self.scenario_hint.set_text(
-                "Base scenario is unchanged by scenario events. Choose or create a saved scenario "
+                "Base scenario is unchanged by scenario events. Choose a saved scenario "
                 "to add an estimate, or alter or suppress a baseline schedule."
             )
         else:

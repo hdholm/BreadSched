@@ -526,7 +526,9 @@ Dashboard, net worth history, and Expense Explorer use the same labels, and the
 Projection chart shades partial months (see [Complete, partial, and unavailable values](../USER_GUIDE.md#complete-partial-and-unavailable-values)). Each resource carries a
 `completeness` object for the value it describes.
 
-**Manage scenarios…** in Plan or Projection opens the scenario list, which shows each effective assumption and its source, along with
+**New scenario…** in Plan or Projection makes the first scenario; the **Scenario** and
+**Compare with** choices appear once one is saved. The button is then **Manage
+scenarios…**, and opens the scenario list, which shows each effective assumption and its source, along with
 the saved dated periods and eligible account-specific rate choices. In
 **Projection**, open a month to inspect its cash movement, holdings and liabilities
 (a security holding's **Shares (modeled price)** gives its shares at the modeled

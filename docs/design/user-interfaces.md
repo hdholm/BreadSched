@@ -520,6 +520,12 @@ balances and "already posted" are answered in SQL (`DbSQLite.split_totals`, summ
 exactly per currency and denominator, and `DbSQLite.has_scheduled_posting`) rather
 than by decoding every split or the day's transactions.
 
+A screen may hide the details of something the book does not use yet, never the way to
+start using it: menu entries and the buttons that create something always show. Plan and
+Projection leave out the scenario and comparison choices until a scenario is saved, but
+always offer to make one; the Dashboard leaves out savings goals and FSA claims while
+there are none to list.
+
 Windows must stay usable on small screens whatever the book holds:
 
 - Dialogs keep minimum sizes within 800 × 600 even with very long names

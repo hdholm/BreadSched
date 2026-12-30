@@ -1068,6 +1068,26 @@ def test_a_register_row_is_tagged_and_links_documents(page, served, tmp_path):
     assert stored.attachments == ["receipt.pdf", "https://example.com/invoice"]
 
 
+def test_scenario_choices_wait_for_a_scenario_but_making_one_never_hides(page, served):
+    db, _httpd = served
+    with db.transaction("No scenarios") as txn:
+        for scenario in list(db.iter_scenarios()):
+            db.remove_scenario(scenario.handle, txn)
+    for view in ("Plan", "Projection"):
+        _nav(page, view)
+        page.get_by_role("button", name="New scenario…").wait_for()
+        assert page.locator("select[name=scenario]").count() == 0
+    page.get_by_role("button", name="New scenario…").click()
+    page.wait_for_selector("h2:has-text('Manage scenarios')")
+    # Projection was shown before the scenario existed, and offers it afterwards.
+    page.get_by_role("button", name="Duplicate…").click()
+    page.wait_for_selector("text=Created")
+    for view in ("Plan", "Projection"):
+        _nav(page, view)
+        page.get_by_role("button", name="Manage scenarios…").wait_for()
+        assert page.locator("select[name=scenario]").count() == 1
+
+
 def test_a_scenario_projection_opens_in_its_own_browser_tab(page, served):
     """Like GTK's scenario tabs, each browser tab keeps the scenario it opened with."""
     from breadsched.gen.lib import Scenario

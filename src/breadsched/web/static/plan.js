@@ -187,6 +187,9 @@ async function showPlan() {
   }
   const currentPlan = state.plan;
 
+  // With only Base there is nothing to choose or compare; the button that makes a
+  // scenario always shows.
+  const scenariosSaved = data.controls.scenarios.some((item) => item.handle);
   const scenario = el("select", { name: "scenario" },
     data.controls.scenarios.map((item) => el("option", {
       value: item.handle || "",
@@ -239,8 +242,8 @@ async function showPlan() {
       say(error.message, "error");
     }
   } },
-    el("label", {}, "Scenario ", scenario),
-    el("label", {}, "Compare with ", compare),
+    scenariosSaved ? el("label", {}, "Scenario ", scenario) : null,
+    scenariosSaved ? el("label", {}, "Compare with ", compare) : null,
     el("label", {}, "From ", from),
     el("label", {}, "Through ", through),
     el("label", {}, "Group by ", period),
@@ -249,7 +252,7 @@ async function showPlan() {
     el("button", {
       class: "action", type: "button",
       onclick: () => { state.scenarioManager = currentPlan.scenario || ""; switchTo("Scenarios"); },
-    }, "Manage scenarios…"),
+    }, scenariosSaved ? "Manage scenarios…" : "New scenario…"),
     el("button", {
       class: "action", type: "button",
       disabled: data.summary.unresolved_actuals ? null : "disabled",
