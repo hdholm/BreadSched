@@ -12,7 +12,7 @@ This version upgrades a book to native schema 17, after writing a verified backu
 it. Older versions cannot open the upgraded book.
 
 - **Match a payment to a savings goal** to spend from its jar. The jar holds what was
-  saved less what was spent, so Available does not drop twice for the same purchase, and
+  saved less what was spent, so Free to spend does not drop twice for the same purchase, and
   what a goal paid for counts as planned in the Plan up to the goal's target. It leaves
   estimates in the same category alone. Match from the payment, or with **Payments…**
   beside the goal, on the desktop and in the browser. See **Spending a goal** in the User
@@ -37,6 +37,37 @@ it. Older versions cannot open the upgraded book.
   Income and spending report, on the desktop and in the browser.
 - **Applying the Plan's controls no longer holds up the desktop window** while the new
   figures are calculated.
+- **The Dashboard starts with what is free to spend.** One bar shows today's cash and what
+  it is for: free, needed soon, kept for goals, and the reserve. It replaces the Liquid,
+  Needed, and Available cards; Available is now called **Free to spend**.
+- **The cash-flow chart steps on the day money moves**, names the largest bills and the
+  next pay, says on hover what moved each day, and shows what is kept for goals.
+- **Spending this month shows which categories are running high.** Each has a bar with a
+  mark at a usual month's amount, in place of a ring. Tax withheld from pay is left out.
+- **The Plan opens on the current period, under a chart of your cash.** The chart shows the
+  cash at each period's end and its lowest day, with today and the lowest day to come
+  marked. On the desktop, row names now stay in sight while the periods scroll sideways.
+- **The Projection marks what changes your course**: loans paid off, savings goals'
+  dates, scenario withdrawals starting, and accounts running out. **Other assets**, such
+  as a home or car, are no longer drawn as **Investments**; tables that add the two say
+  **Investments and property**.
+- **Net worth history shows why it moved**: what came in, what went out, and changes in
+  prices, exchange rates, and the worth of cars and the like, for each period.
+- **Each savings goal says what it needs a month** to reach its target on time.
+- **Plan and Projection leave out the scenario choices until you save a scenario.** The
+  button that makes one always shows. In the browser, Projection now offers a scenario you
+  have just made without reloading the page.
+- **The Plan's lowest and ending cash start from today's cash.** They were counted from the
+  plan's first day as if everything since had gone to plan, so the lowest point could be a
+  day already past, and disagree with the Dashboard and Projection. A Plan starting after
+  a foreign-currency purchase from a cash account no longer fails to open, and cash held
+  in another currency is no longer added as if it were your own: it is converted, or left
+  out and named.
+- **Months covered and the emergency target count everyday spending.** They left out
+  estimates, and anything charged to a card you pay in full, so cash seemed to last longer
+  than it would. Expect fewer months than before. Clear **Carry in emergency fund** on
+  an account you would stop spending on.
+
 - **A loan's payments end with its term.** The Projection and Plan went on taking the
   payment from the bank account after the loan was repaid, so later cash was too low by
   every payment after the last, with a warning that the payment did not balance. A new

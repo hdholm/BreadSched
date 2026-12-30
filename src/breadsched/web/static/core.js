@@ -452,6 +452,95 @@ function chartPlotted(model) {
   }));
 }
 
+function splitChart(model, { width = 900 } = {}) {
+  // One bar of its parts, each named with its amount below, wrapping onto more rows
+  // when narrow (presentation.charts.chart_split_layout).
+  const whole = Number(model.totals && model.totals[0]);
+  const parts = model.series.filter((series) => Number(series.values[0]) >= 0);
+  if (!(whole > 0) || !parts.length) return null;
+  const top = 4, bar = 26, currency = model.currency ? ` ${model.currency}` : "";
+  const label = model.currency ? `${model.title} (${model.currency})` : model.title;
+  const svg = svgEl("svg", { role: "img", "aria-label": label });
+  const legend = svgEl("g", { class: "chart-legend" });
+  let x = 0, legendX = 0, legendY = top + bar + 18;
+  parts.forEach((series, index) => {
+    const share = Number(series.values[0]) / whole, extent = width * share;
+    const colour = `var(--series-${series.slot})`;
+    const text = `${series.name}  ${money(series.values[0])}`;
+    const rect = svgEl("rect", { x, y: top, height: bar, fill: colour,
+      width: Math.max(extent - (index < parts.length - 1 ? 2 : 0), 1) });
+    rect.append(svgEl("title", {}, `${text}${currency} (${(100 * share).toFixed(1)}%)`));
+    if (extent > 0) svg.append(rect);
+    x += extent;
+    const wide = 18 + 7 * text.length + 14;
+    if (legendX && legendX + wide > width) { legendX = 0; legendY += 20; }
+    legend.append(svgEl("rect", { x: legendX, y: legendY - 10, width: 12, height: 12, rx: 2,
+      fill: colour }));
+    legend.append(svgEl("text", { x: legendX + 18, y: legendY }, text));
+    legendX += wide;
+  });
+  svg.append(legend);
+  svg.setAttribute("viewBox", `0 0 ${width} ${legendY + 8}`);
+  // Its title is the heading above it, with the figure it explains.
+  return el("figure", { class: "model-chart split-chart own-height", "data-key": model.key }, svg);
+}
+
+function rankedChart(model, { collapseTable = false, withTable = true, width = 900 } = {}) {
+  // A named bar a row, with an upright mark for the second series
+  // (presentation.charts.chart_ranked_layout).
+  const [bars, marks] = model.series;
+  const all = model.series.flatMap((series) => series.values).filter((value) => value !== null)
+    .map(Number);
+  const most = Math.max(0, ...all);
+  if (!model.categories.length || !(most > 0)) return null;
+  const text = (value) => value === null ? "—" : money(value);
+  const left = Math.min(7 * Math.max(...model.categories.map((name) => name.length)) + 10,
+    width * 0.36);
+  const room = Math.floor((left - 10) / 7);
+  const right = 7 * Math.max(...bars.values.map((value) => text(value).length)) + 14;
+  const scale = Math.max(width - left - right, 1) / most;
+  const height = 30 + 26 * model.categories.length + 4;
+  const currency = model.currency ? ` ${model.currency}` : "";
+  const label = model.currency ? `${model.title} (${model.currency})` : model.title;
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": label });
+  const legend = svgEl("g", { class: "chart-legend" });
+  const colour = `var(--series-${bars.slot})`;
+  legend.append(svgEl("rect", { x: 0, y: 8, width: 12, height: 12, rx: 2, fill: colour }),
+    svgEl("text", { x: 18, y: 18 }, bars.name));
+  if (marks) {
+    const x = 36 + 7 * bars.name.length;
+    legend.append(svgEl("rect", { x, y: 6, width: 3, height: 16, class: "chart-usual" }),
+      svgEl("text", { x: x + 10, y: 18 }, marks.name));
+  }
+  svg.append(legend);
+  model.categories.forEach((name, index) => {
+    const y = 30 + 26 * index + 6, value = bars.values[index];
+    const extent = Math.max(Number(value || 0) * scale, 0);
+    const mark = marks && marks.values[index] !== null && Number(marks.values[index]) >= 0
+      ? left + Number(marks.values[index]) * scale : null;
+    const row = svgEl("g", { class: "chart-legend" });
+    row.append(svgEl("title", {}, [name, ...model.series.map((series) =>
+      `${series.name}: ${text(series.values[index])}${currency}`)].join("\n")),
+    svgEl("text", { x: 0, y: y + 11 }, name.length <= room ? name
+      : `${name.slice(0, Math.max(room - 1, 1))}…`),
+    svgEl("rect", { x: left, y, width: extent, height: 14, fill: colour }));
+    if (mark !== null) {
+      row.append(svgEl("rect", { x: mark - 1.5, y: y - 3, width: 3, height: 20, class: "chart-usual" }));
+    }
+    row.append(svgEl("text", { x: Math.max(left + extent, mark || 0) + 8, y: y + 11 }, text(value)));
+    svg.append(row);
+  });
+  const valuesTable = table(["", ...model.series.map((series) => ({ label: series.name, num: true }))],
+    model.categories.map((name, index) => el("tr", {}, el("td", {}, name),
+      ...model.series.map((series) =>
+        el("td", { class: cls(series.values[index]) }, text(series.values[index]))))));
+  return el("figure", { class: "model-chart own-height", "data-key": model.key },
+    el("figcaption", { class: "note" }, label), svg,
+    !withTable ? null : collapseTable
+      ? el("details", { class: "chart-values" }, el("summary", {}, "Chart values"), valuesTable)
+      : valuesTable);
+}
+
 function pieChart(model, { collapseTable = false, withTable = true, width = 900,
   height = 280 } = {}) {
   // A donut (presentation.charts.chart_pie_layout): each slice is its value's share of
@@ -524,6 +613,8 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
   // Drawn ``width`` by ``height`` and scaled to the page's width; the Dashboard draws
   // a chart again at its tile's own size, so its text stays legible (fitCharts).
   if (!model) return null;
+  if (model.kind === "split") return splitChart(model, { width });
+  if (model.kind === "ranked") return rankedChart(model, { collapseTable, withTable, width });
   if (model.kind === "pie") return pieChart(model, { collapseTable, withTable, width, height });
   const stacked = model.kind === "stacked" || model.kind === "share";
   const lines = model.kind === "line";
@@ -576,21 +667,36 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
     : `${money(series.values[index])}${currency}`;
   const tip = (index) => [model.categories[index], ...model.series.map((series, position) =>
     `${series.name}: ${percent && plotted[index][position] !== null
-      ? `${plotted[index][position].toFixed(0)}% (${amount(series, index)})` : amount(series, index)}`)]
+      ? `${plotted[index][position].toFixed(0)}% (${amount(series, index)})` : amount(series, index)}`),
+  ...(model.notes && model.notes[index] ? [model.notes[index]] : [])]
     .join("\n");
   if (lines) {
+    // Labels close together go on rows of their own (presentation.charts _marker_rows).
+    // They are at the foot when the first line runs near the top.
+    const placed = [];
+    const heights = (model.markers || []).map((marker) => model.series[0].values[marker.index])
+      .filter((value) => value !== null && value !== undefined).map((value) => y(Number(value)));
+    const foot = heights.length
+      && heights.reduce((a, b) => a + b, 0) / heights.length < top + plotHeight / 2;
     for (const marker of model.markers || []) {
       const x = xs[marker.index];
       if (x === undefined) continue;
       svg.append(svgEl("line", { x1: x, x2: x, y1: top, y2: top + plotHeight,
         class: "chart-marker", "stroke-width": 1 }));
-      svg.append(svgEl("text", { x: Math.min(x + 4, width - right - 7 * marker.label.length),
-        y: top + 12, class: "chart-marker-label" }, marker.label));
+      const start = Math.min(x + 4, width - right - 7 * marker.label.length);
+      const extent = 7 * (marker.label.length + 1); // a space before the next label
+      let row = 0;
+      while (placed.some((other) => other.row === row && start < other.end
+        && other.start < start + extent)) row += 1;
+      placed.push({ row, start, end: start + extent });
+      svg.append(svgEl("text", { x: start, y: foot ? top + plotHeight - 6 - 14 * row : top + 12 + 14 * row, class: "chart-marker-label" }, marker.label));
     }
     for (const series of model.series) {
       let path = "", drawing = false;
       series.values.forEach((value, index) => {
         if (value === null) { drawing = false; return; }
+        // A balance holds until it moves, so a stepped line has a corner at each change.
+        if (drawing && model.stepped) path += `H${xs[index].toFixed(1)}`;
         path += `${drawing ? "L" : "M"}${xs[index].toFixed(1)},${y(Number(value)).toFixed(1)}`;
         drawing = true;
       });
@@ -699,12 +805,15 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
       series.values[index] === null ? "—" : money(series.values[index]));
   };
   const valuesTable = table(["", ...model.series.map((series) => ({ label: series.name, num: true })),
-    ...(totals ? [{ label: "Total", num: true }] : [])],
+    ...(totals ? [{ label: "Total", num: true }] : []),
+    ...((model.notes || []).some(Boolean) ? ["Notes"] : [])],
     model.categories.map((category, index) => el("tr", { class: index === selected ? "selected" : null },
       el("td", {}, category),
       ...model.series.map((series, position) => cell(series, position, index)),
       ...(totals ? [el("td", { class: cls(totals[index]) },
-        totals[index] === null ? "—" : money(totals[index]))] : []))));
+        totals[index] === null ? "—" : money(totals[index]))] : []),
+      ...((model.notes || []).some(Boolean)
+        ? [el("td", {}, model.notes[index].replaceAll("\n", "; "))] : []))));
   return el("figure", { class: "model-chart", "data-key": model.key },
     el("figcaption", { class: "note" }, label), svg,
     model.partial_note ? el("p", { class: "note neg chart-partial-note" }, model.partial_note) : null,

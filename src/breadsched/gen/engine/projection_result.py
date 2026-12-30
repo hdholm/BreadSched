@@ -27,6 +27,7 @@ from .reimbursement_outlook import ReimbursementOutlook
 __all__ = [
     "projection_balances_chart",
     "projection_chart",
+    "projection_events",
     "CashRunway",
     "ComparisonRow",
     "MonthLedger",
@@ -340,6 +341,13 @@ class Projection:
     #: occurrences (each estimate's, past or not), the card payments its settings
     #: make, and its drawdowns. The Plan is these events (``plan_timeline``).
     planned_events: list[planning.PlannedEvent] = field(default_factory=list)
+    #: The holdings that are investment or retirement accounts; the rest are a home,
+    #: a car, and other property.
+    investments: set[str] = field(default_factory=set)
+    #: Each debt that is not a credit card, by handle, with its name.
+    loans: dict[str, str] = field(default_factory=dict)
+    #: When each account's scenario withdrawals start, in date order.
+    withdrawals: list[tuple[str, date]] = field(default_factory=list)
 
     @property
     def completeness(self) -> Completeness:
@@ -531,21 +539,70 @@ def compare(base: Projection, other: Projection) -> list[ComparisonRow]:
     return rows
 
 
+#: The most events the projection chart labels; every one is in its month's hover text.
+_NAMED_EVENTS = 5
+
+
+def projection_events(result: Projection) -> list[tuple[int, str]]:
+    """What changes the household's course, by row: a loan paid off, a savings goal's
+    date, an account's withdrawals starting, and an account running out."""
+    rows = result.rows
+    found: list[tuple[int, str]] = []
+    for handle, name in result.loans.items():
+        owed = [row.ledger.closing_liabilities.get(handle, Money(0)) for row in rows]
+        last = max((index for index, value in enumerate(owed) if value > 0), default=None)
+        if last is None:
+            if rows and rows[0].ledger.opening_liabilities.get(handle, Money(0)) > 0:
+                found.append((0, f"{name} paid off"))
+        elif last + 1 < len(rows):
+            found.append((last + 1, f"{name} paid off"))
+    found.extend(
+        (item.month_index, f"Goal: {item.goal.name}")
+        for item in result.goal_milestones
+        if item.month_index is not None
+    )
+    for dated, what in ((result.withdrawals, "withdrawals start"), (result.depletions, "runs out")):
+        for name, when in dated:
+            index = next(
+                (
+                    position
+                    for position, row in enumerate(rows)
+                    if (row.month.year, row.month.month) == (when.year, when.month)
+                ),
+                None,
+            )
+            if index is not None:
+                found.append((index, f"{name} {what}"))
+    return sorted(found)
+
+
 def projection_chart(
     result: Projection, comparison: Projection | None = None, currency: str = ""
 ) -> ChartModel:
-    """Projected cash, investments, and net worth by month, as a line chart.
+    """Projected cash, investments, other assets, and net worth by month, as a line chart.
+    A home, a car, and other property are a line of their own (slot 5) when there are any.
 
     The first cash shortfall and the first month goals' earmarks exceed cash are
-    marked; with a comparison, its net worth is overlaid (slot 4). Months whose
+    marked, then the first ``projection_events``, all of them in the months' notes; with
+    a comparison, its net worth is overlaid (slot 4). Months whose
     values leave out an unconverted amount are flagged as partial from the first.
     """
     from .chart_model import LINE, ChartMarker, ChartModel, ChartSeries
 
     rows = result.rows
+    invested = tuple(
+        money_sum(
+            value
+            for handle, value in row.ledger.closing_holdings.items()
+            if handle in result.investments
+        )
+        for row in rows
+    )
+    other = tuple(row.holdings - value for row, value in zip(rows, invested, strict=True))
     series = [
         ChartSeries("cash", "Cash", tuple(row.cash_close for row in rows), 1),
-        ChartSeries("holdings", "Investments", tuple(row.holdings for row in rows), 2),
+        ChartSeries("investments", "Investments", invested, 2),
+        *([ChartSeries("other_assets", "Other assets", other, 5)] if any(other) else []),
         ChartSeries("net_worth", "Net worth", tuple(row.net_worth for row in rows), 3),
     ]
     if comparison is not None:
@@ -569,6 +626,11 @@ def projection_chart(
         markers.append(
             ChartMarker(goal_shortfall.index, f"Goals exceed cash: {goal_shortfall.label}")
         )
+    events = projection_events(result)
+    markers.extend(ChartMarker(index, label) for index, label in events[:_NAMED_EVENTS])
+    notes = [""] * len(rows)
+    for index, label in events:
+        notes[index] = "; ".join(filter(None, (notes[index], label)))
     partial = next(
         (index for index in range(len(rows)) if not result.month_completeness(index).complete),
         None,
@@ -580,7 +642,7 @@ def projection_chart(
         tuple(row.label for row in rows),
         tuple(series),
         currency,
-        tuple(markers),
+        tuple(sorted(markers, key=lambda item: item.index)),
         partial,
         (
             f"Partial from {rows[partial].label} (shaded): "
@@ -588,6 +650,7 @@ def projection_chart(
             if partial is not None
             else ""
         ),
+        notes=tuple(notes) if events else (),
     )
 
 

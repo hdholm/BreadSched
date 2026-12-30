@@ -187,6 +187,9 @@ async function showPlan() {
   }
   const currentPlan = state.plan;
 
+  // With only Base there is nothing to choose or compare; the button that makes a
+  // scenario always shows.
+  const scenariosSaved = data.controls.scenarios.some((item) => item.handle);
   const scenario = el("select", { name: "scenario" },
     data.controls.scenarios.map((item) => el("option", {
       value: item.handle || "",
@@ -239,8 +242,8 @@ async function showPlan() {
       say(error.message, "error");
     }
   } },
-    el("label", {}, "Scenario ", scenario),
-    el("label", {}, "Compare with ", compare),
+    scenariosSaved ? el("label", {}, "Scenario ", scenario) : null,
+    scenariosSaved ? el("label", {}, "Compare with ", compare) : null,
     el("label", {}, "From ", from),
     el("label", {}, "Through ", through),
     el("label", {}, "Group by ", period),
@@ -249,7 +252,7 @@ async function showPlan() {
     el("button", {
       class: "action", type: "button",
       onclick: () => { state.scenarioManager = currentPlan.scenario || ""; switchTo("Scenarios"); },
-    }, "Manage scenarios…"),
+    }, scenariosSaved ? "Manage scenarios…" : "New scenario…"),
     el("button", {
       class: "action", type: "button",
       disabled: data.summary.unresolved_actuals ? null : "disabled",
@@ -264,11 +267,11 @@ async function showPlan() {
   const horizon = data.completeness?.horizon;
   const throughAsOf = data.completeness?.through_as_of;
   const cards = el("div", { class: "cards" },
-    [["Opening spendable cash", summary.opening_cash, null, false, horizon],
-     ["Ending spendable cash", summary.ending_cash, null, false, horizon],
-     [`Lowest spendable cash (${summary.minimum_cash_date})`, summary.minimum_cash, null, false,
+    [["Cash at the start", summary.opening_cash, null, false, horizon],
+     ["Cash at the end", summary.ending_cash, null, false, horizon],
+     [`Lowest cash (${summary.minimum_cash_date})`, summary.minimum_cash, null, false,
        horizon],
-     ["Projected change in spendable cash", summary.planned_cash,
+     ["Planned change in cash", summary.planned_cash,
        summaryDelta?.planned_cash_delta, true, horizon],
      ["Planned change through as-of date", summary.planned_cash_through_as_of, null, true,
        throughAsOf],
@@ -482,7 +485,22 @@ async function showPlan() {
   detailOption.querySelector("input").checked = state.planPrintDetail;
   document.body.classList.toggle("include-plan-detail", state.planPrintDetail);
 
+  // The tables start at the period that holds today, once they are on the page.
+  const today = data.periods.findIndex(
+    (period) => period.start <= data.currency.as_of && data.currency.as_of <= period.end);
+  if (today >= 0) {
+    for (const shown of [summaryTable, detailTable]) {
+      const headings = shown.querySelectorAll("thead th");
+      headings[today + 1].classList.add("plan-current");
+      headings[today + 1].title = "The period that holds today";
+      requestAnimationFrame(() => {
+        shown.scrollLeft = headings[today + 1].offsetLeft - headings[0].offsetWidth;
+      });
+    }
+  }
+
   return el("div", {}, controls, cards,
+    data.periods.length > 1 ? modelChart(data.chart, { collapseTable: true }) : null,
     completenessDetails(horizon, "Plan totals"),
     ...((data.goal_milestones || []).length
       ? [el("section", { class: "plan-goals" },
@@ -503,8 +521,10 @@ async function showPlan() {
     el("p", { class: "note plan-method-note" },
       `Showing ${data.controls.from} through ${data.controls.through}. `
       + "Changes to the controls take effect only when Apply is pressed."),
-    el("p", { class: "note plan-method-note" }, data.spread_note),
-    el("p", { class: "note plan-method-note" },
+    el("details", { class: "plan-method-note" },
+      el("summary", {}, "How these figures are counted"),
+      el("p", { class: "note" }, data.spread_note),
+      el("p", { class: "note" },
       "Income and expense values are derived from exact-dated scheduled/estimated "
       + "and actual transaction splits; reporting periods do not store planning values. "
       + "Mortgage cash requirements are informational and are not added to their "
@@ -513,7 +533,7 @@ async function showPlan() {
       + "expense details remain positive budget magnitudes; Income less expenses exposes "
       + "their signed operating result. Balance-sheet classifications are informational "
       + "and have no mixed grand total. Period variance totals include only periods that "
-      + "have started; the through-as-of cards stop both plan and actual at the as-of date."),
+      + "have started; the through-as-of cards stop both plan and actual at the as-of date.")),
     inheritedAssumptions ? el("p", { class: "note plan-method-note" },
       `${inheritedAssumptions} annual assumption(s) inherited through the parent chain.`) : null,
     comparedInheritedAssumptions ? el("p", { class: "note plan-method-note" },

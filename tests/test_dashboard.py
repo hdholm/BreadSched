@@ -907,7 +907,9 @@ class TestLiquidityAndEmergencyFund:
         )
 
     def test_the_emergency_fund_is_months_of_outgoings(self, household):
-        assert household.emergency_fund == (household.monthly_outgoings * 6).quantize(100)
+        assert household.emergency_fund == (
+            household.monthly_outgoings_with_estimates * 6
+        ).quantize(100)
 
     def test_the_horizon_is_configurable(self, db, household):
         config = dashboard.DashboardConfig.load(db)
@@ -916,9 +918,8 @@ class TestLiquidityAndEmergencyFund:
         assert doubled.emergency_fund == (household.emergency_fund * 2).quantize(100)
 
     def test_months_covered_reads_as_a_duration(self, household):
-        expected = (household.liquid.rate() / household.monthly_outgoings.rate()).quantize(
-            Decimal("0.01")
-        )
+        monthly = household.monthly_outgoings_with_estimates
+        expected = (household.liquid.rate() / monthly.rate()).quantize(Decimal("0.01"))
         assert household.months_covered == expected
 
     def test_liquidity_and_the_fund_are_separate_questions(self, household):
@@ -1016,6 +1017,65 @@ class TestLiquidityAndEmergencyFund:
 
         assert board.monthly_outgoings == Money("250")
         assert board.emergency_monthly_outgoings == Money(0)
+
+    @pytest.fixture
+    def charged(self, db, book):
+        """A card, and what a household schedules on it: a commitment and an estimate."""
+
+        def build(pays_in_full=True, include=True):
+            root = db.root_account()
+            card = Account(name="Card", atype=AccountType.CREDIT, parent=root.handle)
+            card.card.pays_in_full = pays_in_full
+            groceries = db.get_account(book.groceries)
+            groceries.planning.emergency_fund = include
+            bills = [
+                ScheduledTransaction(
+                    name=name,
+                    recurrence=Recurrence(PeriodType.MONTH, start=TODAY),
+                    splits=[
+                        ScheduledSplit(account, Money(amount)),
+                        ScheduledSplit(card.handle, Money(-amount)),
+                    ],
+                )
+                for name, account, amount in (
+                    ("Subscription", book.utilities, 60),
+                    ("Groceries", book.groceries, 700),
+                )
+            ]
+            bills[1].placeholder = True
+            with db.transaction("Card spending") as txn:
+                db.add_account(card, txn)
+                db.commit_account(groceries, txn)
+                db.add_transaction(
+                    Transaction.simple(TODAY, "Opening", book.checking, book.opening, "7600"), txn
+                )
+                for bill in bills:
+                    db.add_scheduled(bill, txn)
+            return dashboard.build(db, as_of=TODAY)
+
+        return build
+
+    def test_spending_charged_to_a_card_counts_toward_the_emergency_fund(self, charged):
+        board = charged()
+        assert board.emergency_monthly_outgoings == Money("60")
+        assert board.emergency_monthly_outgoings_with_estimates == Money("760")
+        assert board.months_covered == Decimal("10")
+        assert board.emergency_fund == Money("4560")
+
+    def test_a_card_purchase_is_still_not_cash_due_soon(self, charged):
+        board = charged()
+        assert board.bills == [] and board.jar_rows == []
+        assert board.required_liquid == Money(0)
+        assert board.monthly_outgoings_with_estimates == Money(0)
+
+    def test_a_card_purchase_left_out_of_the_fund_does_not_count(self, charged):
+        board = charged(include=False)
+        assert board.emergency_monthly_outgoings_with_estimates == Money("60")
+
+    def test_a_carried_card_counts_its_payment_and_not_its_purchases(self, charged):
+        """Its usual payment is already an outgoing; adding the purchases counts twice."""
+        board = charged(pays_in_full=False)
+        assert board.emergency_monthly_outgoings_with_estimates == Money(0)
 
 
 class TestConfiguration:

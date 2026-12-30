@@ -248,6 +248,13 @@ function readAccountAssumptions(form, accounts) {
   ]).filter(([, value]) => value !== ""));
 }
 
+// Projection keeps its last result; a changed list of scenarios needs a new one.
+function forgetProjection() {
+  state.projectionData = null;
+  state.projectionComparison = null;
+  state.projectionCompareHandle = null;
+}
+
 async function showScenarios() {
   const data = await get("/api/scenarios");
   const requested = state.scenarioManager || "";
@@ -298,6 +305,7 @@ async function showScenarios() {
         assumptions,
         assumption_overrides: base ? undefined : readAssumptionOverrides(event.target),
       });
+      forgetProjection();
       state.scenarioManager = saved.handle || "";
       say(base ? "Base scenario assumptions saved in this book." : "Scenario saved.");
       render();
@@ -337,6 +345,7 @@ async function showScenarios() {
         onclick: async () => {
           try {
             const clone = await post("/api/scenario/duplicate", { handle: selected.handle });
+            forgetProjection();
             state.scenarioManager = clone.handle;
             state.scenarioPeriod = null;
             say(`Created "${clone.name}".`);
@@ -350,6 +359,8 @@ async function showScenarios() {
           if (!confirm(`Delete scenario "${selected.name}"?`)) return;
           try {
             await post("/api/scenario/delete", { handle: selected.handle });
+            forgetProjection();
+            if (state.projectionHandle === selected.handle) state.projectionHandle = null;
             state.scenarioManager = "";
             state.scenarioPeriod = null;
             if (state.plan && state.plan.scenario === selected.handle) state.plan.scenario = null;

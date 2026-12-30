@@ -17,10 +17,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date
+from statistics import median
 from typing import Any
 
 from ...gen.engine.activity import ReportingPeriod
-from ...gen.engine.chart_model import BARS, PIE, ChartModel, ChartSeries
+from ...gen.engine.chart_model import BARS, PIE, RANKED, ChartModel, ChartSeries
+from ...gen.engine.payroll import PayLegKind
 from ...gen.lib.money import Money
 from ...gen.plug._breadlets import (
     CHOICE,
@@ -52,10 +54,17 @@ from ..export.report_layout import (
     tax_year_layout,
 )
 
-__all__ = ["income_and_spending", "register", "spending_by_category"]
+__all__ = [
+    "income_and_spending",
+    "register",
+    "spending_against_usual",
+    "spending_by_category",
+]
 
 #: Slices named before the rest are folded into "Other".
 _NAMED_SLICES = 7
+#: How many full months before this one say what a usual month is.
+_USUAL_MONTHS = 6
 
 _PERIODS = tuple((item.value, item.label) for item in ReportingPeriod)
 
@@ -144,6 +153,94 @@ def spending_by_category(explorer: Any, currency: str = "") -> tuple[ChartModel,
         totals=(whole,),
     )
     return model, net
+
+
+def _median(amounts: list[Money]) -> Money:
+    return Money(median(amount.to_decimal() for amount in amounts)).quantize(100)
+
+
+def withheld_tax_accounts(book: Any, today: date) -> frozenset[str]:
+    """The accounts the household's paychecks withhold taxes into.
+
+    Tax taken from pay before it arrives is not something the household chooses to
+    spend, and it is usually larger than everything that is.
+    """
+    return frozenset(
+        leg.account
+        for paycheck in book.payroll(today).paychecks
+        for leg in paycheck.legs
+        if leg.kind is PayLegKind.TAX
+    )
+
+
+def spending_against_usual(
+    explorer: Any, currency: str = "", without: frozenset[str] = frozenset()
+) -> tuple[ChartModel, Money, Money | None]:
+    """The explorer's last month by category beside a usual month: the median of the
+    months before it, which one unusual month does not move.
+
+    ``without`` names accounts to leave out. Categories are in order of the larger of
+    the two amounts, so one that has not been spent on yet is still seen; past the
+    seventh they are one "Other". Also returns the month's total and the usual total,
+    which is ``None`` when the book has no earlier month.
+    """
+    names = {row.account: row.name for row in explorer.categories}
+    full_names = {row.account: row.full_name for row in explorer.categories}
+    amounts: dict[str, list[Money]] = {}
+    count = len(explorer.spending)
+    for index, point in enumerate(explorer.spending):
+        for handle, amount in point.categories:
+            amounts.setdefault(handle, [Money(0)] * count)[index] += amount
+    # Outermost first, so an account under one already left out is not taken off twice.
+    left_out: list[str] = []
+    for row in sorted(explorer.categories, key=lambda row: len(row.full_name)):
+        if row.account not in without or any(
+            row.full_name.startswith(f"{name}:") for name in left_out
+        ):
+            continue
+        left_out.append(row.full_name)
+        within = [
+            handle
+            for handle in amounts
+            if f"{row.full_name}:".startswith(f"{full_names.get(handle, handle)}:")
+        ]
+        if within:
+            nearest = max(within, key=lambda handle: len(full_names[handle]))
+            amounts[nearest] = [
+                amount - period.actual
+                for amount, period in zip(amounts[nearest], row.periods, strict=True)
+            ]
+    earlier = count - 1
+
+    def usual(values: list[Money]) -> Money | None:
+        return _median(values[:-1]) if earlier else None
+
+    def size(handle: str) -> Money:
+        return max(amounts[handle][-1], usual(amounts[handle]) or Money(0))
+
+    ranked = sorted(
+        (handle for handle in amounts if size(handle) > Money(0)),
+        key=lambda handle: (-size(handle), names.get(handle, handle)),
+    )
+    named = ranked if len(ranked) <= _NAMED_SLICES + 1 else ranked[:_NAMED_SLICES]
+    rows = [(names.get(handle, handle), amounts[handle]) for handle in named]
+    if len(ranked) > len(named):
+        rest = [amounts[handle] for handle in ranked[len(named) :]]
+        rows.append(("Other", [sum(month, Money(0)) for month in zip(*rest, strict=True)]))
+    series = [ChartSeries("spending", "This month so far", tuple(row[-1] for _n, row in rows), 1)]
+    if earlier:
+        typical = tuple(usual(row) for _name, row in rows)
+        series.append(ChartSeries("usual", "A usual month", typical, 2))
+    totals = [sum(month, Money(0)) for month in zip(*amounts.values(), strict=True)]
+    model = ChartModel(
+        "spending-against-usual",
+        "Spending this month",
+        RANKED,
+        tuple(name for name, _row in rows),
+        tuple(series),
+        currency,
+    )
+    return model, totals[-1] if totals else Money(0), usual(totals) if totals else None
 
 
 def income_and_spending(explorer: Any, currency: str = "") -> ChartModel:
@@ -265,14 +362,26 @@ def _run_gains(book: Any, options: Mapping[str, Any], _today: date) -> ReportDoc
 
 
 def _run_dashboard_spending(book: Any, _options: Mapping[str, Any], today: date) -> ReportDocument:
-    start, end = month_start(today), month_end(today)
+    start, end = month_start(today, _USUAL_MONTHS), month_end(today)
     explorer = _explorer(book, start, end, "month", today)
-    blocks = [
-        Heading("Spending this month"),
-        *_spending_blocks(explorer, book.reporting_currency()),
-    ]
+    currency = book.reporting_currency()
+    taxes = withheld_tax_accounts(book, today)
+    model, spent, usual = spending_against_usual(explorer, currency, taxes)
+    blocks: list[Block] = [Heading("Spending this month")]
+    if model.empty:
+        blocks.append(Paragraph("No spending yet."))
+    else:
+        said = f"{money_text(spent)} so far"
+        if usual is not None:
+            said += f"; a usual month is {money_text(usual)}"
+        said += ". Tax withheld from pay is left out." if taxes else "."
+        blocks += [Paragraph(said), ModelChart(model)]
+    blocks += _incomplete(explorer)
     return ReportDocument(
-        "Spending this month", _explored(explorer), (Section(tuple(blocks)),), kind="dashboard"
+        "Spending this month",
+        _subtitle(month_start(explorer.plan.end), explorer.plan.end),
+        (Section(tuple(blocks)),),
+        kind="dashboard",
     )
 
 
@@ -351,7 +460,7 @@ def register(manager: PluginManager) -> None:
             "Spending this month",
             DASHBOARD,
             _run_dashboard_spending,
-            "This month's spending by category, as a ring",
+            "This month's spending by category, beside a usual month",
             shown_by_default=True,
             size=(2, 3),
         ),

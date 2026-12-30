@@ -35,6 +35,7 @@ from ...gen.plug import DASHBOARD, PluginManager
 from ...gen.services import DashboardTileInput, SaveDashboardConfig
 from ...gen.services.dashboard_config import DashboardBreadlet, default_layout, settings_of
 from ...plugins.breadlets.dashboard import sharing
+from ...presentation import chart_own_height
 from ..gi_setup import Gdk, GObject, Gtk, Pango
 from ..widgets.bounded import action_row
 from ..widgets.document_view import DocumentView
@@ -244,7 +245,10 @@ class DashboardView(BaseView):
             section.scroller.set_propagate_natural_height(True)
             section.scroller.set_propagate_natural_width(True)
         for chart in _charts(view):
-            # A chart fills its tile's height, as small as a short tile needs.
+            # A chart fills its tile's height, as small as a short tile needs, unless its
+            # rows set its height.
+            if chart.model is not None and chart_own_height(chart.model, 1000) is not None:
+                continue
             chart.set_content_height(_CHART_HEIGHT)
             chart.set_vexpand(True)
         if self.arranging:

@@ -95,6 +95,7 @@ async function showGoals() {
       el("td", { class:"num" }, money(goal.set_aside)),
       el("td", { class:"num" }, money(goal.spent)),
       el("td", { class:"num" }, money(goal.remaining)),
+      el("td", { class:"num" }, goal.monthly === null ? "—" : money(goal.monthly)),
       el("td", {}, goal.status_text),
       el("td", { class:"goal-changes" },
         (goal.overrides || []).map((item) => item.text).join("; ") || "—"),
@@ -146,14 +147,14 @@ async function showGoals() {
       "From its start date, each income received sets aside a share of what a goal still "
       + "needs, so the whole target is set aside by its target date. Extra money you "
       + "add to its jar is set aside in full. What the jar holds is kept out of the Dashboard's "
-      + "Available, as a bill's jar is; nothing is spent on the target date. Match a payment to the "
+      + "Free to spend, as a bill's jar is; nothing is spent on the target date. Match a payment to the "
       + "goal to spend from its jar, and close the goal to release what is left."),
     el("div", { class:"panel panel-pad-16" }, el("h2", {}, "Savings goals"),
       el("label", {}, toggle, " Show closed goals"),
       data.goals.length
         ? table(["Goal", "Held in", "Target date", { label:"Target", num:true },
           { label:"In the jar", num:true }, { label:"Spent", num:true },
-          { label:"Still to save", num:true }, "Status",
+          { label:"Still to save", num:true }, { label:"Needed a month", num:true }, "Status",
           "Scenario changes", ""], rows)
         : el("p", { class:"note" }, "No savings goals yet."),
       totals ? el("p", { class:"note" }, totals) : null,

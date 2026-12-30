@@ -2649,7 +2649,7 @@ class TestProjectionView:
             shown = list(texts(dialog.content))
             assert "How this month reconciles" in shown
             assert "Across the whole projection" in shown
-            for label in ("Cash", "Investments", "Debts", "Net worth"):
+            for label in ("Cash", "Investments and property", "Debts", "Net worth"):
                 assert label in shown
             assert shown.count("Reconciles exactly") == 8
             assert "Investment performance" in shown
@@ -3953,7 +3953,7 @@ class TestMenuBarAndToolbar:
             # ... and the browser route (macOS's menu item) renders the same layout.
             window.print_browser_action.activate(None)
             assert f"<h1>{heading}</h1>" in opened[-1]
-            cards = printed[-1].sections[0].blocks[0]
+            cards = next(b for b in printed[-1].sections[0].blocks if hasattr(b, "items"))
             for card in cards.items:
                 assert escape(card.label) in opened[-1] and escape(card.value) in opened[-1]
         assert len(printed) == len(opened) == 3
@@ -6047,8 +6047,8 @@ def _plan_texts(view) -> list[str]:
 
     return [
         widget.get_text()
-        for grid in (view.header_grid, view.grid)
-        for widget in _descendants(grid)
+        for grid in (view.header_name, view.header_grid, view.name_grid, view.grid)
+        for widget in (grid, *_descendants(grid))
         if isinstance(widget, Gtk.Label)
     ]
 
@@ -6483,21 +6483,25 @@ class TestDerivedPlanView:
         view = window._views["plan"]
         width = len(view._report.activity.periods) + 2
         sections = [
-            widget for widget in _descendants(view.grid) if widget.has_css_class("plan-section")
+            widget
+            for widget in _descendants(view.name_grid)
+            if widget.has_css_class("plan-section")
         ]
         titles = [
             next(w for w in _descendants(box) if isinstance(w, Gtk.Label)) for box in sections
         ]
         assert [t.get_text() for t in titles][:3] == ["Spendable cash bridge", "Income", "Expenses"]
         for box, title in zip(sections, titles, strict=True):
-            assert view.grid.query_child(box)[2] == width  # spans the whole table
+            row = view.name_grid.query_child(box)[1]
+            beside = view.grid.get_child_at(1, row)
+            assert view.grid.query_child(beside)[2] == width - 1  # the rule spans the table
             assert title.has_css_class("plan-section-title")
         # Every title after the first has a rule above it, and space.
         for box in sections[1:]:
             assert isinstance(box.get_first_child(), Gtk.Separator) and box.get_margin_top() > 0
         totals = [
             w
-            for w in _descendants(view.grid)
+            for w in _descendants(view.name_grid)
             if isinstance(w, Gtk.Label) and w.get_text() == "Income total"
         ]
         assert totals and totals[0].has_css_class("plan-total")
@@ -6505,7 +6509,7 @@ class TestDerivedPlanView:
         headings = [
             w.get_text() for w in _descendants(view.header_grid) if isinstance(w, Gtk.Label)
         ]
-        assert headings[0] == "Category" and headings[-1] == "Total"
+        assert view.header_name.get_text() == "Category" and headings[-1] == "Total"
         assert "Category" not in [
             w.get_text() for w in _descendants(view.grid) if isinstance(w, Gtk.Label)
         ]
@@ -6513,7 +6517,26 @@ class TestDerivedPlanView:
         body_scroll = view.grid.get_parent().get_parent()
         assert header_scroll.get_hadjustment() is body_scroll.get_hadjustment()
         assert len(view._columns) == width
-        assert all(len(group.get_widgets()) > 1 for group in view._columns)
+        assert all(len(group.get_widgets()) > 1 for group in view._columns[1:])
+
+    def test_the_plan_opens_on_the_period_that_holds_today(self, app, window, populated_book):
+        """The names stay beside the amounts, and the table starts at this month, under
+        a chart of the cash through the range."""
+        app.open_book(populated_book)
+        window.present()
+        window.show_category("plan")
+        view = window._views["plan"]
+        as_of, periods = view._report.as_of, view._report.activity.periods
+        current = next(i for i, p in enumerate(periods, 1) if p.start <= as_of <= p.end)
+        heading = view.header_grid.get_child_at(current, 0)
+        assert heading.has_css_class("plan-current")
+        name_scroll = view.name_grid.get_parent().get_parent()
+        body_scroll = view.grid.get_parent().get_parent()
+        assert name_scroll.get_vadjustment() is body_scroll.get_vadjustment()
+        if current > 1:
+            assert _spin(lambda: view._across.get_value() > 0, 3.0)
+        assert view.chart_section.get_visible()
+        assert view.chart.model.categories == tuple(p.label for p in periods)
 
     def test_plan_grid_shows_whole_mortgage_payment_as_informational(
         self, app, window, populated_book
@@ -6622,6 +6645,29 @@ class TestDerivedPlanView:
         assert window.lookup_action("plan-add-estimate").get_enabled() is False
         assert window.lookup_action("plan-alter-baseline").get_enabled() is False
         assert window.lookup_action("plan-suppress-baseline").get_enabled() is False
+
+    def test_scenario_choices_wait_for_a_scenario_but_making_one_never_hides(
+        self, app, window, populated_book
+    ):
+        from breadsched.gen.lib import Scenario
+
+        app.open_book(populated_book)
+        for key in ("plan", "projection"):
+            window.show_category(key)
+            assert not window._views[key].scenario_choice.get_visible()
+        assert not window._views["plan"].scenario_events_box.get_visible()
+        window.show_category("plan")
+        assert window.lookup_action("plan-new-scenario").get_enabled()
+        window.show_category("projection")
+        assert window.lookup_action("projection-save-scenario").get_enabled()
+
+        with app.db.transaction("Add scenario") as txn:
+            app.db.add_scenario(Scenario(name="Lean"), txn)
+        for key in ("plan", "projection"):
+            window.show_category(key)
+            window._views[key].flush_refresh()
+            assert window._views[key].scenario_choice.get_visible()
+        assert window._views["plan"].scenario_events_box.get_visible()
 
     def test_scenario_manager_exposes_base_inheritance_and_local_override(
         self, app, window, populated_book
@@ -9450,11 +9496,11 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert stored.target_amount == Money(1500) and not stored.excluded
-            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: target 1,500.00"
+            assert dialog.goal_rows.get_child_at(9, 1).get_label() == "Lean: target 1,500.00"
             dialog.override_target.set_text("")
             dialog.override_excluded.set_active(True)
             assert dialog.apply_override()
-            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: left out"
+            assert dialog.goal_rows.get_child_at(9, 1).get_label() == "Lean: left out"
             dialog.override_excluded.set_active(False)
             assert dialog.apply_override()
             assert app.db.get_scenario(scenario.handle).goal_overrides == {}
@@ -9496,7 +9542,7 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert (stored.purchase_on, stored.purchase_account) == (target_date, into)
-            assert "bought on" in dialog.goal_rows.get_child_at(8, 1).get_label()
+            assert "bought on" in dialog.goal_rows.get_child_at(9, 1).get_label()
             # A purchase before the target date is refused and keeps the stored change.
             dialog.purchase_on.set_text(today.isoformat())
             assert not dialog.apply_override()

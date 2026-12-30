@@ -13,7 +13,7 @@ from datetime import date
 from ...api import ApiError
 from ...api.local import book_server
 from ...gen.engine.activity import PlanMeasure, PlanSettings, ReportingPeriod
-from ...gen.engine.category_report import CategoryReport
+from ...gen.engine.category_report import CategoryReport, plan_cash_chart
 from ...gen.lib import Money, Scenario
 from ...gen.services import (
     PlanQuery,
@@ -29,7 +29,7 @@ from ...presentation import (
     plan_reimbursable_text,
     service_error_message,
 )
-from ..gi_setup import Gtk
+from ..gi_setup import GLib, Gtk, Pango
 from ..planning_context import (
     baseline_scenario,
     select_scenario,
@@ -37,6 +37,7 @@ from ..planning_context import (
 )
 from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_text
+from ..widgets.model_chart import ModelChartView
 from ._base import BaseView
 
 __all__ = ["PlanView"]
@@ -122,10 +123,13 @@ class PlanView(BaseView):
         # New Scenario, Manage Scenarios, the scenario events (Add Estimate, Alter,
         # Suppress), Resolve Actuals, and Expense Explorer are toolbar icons and
         # menu items (view_catalog); these controls choose what the Plan shows.
-        bar.append(Gtk.Label(label="Scenario"))
+        # The scenario and its events show once one is saved; New Scenario always does.
+        self.scenario_choice = Gtk.Box(spacing=8, visible=False)
+        self.scenario_choice.append(Gtk.Label(label="Scenario"))
         self.scenario = bounded_dropdown()
         self.scenario.connect("notify::selected", self._on_scenario_changed)
-        bar.append(self.scenario)
+        self.scenario_choice.append(self.scenario)
+        bar.append(self.scenario_choice)
         bar.append(Gtk.Label(label="From"))
         self.start_month = bounded_dropdown(list(_MONTHS))
         self.start_month.set_selected(self._start_date.month - 1)
@@ -168,6 +172,7 @@ class PlanView(BaseView):
         scenario_bar = Gtk.Box(spacing=8)
         self.scenario_events_box = scenario_bar
         self.scenario_events_box.set_sensitive(False)
+        self.scenario_events_box.set_visible(False)
         for side in ("bottom", "start", "end"):
             getattr(scenario_bar, f"set_margin_{side}")(8)
         scenario_bar.append(Gtk.Label(label="Scenario events:", xalign=0))
@@ -182,6 +187,14 @@ class PlanView(BaseView):
         self.summary.set_margin_end(12)
         self.summary.set_margin_bottom(8)
         self.append(self.summary)
+        # Cash through the range; the heading folds it away for a taller table.
+        self.chart = ModelChartView(height=150)
+        self.chart_section = Gtk.Expander(label="Cash through the plan", expanded=True)
+        self.chart_section.set_child(self.chart)
+        self.chart_section.set_visible(False)
+        for side in ("start", "end", "bottom"):
+            getattr(self.chart_section, f"set_margin_{side}")(12)
+        self.append(self.chart_section)
         # How many actuals in the range still need matching (Resolve Actuals…).
         self.actuals_note = Gtk.Label(xalign=0, wrap=True, visible=False)
         self.actuals_note.add_css_class("dim")
@@ -217,18 +230,29 @@ class PlanView(BaseView):
             wrap=True,
         )
         note.add_css_class("dim")
-        note.set_margin_start(12)
-        note.set_margin_end(12)
-        note.set_margin_bottom(8)
-        self.append(note)
+        counted = Gtk.Expander(label="How these figures are counted")
+        counted.set_child(note)
+        for side in ("start", "end", "bottom"):
+            getattr(counted, f"set_margin_{side}")(12)
+        self.append(counted)
 
         self.grid = Gtk.Grid(column_spacing=12, row_spacing=3)
         self.grid.set_margin_bottom(12)
         self.grid.set_margin_start(12)
         self.grid.set_margin_end(12)
-        scroll = Gtk.ScrolledWindow(child=self.grid)
+        # Each row's name keeps its place while the periods scroll sideways: a grid of
+        # their own beside the scroller, scrolled up and down with it, each row kept
+        # as tall as the one beside it by a size group (_put).
+        self.name_grid = Gtk.Grid(row_spacing=3)
+        self.name_grid.set_margin_bottom(12)
+        self.name_grid.set_margin_start(12)
+        scroll = Gtk.ScrolledWindow(child=self.grid, hexpand=True)
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_vexpand(True)
+        self._across = scroll.get_hadjustment()
+        name_scroll = Gtk.ScrolledWindow(child=self.name_grid, vadjustment=scroll.get_vadjustment())
+        name_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
+        name_scroll.set_propagate_natural_width(True)
         # The period headings stay put while the rows scroll: a grid of their own
         # above the scroller, scrolled sideways with it, each column kept as wide
         # as the one below by a size group (_put).
@@ -239,13 +263,29 @@ class PlanView(BaseView):
         self.header_grid.set_margin_start(12)
         self.header_grid.set_margin_end(12)
         header_scroll = Gtk.ScrolledWindow(
-            child=self.header_grid, hadjustment=scroll.get_hadjustment()
+            child=self.header_grid, hadjustment=scroll.get_hadjustment(), hexpand=True
         )
         header_scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         header_scroll.set_propagate_natural_height(True)
-        self.append(header_scroll)
+        self.header_name = Gtk.Label(label="Category", xalign=0)
+        self.header_name.add_css_class("heading")
+        self.header_name.set_margin_start(12)
+        header_row = Gtk.Box()
+        header_row.append(self.header_name)
+        header_row.append(header_scroll)
+        self.append(header_row)
         self.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        self.append(scroll)
+        body = Gtk.Box()
+        body.append(name_scroll)
+        body.append(scroll)
+        self.append(body)
+        self._names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        self._names.add_widget(self.header_name)
+        self._names.add_widget(name_scroll)
+        #: One vertical size group per row, shared by its name and its amounts.
+        self._rows: list[Gtk.SizeGroup] = []
+        #: The range and grouping the table was last scrolled to today for.
+        self._scrolled_for: tuple | None = None
         #: One horizontal size group per column, shared by the headings and rows.
         self._columns: list[Gtk.SizeGroup] = []
 
@@ -282,6 +322,8 @@ class PlanView(BaseView):
         if self.db is None:
             return
         self._scenarios = book_server(self.db).scenarios()
+        self.scenario_choice.set_visible(bool(self._scenarios))
+        self.scenario_events_box.set_visible(bool(self._scenarios))
         model = Gtk.StringList()
         model.append("Base scenario")
         selected = 0
@@ -338,7 +380,7 @@ class PlanView(BaseView):
         )
         if selected is None:
             self.scenario_hint.set_text(
-                "Base scenario is unchanged by scenario events. Choose or create a saved scenario "
+                "Base scenario is unchanged by scenario events. Choose a saved scenario "
                 "to add an estimate, or alter or suppress a baseline schedule."
             )
         else:
@@ -643,10 +685,10 @@ class PlanView(BaseView):
         through = self._report.completeness_through_as_of
         self.summary.set_text(
             (f"{horizon.label} (see the currency note)   ·   " if not horizon.complete else "")
-            + f"Opening spendable cash {position.opening.format(parens_negative=True)}   ·   "
-            f"Ending spendable cash {position.closing.format(parens_negative=True)}   ·   "
-            f"Lowest {position.minimum.format(parens_negative=True)} on {minimum_date}   ·   "
-            f"Projected change {_signed_money(activity.dated_cash_change)}   ·   "
+            + f"Cash at the start {position.opening.format(parens_negative=True)}   ·   "
+            f"at the end {position.closing.format(parens_negative=True)}   ·   "
+            f"lowest {position.minimum.format(parens_negative=True)} on {minimum_date}   ·   "
+            f"planned change {_signed_money(activity.dated_cash_change)}   ·   "
             f"Through {as_of_date}: planned "
             f"{_signed_money(self._report.planned_cash_through_as_of)}, actual "
             f"{_signed_money(self._report.actual_cash_through_as_of)}, variance "
@@ -656,6 +698,8 @@ class PlanView(BaseView):
             f"{activity.unresolved_count} expected occurrences pending   ·   "
             f"{activity.unresolved_actual_count} actuals to review"
         )
+        self.chart.set_model(plan_cash_chart(self._report, self._currency_label()))
+        self.chart_section.set_visible(len(activity.periods) > 1)
         notes = self._report.currency_notes
         self.currency_note.set_text("\n".join(notes))
         self.currency_note.set_visible(bool(notes))
@@ -697,6 +741,9 @@ class PlanView(BaseView):
         """The Expense Explorer for this Plan's range, grouping and scenario, in a report tab."""
         self.open_report("expense-explorer")
 
+    def _currency_label(self) -> str:
+        return book_server(self.db).reporting_currency() if self.db is not None else ""
+
     def printable_report(self):
         """The applied Plan state, not un-applied control edits, laid out."""
         if self._report is None:
@@ -710,6 +757,7 @@ class PlanView(BaseView):
             scenario_name=selected.name if selected is not None else "Base scenario",
             book_name=self.book_name(),
             goal_milestones=getattr(self, "goal_milestones", ()),
+            currency=self._currency_label(),
         )
 
     def printable_html(self) -> str | None:
@@ -720,7 +768,7 @@ class PlanView(BaseView):
         return render_html(document) if document is not None else None
 
     def _clear_grid(self) -> None:
-        for grid in (self.grid, self.header_grid):
+        for grid in (self.grid, self.header_grid, self.name_grid):
             child = grid.get_first_child()
             while child is not None:
                 nxt = child.get_next_sibling()
@@ -730,9 +778,28 @@ class PlanView(BaseView):
             for widget in list(group.get_widgets()):
                 group.remove_widget(widget)
         self._columns = []
+        for group in self._rows:
+            for widget in list(group.get_widgets()):
+                group.remove_widget(widget)
+        self._rows = []
 
     def _put(self, widget: Gtk.Widget, column: int, row: int, *, header: bool = False) -> None:
         """Place one cell, kept as wide as its column's heading and other cells."""
+        if not header:
+            while len(self._rows) <= row:
+                self._rows.append(Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL))
+        if column == 0:
+            if isinstance(widget, Gtk.Label):
+                # A long name is cut short, whole in its tooltip, to leave the amounts room.
+                widget.set_ellipsize(Pango.EllipsizeMode.END)
+                widget.set_max_width_chars(44)
+                if not widget.get_tooltip_text():
+                    widget.set_tooltip_text(widget.get_text().strip())
+            self._rows[row].add_widget(widget)
+            self.name_grid.attach(widget, 0, row, 1, 1)
+            return
+        if not header and column == 1:
+            self._rows[row].add_widget(widget)
         while len(self._columns) <= column:
             self._columns.append(Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL))
         self._columns[column].add_widget(widget)
@@ -743,8 +810,7 @@ class PlanView(BaseView):
     def _attach_section(self, title: str, row: int) -> int:
         """A section's title in a row of its own, larger, with a rule across the
         table and space above it, so the total before it does not read as part of
-        its title. It starts at the left: the table is usually wider than the
-        window, and a title centered across it would be out of sight."""
+        its title. The title is among the names, which stay in sight."""
         width = len(self._report.activity.periods) + 2 if self._report is not None else 1
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.add_css_class("plan-section")
@@ -755,7 +821,13 @@ class PlanView(BaseView):
         label.add_css_class("heading")
         label.add_css_class("plan-section-title")
         box.append(label)
-        self.grid.attach(box, 0, row, width, 1)
+        beside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        if row > 0:
+            beside.set_margin_top(14)
+            beside.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        self._put(box, 0, row)
+        self._rows[row].add_widget(beside)
+        self.grid.attach(beside, 1, row, width - 1, 1)
         return row + 1
 
     def _render(self, *_args) -> None:
@@ -763,9 +835,6 @@ class PlanView(BaseView):
         if self._report is None:
             return
         periods = self._report.activity.periods
-        heading = Gtk.Label(label="Category", xalign=0)
-        heading.add_css_class("heading")
-        self._put(heading, 0, 0, header=True)
         for col, period in enumerate(periods, 1):
             coverage = period.completeness
             label = Gtk.Label(
@@ -777,6 +846,10 @@ class PlanView(BaseView):
             if not coverage.complete:
                 label.add_css_class("negative")
                 label.set_tooltip_text("\n".join((coverage.label, *coverage.detail())))
+            if period.start <= self._report.as_of <= period.end:
+                label.add_css_class("plan-current")
+                if coverage.complete:
+                    label.set_tooltip_text("The period that holds today")
             self._put(label, col, 0, header=True)
         total_heading = Gtk.Label(label="Total", xalign=1)
         total_heading.add_css_class("heading")
@@ -905,6 +978,35 @@ class PlanView(BaseView):
                     self._put(button, col, row_index)
                 self._attach_total(flow.total(measure), len(periods) + 1, row_index)
                 row_index += 1
+        self._show_today()
+
+    def _show_today(self) -> None:
+        """Scroll sideways to the period that holds today, when the range or grouping
+        is new; otherwise stay where the reader was."""
+        assert self._report is not None
+        activity, as_of = self._report.activity, self._report.as_of
+        key = (activity.start, activity.end, activity.period)
+        column = next(
+            (i for i, item in enumerate(activity.periods, 1) if item.start <= as_of <= item.end),
+            1,
+        )
+        kept = self._across.get_value() if key == self._scrolled_for else None
+        self._scrolled_for = key
+        tries = 0
+
+        def scroll() -> bool:
+            nonlocal tries
+            tries += 1
+            heading = self.header_grid.get_child_at(column, 0)
+            if heading is None or tries > 40:
+                return False
+            if not heading.get_width():
+                return True  # not laid out yet
+            found, box = heading.compute_bounds(self.header_grid)
+            self._across.set_value(kept if kept is not None else box.get_x() if found else 0)
+            return False
+
+        GLib.timeout_add(25, scroll)
 
     def _attach_total(
         self,

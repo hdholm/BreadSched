@@ -595,6 +595,19 @@ def test_goals_chart_stacks_set_aside_under_what_is_still_to_save(db, book):
     assert chart.totals == (Money(1200),)
 
 
+def test_a_goal_says_what_it_needs_each_month(db, book):
+    goal = _goal(db, book)
+    progress = savings_goals.goal_progress(db, goal, date(2026, 8, 31))
+    assert progress.months_left == 4
+    assert progress.monthly == (progress.remaining / 4).quantize(100)
+    note = savings_goals.goals_chart([progress]).notes[0]
+    assert note == f"Needs {progress.monthly.format()} a month until then"
+    # The last month asks for all of it; once the date has come there is nothing to pace.
+    last = savings_goals.goal_progress(db, goal, date(2026, 12, 5))
+    assert last.monthly == last.remaining > 0
+    assert savings_goals.goal_progress(db, goal, date(2027, 1, 1)).monthly is None
+
+
 def test_the_web_goals_page_carries_the_chart(db, book):
     from breadsched.web.context import Api
     from breadsched.web.resources import QueryParams

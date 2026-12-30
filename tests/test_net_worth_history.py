@@ -164,7 +164,12 @@ def test_net_worth_charts_draw_the_points_own_values(db, funded_book):
         db, date(2026, 1, 1), date(2026, 2, 28), today=date(2026, 2, 20)
     ).value
     assert history is not None
-    lines, composition = net_worth_charts(history, "USD")
+    lines, movement, composition = net_worth_charts(history, "USD")
+    # Between the two points: what came in, what went out, and changes in value.
+    [_january, february] = history.points
+    assert (movement.key, movement.categories) == ("net_worth_movement", (february.label,))
+    assert movement.totals == (february.change,)
+    assert sum((series.values[0] for series in movement.series), Money(0)) == february.change
     assert (lines.key, lines.kind, lines.currency) == ("net_worth", "line", "USD")
     assert [series.name for series in lines.series] == ["Assets", "Debts", "Net worth"]
     assert [series.slot for series in lines.series] == [1, 2, 3]
@@ -240,3 +245,25 @@ def test_more_than_eight_groups_combine_as_other(db, book):
         sum((series.values[0] or Money(0) for series in composition.series), Money(0))
         == history.points[0].net_worth
     )
+
+
+def test_each_change_says_what_came_in_went_out_and_changed_in_value(db, book):
+    """A transfer moves nothing; a car losing value is a change in value, not spending."""
+    with db.transaction("A year") as txn:
+        for when, into, out, amount in (
+            (date(2026, 1, 5), book.checking, book.opening, "1000"),
+            (date(2026, 2, 5), book.checking, book.salary, "900"),
+            (date(2026, 2, 9), book.savings, book.checking, "500"),
+            (date(2026, 2, 28), book.utilities, book.checking, "120"),
+            (date(2026, 3, 1), book.utilities, book.checking, "30"),
+        ):
+            db.add_transaction(Transaction.simple(when, "Posted", into, out, amount), txn)
+    history = query_net_worth_history(
+        db, date(2026, 1, 1), date(2026, 3, 31), today=date(2026, 3, 20)
+    ).value
+    assert history is not None
+    january, february, march = history.points
+    assert january.money_in is None  # nothing before it to change from
+    assert (february.money_in, february.money_out) == (Money(900), Money(-120))
+    assert (march.money_in, march.money_out) == (Money(0), Money(-30))
+    assert february.value_change == march.value_change == Money(0)

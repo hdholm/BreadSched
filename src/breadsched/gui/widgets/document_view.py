@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ...gen.engine.chart_model import PIE
+from ...gen.engine.chart_model import PIE, RANKED, SPLIT
 from ...plugins.export.report_layout import (
     Actions,
     Cards,
@@ -36,6 +36,9 @@ __all__ = ["DocumentView"]
 
 #: Widest a card's text may ask to be before it wraps.
 _CARD_TEXT_CHARS = 40
+
+#: How tall a chart is at first, by kind; one that sets its own height corrects it.
+_CHART_HEIGHTS = {PIE: 260, SPLIT: 60, RANKED: 240}
 
 
 #: Widest wrapped text may ask to be, so a long note never widens its window (#140).
@@ -176,7 +179,7 @@ class DocumentView(Gtk.Box):
         if isinstance(block, Cards):
             return self._cards(block)
         if isinstance(block, ModelChart):
-            return ModelChartView(block.model, height=260 if block.model.kind == PIE else 220)
+            return ModelChartView(block.model, height=_CHART_HEIGHTS.get(block.model.kind, 220))
         if isinstance(block, Actions):
             return self._actions(block)
         if block.key:

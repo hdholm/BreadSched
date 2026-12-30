@@ -250,3 +250,51 @@ def test_accounts_past_the_seventh_combine_as_other(db, book):
     assert chart.series[1].key == f"holding:{handles[8]}"
     assert chart.series[-1].values == (Money(1000 + 2000 + 3000),)
     assert sum((s.values[0] for s in chart.series), Money(0)) == result.rows[-1].net_worth
+
+
+def test_the_projection_chart_names_what_changes_the_course(db, nest_egg):  # noqa: F811
+    """A home is not an investment; a loan paid off and withdrawals starting are marked."""
+    from breadsched.gen.engine.projection_result import projection_chart, projection_events
+    from breadsched.gen.lib import Account, AccountType, Transaction
+
+    book = nest_egg
+    with db.transaction("Home and loan") as txn:
+        home = Account(name="Home", atype=AccountType.ASSET, parent=book.assets)
+        loan = Account(name="Car loan", atype=AccountType.LOAN, parent=book.liabilities)
+        card = Account(name="Card", atype=AccountType.CREDIT, parent=book.liabilities)
+        for account in (home, loan, card):
+            db.add_account(account, txn)
+        for when, into, out, amount in (
+            (date(2025, 12, 1), home.handle, book.opening, "300000"),
+            (date(2025, 12, 1), book.checking, book.opening, "9000"),
+            (date(2025, 12, 1), book.checking, loan.handle, "4000"),
+            (date(2025, 12, 1), book.checking, card.handle, "50"),
+            (date(2026, 3, 10), loan.handle, book.checking, "4000"),
+            (date(2026, 3, 10), card.handle, book.checking, "50"),
+        ):
+            db.add_transaction(Transaction.simple(when, "Posted", into, out, amount), txn)
+    rule = Drawdown(book.ira, book.checking, date(2026, 6, 1), annual_amount=Money("1200"))
+    result = projection.project(db, _scenario("Retire", rule))
+    chart = projection_chart(result, currency="USD")
+
+    assert [series.name for series in chart.series] == [
+        "Cash",
+        "Investments",
+        "Other assets",
+        "Net worth",
+    ]
+    assert chart.series[1].values[0] == Money(120000)
+    assert set(chart.series[2].values) == {Money(300000)}
+    assert projection_events(result) == [(2, "Car loan paid off"), (5, "IRA withdrawals start")]
+    assert [(item.index, item.label) for item in chart.markers] == projection_events(result)
+    assert (chart.notes[2], chart.notes[3]) == ("Car loan paid off", "")
+
+
+def test_only_the_first_events_are_labelled_and_the_rest_stay_in_the_notes(db, book):
+    from breadsched.gen.engine import projection_result
+
+    result = projection.project(db, _scenario())
+    result.withdrawals = [(f"Fund {n}", date(2026, n, 1)) for n in range(1, 9)]
+    chart = projection_result.projection_chart(result)
+    assert [item.index for item in chart.markers] == [0, 1, 2, 3, 4]
+    assert chart.notes[7] == "Fund 8 withdrawals start"

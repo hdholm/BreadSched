@@ -85,7 +85,9 @@ keeping the report already shown.
 - **Net worth over time**, **Budget jars**, **Tax year**, **Realized gains**: the
   existing layouts over the existing operations, so every report is reached the
   same way; their own windows remain for their interactive controls.
-- Dashboard: **Spending this month** (the ring for the current month) and **Income
+- Dashboard: **Spending this month** (`spending_against_usual`: a `RANKED` chart of each
+  category's spending beside the median of the up to six months before it, less the
+  accounts `withheld_tax_accounts` finds in the scheduled paychecks) and **Income
   and spending** for the last six months, shown until the household hides them.
 - Exporters: **Transactions as CSV**, **Projection as CSV**, and **New GnuCash book**
   (`gnucash-book`, `plugins/export/gnucash_book`), which the book server's

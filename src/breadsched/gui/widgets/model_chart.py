@@ -17,20 +17,26 @@ from collections.abc import Callable
 
 import cairo
 
-from ...gen.engine.chart_model import COLUMN_KINDS, LINE, PIE, ChartModel
+from ...gen.engine.chart_model import COLUMN_KINDS, LINE, PIE, RANKED, SPLIT, ChartModel
 from ...presentation import (
     ChartBarLayout,
     ChartLineLayout,
     ChartPieLayout,
+    ChartRankedLayout,
+    ChartSplitLayout,
     chart_bar_layout,
     chart_chrome,
     chart_label_indices,
     chart_line_layout,
+    chart_own_height,
     chart_pie_layout,
+    chart_ranked_layout,
     chart_series_colour,
+    chart_split_layout,
+    chart_step_points,
     chart_tick_label,
 )
-from ..gi_setup import Gtk
+from ..gi_setup import GLib, Gtk
 
 __all__ = ["ModelChartView", "paint_chart"]
 
@@ -181,14 +187,14 @@ def paint_lines(
         cr.fill()
     _selection(cr, layout, selected, dark)
     _gridlines(cr, layout.ticks, width, dark)
-    for (x, label), _marker in zip(layout.markers, model.markers, strict=True):
+    for position, (x, label) in enumerate(layout.markers):
         cr.set_source_rgb(*_rgb(chart_chrome("secondary", dark=dark)))
         cr.set_line_width(1)
         cr.move_to(round(x) + 0.5, _TOP)
         cr.line_to(round(x) + 0.5, _TOP + layout.height)
         cr.stroke()
         extents = cr.text_extents(label)
-        cr.move_to(min(x + 4, width - _RIGHT - extents.width), _TOP + 12)
+        cr.move_to(min(x + 4, width - _RIGHT - extents.width), layout.marker_y(position))
         cr.show_text(label)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -196,7 +202,7 @@ def paint_lines(
         cr.set_source_rgb(*_rgb(chart_series_colour(series.slot, dark=dark)))
         cr.set_line_width(2)
         drawing = False
-        for point in points:
+        for point in chart_step_points(points) if model.stepped else points:
             if point is None:
                 drawing = False
                 continue
@@ -241,6 +247,65 @@ def paint_pie(cr, model: ChartModel, width: float, height: float, *, dark: bool 
     return layout
 
 
+def paint_split(cr, model: ChartModel, width: float, *, dark: bool = False) -> ChartSplitLayout:
+    """Draw ``model`` as one bar of its parts, each named with its amount below."""
+    layout = chart_split_layout(model, max(width, 1.0))
+    cr.select_font_face("Sans")
+    cr.set_font_size(12)
+    for item in layout.segments:
+        cr.set_source_rgb(*_rgb(chart_series_colour(model.series[item.series].slot, dark=dark)))
+        # A gap of the surface between parts keeps neighbours apart.
+        last = item is layout.segments[-1]
+        if item.width:
+            extent = max(item.width - (0 if last else 2), 1)
+            cr.rectangle(item.x, layout.top, extent, layout.bar)
+            cr.fill()
+        cr.rectangle(item.legend_x, item.legend_y - 10, 12, 12)
+        cr.fill()
+        cr.set_source_rgb(*_rgb(chart_chrome("ink", dark=dark)))
+        cr.move_to(item.legend_x + 18, item.legend_y)
+        cr.show_text(item.label)
+    return layout
+
+
+def paint_ranked(cr, model: ChartModel, width: float, *, dark: bool = False) -> ChartRankedLayout:
+    """Draw ``model`` as a named bar a row, with an upright mark for its second series."""
+    layout = chart_ranked_layout(model, max(width, 1.0))
+    ink, muted = (_rgb(chart_chrome(name, dark=dark)) for name in ("ink", "secondary"))
+    bar = _rgb(chart_series_colour(model.series[0].slot, dark=dark))
+    cr.select_font_face("Sans")
+    cr.set_font_size(12)
+    cr.set_source_rgb(*bar)
+    cr.rectangle(0, 8, 12, 12)
+    cr.fill()
+    cr.set_source_rgb(*ink)
+    cr.move_to(18, 18)
+    cr.show_text(model.series[0].name)
+    if len(model.series) > 1:
+        x = 18 + cr.text_extents(model.series[0].name).x_advance + 18
+        cr.rectangle(x, 6, 3, 16)
+        cr.fill()
+        cr.move_to(x + 10, 18)
+        cr.show_text(model.series[1].name)
+    for row in layout.rows:
+        cr.set_source_rgb(*muted)
+        cr.move_to(0, row.text_y)
+        cr.show_text(row.label)
+        if row.width:
+            cr.set_source_rgb(*bar)
+            cr.rectangle(layout.left, row.y, max(row.width, 1), layout.bar)
+            cr.fill()
+        cr.set_source_rgb(*ink)
+        end = layout.left + row.width
+        if row.mark_x is not None:
+            cr.rectangle(row.mark_x - 1.5, row.y - 3, 3, layout.bar + 6)
+            cr.fill()
+            end = max(end, row.mark_x)
+        cr.move_to(end + 8, row.text_y)
+        cr.show_text(row.amount)
+    return layout
+
+
 def paint_chart(
     cr,
     model: ChartModel,
@@ -253,6 +318,10 @@ def paint_chart(
     """Draw ``model`` in its own form, shading the ``selected`` category if any."""
     if model.kind == PIE:
         return paint_pie(cr, model, width, height, dark=dark)
+    if model.kind == SPLIT:
+        return paint_split(cr, model, width, dark=dark)
+    if model.kind == RANKED:
+        return paint_ranked(cr, model, width, dark=dark)
     if model.kind in COLUMN_KINDS:
         return paint_bars(cr, model, width, height, dark=dark, selected=selected)
     return paint_lines(cr, model, width, height, dark=dark, selected=selected)
@@ -270,7 +339,14 @@ class ModelChartView(Gtk.DrawingArea):
     ) -> None:
         super().__init__()
         self.model = model
-        self.layout: ChartBarLayout | ChartLineLayout | ChartPieLayout | None = None
+        self.layout: (
+            ChartBarLayout
+            | ChartLineLayout
+            | ChartPieLayout
+            | ChartRankedLayout
+            | ChartSplitLayout
+            | None
+        ) = None
         #: The shaded category, when the chart picks one for the rest of a screen.
         self.selected: int | None = None
         self.on_select = on_select
@@ -299,7 +375,7 @@ class ModelChartView(Gtk.DrawingArea):
 
     def category_at(self, x: float) -> int | None:
         """The category whose band contains ``x``, if any."""
-        if self.layout is None or isinstance(self.layout, ChartPieLayout):
+        if self.layout is None or not isinstance(self.layout, ChartBarLayout | ChartLineLayout):
             return None
         for index, (start, extent) in enumerate(self.layout.bands):
             if start <= x < start + extent:
@@ -326,6 +402,10 @@ class ModelChartView(Gtk.DrawingArea):
         if self.model is None or self.model.empty:
             self.layout = None
             return
+        needed = chart_own_height(self.model, width)
+        if needed is not None and math.ceil(needed) != self.get_content_height():
+            # Its rows set its height: a narrow window wraps a legend onto more of them.
+            GLib.idle_add(self.set_content_height, math.ceil(needed))
         self.layout = paint_chart(
             cr, self.model, width, height, dark=self._dark(), selected=self.selected
         )
@@ -346,6 +426,20 @@ class ModelChartView(Gtk.DrawingArea):
                 return None
             name = self.model.categories[item.category]
             return f"{name}: {self._amount(0, item.category)}{currency} ({item.share:.1f}%)"
+        if isinstance(self.layout, ChartSplitLayout):
+            part = self.layout.segment_at(x, y)
+            return f"{part.label}{currency} ({part.share:.1f}%)" if part is not None else None
+        if isinstance(self.layout, ChartRankedLayout):
+            row = self.layout.row_at(y)
+            if row is None:
+                return None
+            return "\n".join(
+                [self.model.categories[row.category]]
+                + [
+                    f"{series.name}: {self._amount(index, row.category)}{currency}"
+                    for index, series in enumerate(self.model.series)
+                ]
+            )
         if isinstance(self.layout, ChartBarLayout):
             for bar in self.layout.bars:
                 if (
@@ -357,7 +451,8 @@ class ModelChartView(Gtk.DrawingArea):
                     amount = self._amount(bar.series, bar.category)
                     if bar.share is not None:
                         return f"{name}, {series.name}: {bar.share:.0f}% ({amount}{currency})"
-                    return f"{name}, {series.name}: {amount}{currency}"
+                    note = self.model.notes[bar.category] if self.model.notes else ""
+                    return f"{name}, {series.name}: {amount}{currency}" + (note and f"\n{note}")
             return None
         xs = self.layout.xs
         if not xs or not (self.layout.left - 6 <= x <= self.layout.left + self.layout.width + 6):
@@ -368,6 +463,8 @@ class ModelChartView(Gtk.DrawingArea):
             f"{series.name}: {self._amount(index, nearest)}{currency}"
             for index, series in enumerate(self.model.series)
         )
+        if self.model.notes and self.model.notes[nearest]:
+            lines.append(self.model.notes[nearest])
         return "\n".join(lines)
 
     def _tooltip(self, _widget, x, y, _keyboard, tooltip) -> bool:

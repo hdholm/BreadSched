@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from ..db.sqlite import DbSQLite
-from ..lib.account import AccountClass
+from ..lib.account import AccountClass, AccountType
 from ..lib.money import Money
 from ..lib.recurrence import PeriodType, Recurrence
 from ..lib.scheduled import ScheduledTransaction
@@ -272,6 +272,20 @@ def _emergency_outflow(db: DbSQLite, sched: ScheduledTransaction, when: date) ->
     return total
 
 
+def _charged_to_paid_card(db: DbSQLite, sched: ScheduledTransaction, when: date) -> Money:
+    """The retained spending an occurrence charges to a card that is paid in full.
+
+    Such a card's payment never counts toward the emergency fund (its account cannot
+    be included), so its purchases must. A carried card's usual payment does count,
+    and counting its purchases too would count them twice.
+    """
+    for handle, amount in sched.resolved_splits(when=when):
+        account = db.get_account(handle) if amount < 0 else None
+        if account is not None and account.atype is AccountType.CREDIT:
+            return Money(0) if account.carries_balance else _emergency_outflow(db, sched, when)
+    return Money(0)
+
+
 def _cycle_start(recurrence: Recurrence, due: date, cycle_length: Decimal) -> date:
     """Previous firing for a bill cycle, or an inferred first-cycle boundary."""
     lookback = timedelta(days=int(cycle_length) + 15)
@@ -381,8 +395,20 @@ def pending_cash_flow(
     horizon_days: int,
     paid_off: set[str],
     fraction: int,
-) -> tuple[list[BillRow], list[BillRow], Money, Money, date | None, list[tuple[date, Money]]]:
-    """Build dated pending income and bills, plus income used by liquidity."""
+) -> tuple[
+    list[BillRow],
+    list[BillRow],
+    Money,
+    Money,
+    date | None,
+    list[tuple[date, Money]],
+    list[BillRow],
+]:
+    """Build dated pending income and bills, plus income used by liquidity.
+
+    The last item is spending charged to a card that is paid in full: never a bill,
+    since the card's payment is, but part of what a household must live on.
+    """
     horizon = today + timedelta(days=horizon_days)
     schedules = [sched for sched in db.iter_scheduled() if sched.enabled and sched.usable]
     due_by_schedule: dict[str, list[date]] = {}
@@ -393,6 +419,7 @@ def pending_cash_flow(
     pending: list[BillRow] = []
     estimates: list[BillRow] = []
     bills: list[BillRow] = []
+    card_purchases: list[BillRow] = []
     income_schedules: list[ScheduledTransaction] = []
     income_events: list[tuple[date, Money]] = []
     income_per_month = Money(0)
@@ -454,6 +481,21 @@ def pending_cash_flow(
         for when in dates:
             _income, event_outflow = _flow_amounts(db, sched, when)
             if event_outflow <= 0:
+                charged = _charged_to_paid_card(db, sched, when)
+                if charged > 0:
+                    card_purchases.append(
+                        BillRow(
+                            name=sched.name,
+                            next_due=when,
+                            amount=charged,
+                            cycle_days=days,
+                            schedule=sched,
+                            estimate=sched.placeholder,
+                            recurrence=sched.recurrence,
+                            emergency_amount=charged,
+                            fraction=fraction,
+                        )
+                    )
                 continue
             legs = list(sched.resolved_splits(when=when))
             if any(
@@ -505,6 +547,7 @@ def pending_cash_flow(
         income_per_month_with_estimates,
         next_income,
         income_events,
+        card_purchases,
     )
 
 

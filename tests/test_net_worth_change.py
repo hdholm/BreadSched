@@ -112,6 +112,24 @@ def test_exchange_rate_movement_is_the_revaluation(db, funded_book):
     assert not change.partial
 
 
+def test_the_history_separates_an_exchange_rate_from_what_was_posted(db, funded_book):
+    """The history's split of a change is the drill-down's own."""
+    from breadsched.gen.services import query_net_worth_history
+
+    usd, euro, account = _foreign_cash(db, funded_book)
+    _euros(db, funded_book, euro, account, date(2026, 1, 10), "100", "Gift")
+    _quote(db, euro, usd, date(2026, 1, 1), 2)
+    _quote(db, euro, usd, date(2026, 2, 20), 3)
+    history = query_net_worth_history(
+        db, date(2026, 1, 1), date(2026, 2, 28), today=date(2026, 3, 1)
+    ).value
+    change = query_net_worth_change(db, date(2026, 2, 1), date(2026, 2, 28), date(2026, 3, 1)).value
+    assert history is not None and change is not None
+    february = history.points[1]
+    assert february.value_change == change.revaluation == Money(100)
+    assert february.money_in + february.money_out == change.posted
+
+
 def test_a_missing_quote_withholds_totals_and_names_the_posting(db, funded_book):
     book = funded_book
     usd, euro, account = _foreign_cash(db, book)

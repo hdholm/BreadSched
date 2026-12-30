@@ -110,6 +110,9 @@ def net_worth_history(api: Api, query: QueryParams) -> dict[str, object]:
                 "debts": point.debts,
                 "net_worth": point.net_worth,
                 "change": point.change,
+                "money_in": point.money_in,
+                "money_out": point.money_out,
+                "value_change": point.value_change,
                 "missing": list(point.missing),
                 "completeness": point.completeness.as_dict(),
                 "lines": [

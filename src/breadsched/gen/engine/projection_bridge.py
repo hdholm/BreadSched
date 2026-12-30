@@ -4,11 +4,11 @@ Every projected month is built so that each closing stock equals its opening
 stock plus dated flows plus interest, performance, and other assumption effects;
 ``projection.MonthLedger.reconciles`` checks it and the engine refuses a month
 that does not. This module states that identity for people: for one month or any
-run of months it lists, for **Cash**, **Investments**, **Debts**, and **Net
+run of months it lists, for **Cash**, **Investments and property**, **Debts**, and **Net
 worth**, the opening balance, each term, the closing balance, and what the terms
 leave unexplained (always zero for a projection the engine accepted).
 
-Net worth is cash plus investments less debts, so its bridge takes the planned
+Net worth is cash plus investments and property less debts, so its bridge takes the planned
 events net of transfers between those three (a contribution leaves cash and
 enters investments; a principal payment leaves cash and reduces a debt) and the
 three assumption effects: cash interest, investment performance, and debt
@@ -169,7 +169,7 @@ def range_bridges(ledgers: Sequence[MonthLedger]) -> tuple[StockBridge, ...]:
     )
     investments = StockBridge(
         "investments",
-        "Investments",
+        "Investments and property",
         (
             BridgeTerm("opening", "Opening investments", OPENING, first.holdings_open),
             BridgeTerm(

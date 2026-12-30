@@ -23,7 +23,9 @@ __all__ = [
     "COLUMN_KINDS",
     "LINE",
     "PIE",
+    "RANKED",
     "SHARE",
+    "SPLIT",
     "STACKED",
     "ChartMarker",
     "ChartModel",
@@ -42,6 +44,12 @@ SHARE = "share"
 #: share of ``totals[0]``, the whole the engine reported. Each slice takes colour slot
 #: ``index + 1``, so a pie has at most eight categories (fold the rest into "Other").
 PIE = "pie"
+#: One bar across: each series is a part of the single category, in order, of the whole
+#: in ``totals[0]``. For an amount and what it is made of, such as today's cash.
+SPLIT = "split"
+#: One horizontal bar per category, in the order given, of the first series; a second
+#: series is an upright mark on each bar to read it against, such as a usual month.
+RANKED = "ranked"
 #: The forms drawn as columns rather than lines.
 COLUMN_KINDS = frozenset({BARS, STACKED, SHARE})
 
@@ -80,6 +88,12 @@ class ChartModel:
     #: Each category's total as the engine reports it; a SHARE chart divides by it.
     #: The series of a share chart sum to these exactly.
     totals: tuple[Money | None, ...] = ()
+    #: A LINE whose values hold until the next category, such as a balance: drawn as
+    #: steps, because it moves on a day and not gradually over the days before it.
+    stepped: bool = False
+    #: What happened at each category, one event to a line ("" for none), shown with
+    #: its values.
+    notes: tuple[str, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -102,6 +116,8 @@ class ChartModel:
             "partial_from": self.partial_from,
             "partial_note": self.partial_note,
             "totals": list(self.totals),
+            "stepped": self.stepped,
+            "notes": list(self.notes),
         }
 
     def rows(self) -> tuple[tuple[str, tuple[Money | None, ...]], ...]:

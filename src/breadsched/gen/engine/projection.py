@@ -49,6 +49,7 @@ from .projection_result import (
     compare,
     projection_balances_chart,
     projection_chart,
+    projection_events,
 )
 from .reimbursement_outlook import reimbursement_outlook
 
@@ -67,6 +68,7 @@ __all__ = [
     "projected_account_names",
     "projection_balances_chart",
     "projection_chart",
+    "projection_events",
 ]
 
 
@@ -877,6 +879,7 @@ class _Drawdowns:
         # Escalation applied so far: (anniversaries counted, factor).
         self._escalation: dict[str, tuple[int, Decimal]] = {}
         self._depleted: set[str] = set()
+        self._started: set[str] = set()
 
     def due(self, month: date) -> list[tuple[date, Drawdown]]:
         found: list[tuple[date, Drawdown]] = []
@@ -928,6 +931,11 @@ class _Drawdowns:
             return None
         wanted = wanted.quantize(self.fraction)
         amount = min(wanted, balance) if balance > 0 else Money(0)
+        if amount > 0 and drawdown.handle not in self._started:
+            self._started.add(drawdown.handle)
+            # One already under way when the projection opens does not start in it.
+            if (when.year, when.month) == (drawdown.start.year, drawdown.start.month):
+                self.result.withdrawals.append((account.name, when))
         if amount < wanted:
             if drawdown.handle not in self._depleted:
                 self._depleted.add(drawdown.handle)
@@ -953,6 +961,566 @@ class _Drawdowns:
         )
 
 
+class _ProjectionRun:
+    """One projection under way: the household's state, moved from date to date.
+
+    The state is the cash, each holding and debt, and each security's modeled price and
+    shares. ``run`` reads the book, then takes each month's events in order: ``_advance``
+    accrues growth and interest up to a date, and ``_apply`` makes an event's movements.
+    """
+
+    def __init__(
+        self,
+        db: DbSQLite,
+        scenario: Scenario,
+        progress: ProgressCallback | None,
+        *,
+        today: date | None,
+        flat: bool,
+    ) -> None:
+        self.db = db
+        self.scenario = scenario
+        self.progress = progress
+        self.today = today or date.today()
+        self.flat = flat
+        self.result = Projection(scenario=scenario)
+        self.start = scenario.start.replace(day=1)
+        self.end = add_months(self.start, scenario.months, day=1) - timedelta(days=1)
+        self.day_before = self.start - timedelta(days=1)
+        self.timeline = _AssumptionTimeline(
+            _flat_scenario(scenario) if flat else scenario, self.start, self.end
+        )
+        self.fraction = reporting_fraction(db)
+        # Foreign values use the quote known on the opening valuation date, once.
+        self.converter = ReportingConverter(db, self.day_before)
+        self.unconverted: list[UnconvertedActivity] = []
+
+        self.cash = Money(0)
+        self.holdings: dict[str, Money] = {}
+        #: What each depreciating holding cost, for a sale to take out.
+        self.costs: dict[str, Money] = {}
+        self.debts: dict[str, Money] = {}
+        self.accounts: dict[str, Account] = {}
+        #: Each security holding's modeled price per share and the shares it holds.
+        self.prices: dict[str, Money] = {}
+        self.shares: dict[str, Money] = {}
+        #: The smallest unit of each security, to which shares bought or sold round.
+        self.share_units: dict[str, int] = {}
+
+        self.formula_schedule_handles: set[str] = set()
+        self.schedule_growth: dict[str, _ScheduleGrowth] = {}
+        self.schedule_driven_liabilities: set[str] = set()
+        #: Schedules whose amounts use ``price`` or ``shares``, with the security each uses:
+        #: every occurrence is re-evaluated when it happens, at the modeled price and the
+        #: shares then held. The modeled price already grows, so the schedule is never
+        #: escalated as well.
+        self.priced: dict[str, tuple[ScheduledTransaction | ScenarioSchedule, str]] = {}
+        #: Where each planned event is in ``result.planned_events``.
+        self.listed: dict[str, int] = {}
+        #: Accounts that planned withdrawals have emptied.
+        self.emptied: set[str] = set()
+        #: The month under way: its effects, and the date the state has reached.
+        self.flows = _EventMonthFlows()
+        self.cursor = self.start
+
+    def run(self) -> Projection:
+        self._open_balances()
+        self._read_schedules()
+        self._find_priced_schedules()
+        _report_progress(self.progress, self.start, self.start, self.end, "Preparing events")
+        planned = self._planned()
+        events = self._converted([*planned, *self._recorded(planned)])
+        self._warn_unbalanced(events)
+        self.events_by_month: dict[tuple[int, int], list[planning.PlannedEvent]] = {}
+        for event in events:
+            if self.start <= event.when <= self.end:
+                self.events_by_month.setdefault((event.when.year, event.when.month), []).append(
+                    event
+                )
+        self._prepare_drawdowns_and_cards()
+        for index in range(self.scenario.months):
+            self._run_month(index)
+        self._finish()
+        return self.result
+
+    # ------------------------------------------------------------- the opening
+
+    def _open_balances(self) -> None:
+        """Each account's value on the day before, or the scenario's own opening."""
+        for account in self.db.iter_accounts():
+            if account.is_root or account.placeholder or account.planning.exclude_from_projection:
+                continue
+            self.accounts[account.handle] = _without_rates(account) if self.flat else account
+            opening = self.scenario.effective_opening_overrides.get(account.handle)
+            cost = opening
+            if opening is None:
+                valued = valuation.account_value(self.db, account, as_of=self.day_before)
+                opening = valued.total
+                cost = valued.cost
+                if valued.missing_quote and valued.currency is not None:
+                    # A foreign-currency balance without a quote is not reporting money.
+                    self.unconverted.append(
+                        UnconvertedActivity(
+                            "balance",
+                            self.day_before,
+                            self.db.full_name(account),
+                            opening,
+                            valued.currency.handle,
+                            (account.handle,),
+                        )
+                    )
+                    opening = Money(0)
+            if account.is_spendable_cash:
+                self.cash = self.cash + opening
+            elif account.account_class is AccountClass.ASSET:
+                self.holdings[account.handle] = opening
+                if account.atype.is_investment:
+                    self.result.investments.add(account.handle)
+                self.costs[account.handle] = cost if cost is not None else opening
+                opening_price = share_prices.share_values(self.db, account.handle, self.day_before)
+                if opening_price.get("price"):
+                    # A security holding: its value is its shares at a modeled price,
+                    # which starts at the latest quote and grows with the holding.
+                    self.prices[account.handle] = opening_price["price"]
+                    self.share_units[account.handle] = (
+                        commodity_fraction(self.db, account.commodity) if account.commodity else 1
+                    )
+                    self.shares[account.handle] = _div(opening, opening_price["price"]).quantize(
+                        self.share_units[account.handle]
+                    )
+            elif account.account_class is AccountClass.LIABILITY:
+                self.debts[account.handle] = opening
+                if account.atype is not AccountType.CREDIT:
+                    self.result.loans[account.handle] = account.name
+
+    def _record_schedule(self, scheduled_tx: ScheduledTransaction | ScenarioSchedule) -> None:
+        """What a schedule's amounts grow by, and the debts its formula drives."""
+        self.schedule_growth[scheduled_tx.handle] = _ScheduleGrowth(
+            scheduled_tx.growth_policy,
+            tuple(scheduled_tx.versions),
+            amount_change_dates(scheduled_tx),
+        )
+        if not any(split.formula for split in scheduled_tx.splits):
+            return
+        self.formula_schedule_handles.add(scheduled_tx.handle)
+        for split in scheduled_tx.splits:
+            liability_account = self.accounts.get(split.account)
+            if (
+                liability_account is not None
+                and liability_account.account_class is AccountClass.LIABILITY
+            ):
+                self.schedule_driven_liabilities.add(liability_account.handle)
+
+    def _read_schedules(self) -> None:
+        """Record every usable schedule, and name the ones left out."""
+        for scheduled_tx in self.db.iter_scheduled():
+            if not scheduled_tx.usable:
+                reason = scheduled_tx.unsupported_reason or scheduled_tx.formula_problem()
+                _warn_once(
+                    self.result,
+                    f"scheduled transaction {scheduled_tx.name!r} is preserved but excluded "
+                    f"from projection: {reason}",
+                )
+                continue
+            self._record_schedule(scheduled_tx)
+        for scenario_schedule in self.scenario.effective_schedule_overrides:
+            self._record_schedule(scenario_schedule)
+
+    def _find_priced_schedules(self) -> None:
+        """Find the schedules re-evaluated at the modeled price as each one happens."""
+        replaced = {
+            item.source_schedule
+            for item in self.scenario.effective_schedule_overrides
+            if item.source_schedule is not None
+        }
+        candidates: list[ScheduledTransaction | ScenarioSchedule] = [
+            *(item for item in self.db.iter_scheduled() if item.handle not in replaced),
+            *self.scenario.effective_schedule_overrides,
+        ]
+        for candidate in candidates:
+            if not share_prices.uses_share_names(candidate.splits, candidate.versions):
+                continue
+            leg = share_prices.security_leg(self.db, candidate)
+            if leg is not None and leg in self.prices:
+                self.priced[candidate.handle] = (candidate, leg)
+                self.formula_schedule_handles.add(candidate.handle)
+
+    # -------------------------------------------------------------- the events
+
+    def _planned(self) -> list[planning.PlannedEvent]:
+        """The scenario's occurrences still to count, once those that lapsed are out."""
+        schedules: dict[str, ScheduledTransaction | ScenarioSchedule] = {
+            **{item.handle: item for item in self.db.iter_scheduled()},
+            **{item.handle: item for item in self.scenario.effective_schedule_overrides},
+        }
+        scheduled_all = planning.scenario_events(
+            self.db, self.scenario, self.start, self.end, remainders=True
+        )
+        # What the scenario plans, every estimate's occurrence included: the Plan.
+        self.result.planned_events = [
+            event for event in scheduled_all if event.remainder_of is None
+        ]
+        self.listed = {event.key: index for index, event in enumerate(self.result.planned_events)}
+        return [
+            event
+            for event in scheduled_all
+            if not _lapsed_estimate(event, self.scenario, schedules, self.today)
+        ]
+
+    def _recorded(self, planned: list[planning.PlannedEvent]) -> list[planning.PlannedEvent]:
+        """What the ledger holds that no planned event counts as its actual."""
+        # What the ledger already holds after the opening date counts as it happened:
+        # every transaction no planned event counts as its actual (a payment or a loan
+        # paid off by hand, or one entered ahead for a later date). A projection that
+        # starts in the past, as Base does on 1 January, then reaches each account's
+        # ledger balance by today instead of carrying the opening balance forward.
+        counted = {
+            handle
+            for event in planned
+            for handle in (
+                event.actual_transaction,
+                *(actual.transaction.handle for actual in event.actuals),
+            )
+            if handle
+        }
+        return [
+            planning.recorded_event(transaction)
+            for transaction in self.db.iter_transactions(start=self.start, end=self.end)
+            if transaction.handle not in counted
+        ]
+
+    def _converted(self, events: list[planning.PlannedEvent]) -> list[planning.PlannedEvent]:
+        """The events in the reporting currency; one without a quote is left out, named."""
+        all_events = []
+        for original in events:
+            event = self.converter.event(original)
+            if event is not None and event.actual_transaction is not None:
+                if not self.converter.reporting_actual(event):
+                    event = None
+            if event is None:
+                self.unconverted.append(
+                    UnconvertedActivity(
+                        "planned",
+                        original.when,
+                        original.description,
+                        original.amount,
+                        (
+                            original.actual_currency
+                            if original.actual_transaction is not None
+                            and self.converter.factor(original.actual_currency) is None
+                            else original.expected_currency
+                        )
+                        or self.converter.target,
+                        tuple(split.account for split in original.splits),
+                    )
+                )
+                continue
+            all_events.append(event)
+        for note in conversion_notes(
+            self.db,
+            (self.converter.used[key] for key in sorted(self.converter.used)),
+            self.unconverted,
+            self.day_before,
+        ):
+            _warn_once(self.result, note)
+        self.result.excluded = excluded_activity(self.db, self.unconverted)
+        return all_events
+
+    def _warn_unbalanced(self, all_events: list[planning.PlannedEvent]) -> None:
+        """Name each schedule whose calculated legs do not add up to nothing."""
+        for event in all_events:
+            if event.source not in (
+                planning.EventSource.SCHEDULED,
+                planning.EventSource.SCENARIO_SCHEDULE,
+            ):
+                continue
+            residual = money_sum(split.amount for split in event.expected_splits)
+            if residual.quantize(self.fraction):
+                _warn_once(
+                    self.result,
+                    f"scheduled transaction {event.description!r} does not balance: its "
+                    f"calculated legs differ by {residual}. The forecast uses them as "
+                    f"they stand, so its totals carry that difference.",
+                )
+
+    def _prepare_drawdowns_and_cards(self) -> None:
+        self.drawdowns = _Drawdowns(
+            self.db, self.result, self.scenario, self.timeline, self.accounts, self.fraction
+        )
+        # Cards BreadSched pays from their settings: each payment is sized from the
+        # card's projected balance on its day, so planned spending on a card leaves
+        # cash when the card is paid instead of growing the debt without end.
+        self.paid_cards = schedule_engine.planned_card_accounts(self.db, self.start)
+        self.card_names = {
+            card.handle: self.db.full_name(card) or card.name for card in self.paid_cards
+        }
+        # A card paid in full each month pays its purchases within the grace period:
+        # it accrues no interest, as a schedule-driven liability accrues none here.
+        self.schedule_driven_liabilities.update(
+            card.handle for card in self.paid_cards if card.card.pays_in_full
+        )
+
+    # -------------------------------------------------------------- each month
+
+    def _run_month(self, index: int) -> None:
+        month = add_months(self.start, index, day=1)
+        next_month = add_months(self.start, index + 1, day=1)
+        cash_open = self.cash
+        holdings_open = dict(self.holdings)
+        liabilities_open = dict(self.debts)
+        self.flows = _EventMonthFlows()
+        self.cursor = month
+        for when, item in self._due(month, next_month - timedelta(days=1)):
+            event = self._event(when, item)
+            if event is None:
+                continue
+            _report_progress(
+                self.progress, event.when, self.start, self.end, "Applying scheduled events"
+            )
+            self._advance(event.when)
+            # A drawdown is already sized to what its account holds.
+            if (
+                not isinstance(item, Drawdown)
+                and event.actual_transaction is None
+                and event.source is not planning.EventSource.RECORDED
+            ):
+                event = self._within_what_is_held(event)
+            self._apply(event)
+        self._advance(next_month)
+        self._close_month(index, month, cash_open, holdings_open, liabilities_open)
+
+    def _due(
+        self, month: date, last_day: date
+    ) -> list[tuple[date, planning.PlannedEvent | Drawdown | Account]]:
+        """The month's events, drawdowns, and card payments (its card), in the order they
+        happen: each of the last two is sized from the state after that day's events."""
+        due: list[tuple[date, int, planning.PlannedEvent | Drawdown | Account]] = [
+            (event.when, 0, event)
+            for event in self.events_by_month.get((month.year, month.month), [])
+        ]
+        due.extend((when, 1, item) for when, item in self.drawdowns.due(month))
+        due.extend(
+            (when, 2, card)
+            for card in self.paid_cards
+            for when in planning.card_payment_dates(
+                card, max(month, self.start), min(last_day, self.end)
+            )
+        )
+        due.sort(key=lambda entry: (entry[0], entry[1]))
+        return [(when, item) for when, _order, item in due]
+
+    def _event(
+        self, when: date, item: planning.PlannedEvent | Drawdown | Account
+    ) -> planning.PlannedEvent | None:
+        """The event ``item`` makes on ``when``, sized from the state on that date."""
+        if isinstance(item, Account):
+            self._advance(when)
+            amount = schedule_engine.card_payment_amount(
+                item, self.debts.get(item.handle, Money(0)).quantize(self.fraction)
+            )
+            if amount <= 0:
+                return None
+            payment = planning.card_payment_event(item, when, amount, self.card_names[item.handle])
+            self.result.planned_events.append(payment)
+            # Planned, but a card's payments before today are those recorded.
+            return None if when < self.today else payment
+        if isinstance(item, Drawdown):
+            self._advance(when)
+            drawn = self.drawdowns.event(item, when, self.holdings)
+            if drawn is not None:
+                self.result.planned_events.append(drawn)
+            return drawn
+        if (
+            item.source_handle in self.priced
+            and item.actual_transaction is None
+            and item.remainder_of is None
+        ):
+            self._advance(item.when)
+            return _priced_event(item, *self.priced[item.source_handle], self.prices, self.shares)
+        return item
+
+    def _advance(self, when: date) -> None:
+        """Accrue growth and interest from the date the state has reached to ``when``."""
+        self.cash = _advance_event_state(
+            self.timeline,
+            self.accounts,
+            self.cursor,
+            when,
+            self.cash,
+            self.holdings,
+            self.debts,
+            self.flows,
+            self.schedule_driven_liabilities,
+            self.prices,
+        )
+        self.cursor = when
+
+    def _within_what_is_held(self, event: planning.PlannedEvent) -> planning.PlannedEvent:
+        """``event``, scaled down when it would take more than an account still holds."""
+        limited = _within_holdings(
+            event,
+            _escalated_amounts(
+                event,
+                _event_escalation_factor(
+                    self.scenario,
+                    self.timeline,
+                    event,
+                    self.accounts,
+                    self.schedule_growth,
+                    self.formula_schedule_handles,
+                ),
+                self.accounts,
+                self.formula_schedule_handles,
+            ),
+            self.accounts,
+            self.holdings,
+            self.fraction,
+        )
+        if limited is not None:
+            event, emptied_account = limited
+            if emptied_account.handle not in self.emptied:
+                self.emptied.add(emptied_account.handle)
+                self.result.depletions.append((emptied_account.name, event.when))
+                _warn_once(
+                    self.result,
+                    f"{emptied_account.name!r} runs out on {event.when:%Y-%m-%d}: "
+                    "the planned withdrawals from it after that take only what is "
+                    "left, so they move less money, or none, into cash",
+                )
+            if event.key in self.listed:
+                self.result.planned_events[self.listed[event.key]] = event
+        return event
+
+    def _apply(self, event: planning.PlannedEvent) -> None:
+        """Make an event's movements, with the shares they buy or sell."""
+        held = {handle: self.holdings.get(handle, Money(0)) for handle in self.prices}
+        self.cash = _apply_event(
+            self.db,
+            self.result,
+            self.scenario,
+            self.timeline,
+            event,
+            self.accounts,
+            self.cash,
+            self.holdings,
+            self.costs,
+            self.debts,
+            self.flows,
+            self.schedule_growth,
+            self.formula_schedule_handles,
+            self.fraction,
+        )
+        for handle, before in held.items():
+            moved = self.holdings.get(handle, Money(0)) - before
+            if moved:
+                # Money in or out of a security buys or sells shares at its price.
+                bought = _div(moved, self.prices[handle]).quantize(self.share_units[handle])
+                self.shares[handle] = self.shares.get(handle, Money(0)) + bought
+                self.flows.shares_moved[handle] = (
+                    self.flows.shares_moved.get(handle, Money(0)) + bought
+                )
+
+    def _close_month(
+        self,
+        index: int,
+        month: date,
+        cash_open: Money,
+        holdings_open: dict[str, Money],
+        liabilities_open: dict[str, Money],
+    ) -> None:
+        """Check that the month reconciles, and report it as a row."""
+        month_ledger = MonthLedger(
+            opening_cash=cash_open,
+            opening_holdings=holdings_open,
+            opening_liabilities=liabilities_open,
+            cash_flow=self.flows.cash_flow,
+            cash_interest=self.flows.cash_interest,
+            holding_movements=dict(self.flows.holding_movements),
+            holding_contributions=dict(self.flows.holding_contributions),
+            holding_withdrawals=dict(self.flows.holding_withdrawals),
+            retirement_distributions=dict(self.flows.retirement_distributions),
+            investment_income=dict(self.flows.investment_income),
+            investment_fees=dict(self.flows.investment_fees),
+            holding_rollovers=dict(self.flows.holding_rollovers),
+            investment_growth=dict(self.flows.investment_growth),
+            depreciation=dict(self.flows.depreciation),
+            liability_interest=dict(self.flows.liability_interest),
+            debt_payments=dict(self.flows.debt_payments),
+            liability_movements=dict(self.flows.liability_movements),
+            escrow_explanations=list(self.flows.escrow_explanations),
+            events=list(self.flows.events),
+            closing_cash=self.cash,
+            closing_holdings=dict(self.holdings),
+            closing_liabilities=dict(self.debts),
+            closing_prices=dict(self.prices),
+            closing_shares=dict(self.shares),
+            shares_moved=dict(self.flows.shares_moved),
+        )
+        if not month_ledger.reconciles():
+            raise RuntimeError(f"projection month {month:%Y-%m} does not reconcile")
+        for handle in sorted(self.flows.below_zero):
+            account = self.accounts[handle]
+            _warn_once(
+                self.result,
+                f"{self.db.full_name(account) or account.name} is below zero, so "
+                "it earns no return in the projection; a withdrawal entered the wrong way, "
+                "or shares sold that were never recorded as bought, can cause it.",
+            )
+
+        _report_progress(
+            self.progress,
+            min(add_months(month, 1, day=1) - timedelta(days=1), self.end),
+            self.start,
+            self.end,
+            "Closing reporting period",
+        )
+        self.result.rows.append(
+            MonthRow(
+                index=index,
+                month=month,
+                cash_open=cash_open,
+                income=self.flows.income,
+                expense=self.flows.expense,
+                contributions=money_sum(self.flows.holding_contributions.values()),
+                withdrawals=money_sum(self.flows.holding_withdrawals.values()),
+                retirement_distributions=money_sum(self.flows.retirement_distributions.values()),
+                investment_income=money_sum(self.flows.investment_income.values()),
+                investment_fees=money_sum(self.flows.investment_fees.values()),
+                rollovers=money_sum(
+                    amount for amount in self.flows.holding_rollovers.values() if amount > 0
+                ),
+                debt_payments=money_sum(self.flows.debt_payments.values()),
+                interest_earned=self.flows.cash_interest,
+                investment_growth=money_sum(self.flows.investment_growth.values()),
+                depreciation=money_sum(self.flows.depreciation.values()),
+                interest_charged=money_sum(self.flows.liability_interest.values()),
+                cash_close=self.cash,
+                holdings=money_sum(self.holdings.values()),
+                liabilities=money_sum(self.debts.values()),
+                ledger=month_ledger,
+            )
+        )
+
+    def _finish(self) -> None:
+        """Add what is worked out from the months: savings goals and reimbursements."""
+        goal_months, self.result.goal_milestones = project_goals(
+            self.db,
+            self.scenario,
+            [row.month for row in self.result.rows],
+            [row.income for row in self.result.rows],
+            [row.cash_close for row in self.result.rows],
+            [row.ledger.closing_holdings for row in self.result.rows],
+        )
+        for row, goals in zip(self.result.rows, goal_months, strict=True):
+            row.goals_set_aside = goals.set_aside
+            row.goals_held = goals.held
+        self.result.reimbursements = reimbursement_outlook(
+            self.db, self.scenario, self.start, self.end
+        )
+        self.result.planned_events.sort(key=lambda item: (item.when, item.planned_date, item.key))
+        _report_progress(self.progress, self.end, self.start, self.end, "Complete")
+
+
 def _project_events(
     db: DbSQLite,
     scenario: Scenario,
@@ -965,485 +1533,7 @@ def _project_events(
 
     ``flat`` runs it with no growth, inflation, interest, or return at all, for the
     Plan (``plan_timeline``)."""
-    result = Projection(scenario=scenario)
-    start = scenario.start.replace(day=1)
-    end_exclusive = add_months(start, scenario.months, day=1)
-    end = end_exclusive - timedelta(days=1)
-    day_before = start - timedelta(days=1)
-    today = today or date.today()
-    timeline = _AssumptionTimeline(_flat_scenario(scenario) if flat else scenario, start, end)
-    fraction = reporting_fraction(db)
-    # Foreign values use the quote known on the opening valuation date, once.
-    converter = ReportingConverter(db, day_before)
-    unconverted: list[UnconvertedActivity] = []
-
-    cash = Money(0)
-    holdings: dict[str, Money] = {}
-    #: What each depreciating holding cost, for a sale to take out.
-    costs: dict[str, Money] = {}
-    debts: dict[str, Money] = {}
-    accounts: dict[str, Account] = {}
-    #: Each security holding's modeled price per share and the shares it holds.
-    prices: dict[str, Money] = {}
-    shares: dict[str, Money] = {}
-    #: The smallest unit of each security, to which shares bought or sold round.
-    share_units: dict[str, int] = {}
-    for account in db.iter_accounts():
-        if account.is_root or account.placeholder or account.planning.exclude_from_projection:
-            continue
-        accounts[account.handle] = _without_rates(account) if flat else account
-        opening = scenario.effective_opening_overrides.get(account.handle)
-        cost = opening
-        if opening is None:
-            valued = valuation.account_value(db, account, as_of=day_before)
-            opening = valued.total
-            cost = valued.cost
-            if valued.missing_quote and valued.currency is not None:
-                # A foreign-currency balance without a quote is not reporting money.
-                unconverted.append(
-                    UnconvertedActivity(
-                        "balance",
-                        day_before,
-                        db.full_name(account),
-                        opening,
-                        valued.currency.handle,
-                        (account.handle,),
-                    )
-                )
-                opening = Money(0)
-        if account.is_spendable_cash:
-            cash = cash + opening
-        elif account.account_class is AccountClass.ASSET:
-            holdings[account.handle] = opening
-            costs[account.handle] = cost if cost is not None else opening
-            opening_price = share_prices.share_values(db, account.handle, day_before)
-            if opening_price.get("price"):
-                # A security holding: its value is its shares at a modeled price,
-                # which starts at the latest quote and grows with the holding.
-                prices[account.handle] = opening_price["price"]
-                share_units[account.handle] = (
-                    commodity_fraction(db, account.commodity) if account.commodity else 1
-                )
-                shares[account.handle] = _div(opening, opening_price["price"]).quantize(
-                    share_units[account.handle]
-                )
-        elif account.account_class is AccountClass.LIABILITY:
-            debts[account.handle] = opening
-
-    formula_schedule_handles: set[str] = set()
-    schedule_growth: dict[str, _ScheduleGrowth] = {}
-    schedule_driven_liabilities: set[str] = set()
-
-    def record_formula_schedule(
-        scheduled_tx: ScheduledTransaction | ScenarioSchedule,
-    ) -> None:
-        schedule_growth[scheduled_tx.handle] = _ScheduleGrowth(
-            scheduled_tx.growth_policy,
-            tuple(scheduled_tx.versions),
-            amount_change_dates(scheduled_tx),
-        )
-        if not any(split.formula for split in scheduled_tx.splits):
-            return
-        formula_schedule_handles.add(scheduled_tx.handle)
-        for split in scheduled_tx.splits:
-            liability_account = accounts.get(split.account)
-            if (
-                liability_account is not None
-                and liability_account.account_class is AccountClass.LIABILITY
-            ):
-                schedule_driven_liabilities.add(liability_account.handle)
-
-    for scheduled_tx in db.iter_scheduled():
-        if not scheduled_tx.usable:
-            reason = scheduled_tx.unsupported_reason or scheduled_tx.formula_problem()
-            _warn_once(
-                result,
-                f"scheduled transaction {scheduled_tx.name!r} is preserved but excluded "
-                f"from projection: {reason}",
-            )
-            continue
-        record_formula_schedule(scheduled_tx)
-    for scenario_schedule in scenario.effective_schedule_overrides:
-        record_formula_schedule(scenario_schedule)
-
-    # Schedules whose amounts use ``price`` or ``shares``: each occurrence is
-    # re-evaluated when it happens, at the modeled price and the shares then held.
-    # The modeled price already grows, so the schedule is never escalated as well.
-    priced: dict[str, tuple[ScheduledTransaction | ScenarioSchedule, str]] = {}
-    replaced = {
-        item.source_schedule
-        for item in scenario.effective_schedule_overrides
-        if item.source_schedule is not None
-    }
-    candidates: list[ScheduledTransaction | ScenarioSchedule] = [
-        *(item for item in db.iter_scheduled() if item.handle not in replaced),
-        *scenario.effective_schedule_overrides,
-    ]
-    for candidate in candidates:
-        if not share_prices.uses_share_names(candidate.splits, candidate.versions):
-            continue
-        leg = share_prices.security_leg(db, candidate)
-        if leg is not None and leg in prices:
-            priced[candidate.handle] = (candidate, leg)
-            formula_schedule_handles.add(candidate.handle)
-
-    _report_progress(progress, start, start, end, "Preparing events")
-    schedules_by_handle: dict[str, ScheduledTransaction | ScenarioSchedule] = {
-        **{item.handle: item for item in db.iter_scheduled()},
-        **{item.handle: item for item in scenario.effective_schedule_overrides},
-    }
-    scheduled_all = planning.scenario_events(db, scenario, start, end, remainders=True)
-    # What the scenario plans, every estimate's occurrence included: the Plan.
-    result.planned_events = [event for event in scheduled_all if event.remainder_of is None]
-    listed = {event.key: index for index, event in enumerate(result.planned_events)}
-    emptied: set[str] = set()
-    planned = [
-        event
-        for event in scheduled_all
-        if not _lapsed_estimate(event, scenario, schedules_by_handle, today)
-    ]
-    # What the ledger already holds after the opening date counts as it happened:
-    # every transaction no planned event counts as its actual (a payment or a loan
-    # paid off by hand, or one entered ahead for a later date). A projection that
-    # starts in the past, as Base does on 1 January, then reaches each account's
-    # ledger balance by today instead of carrying the opening balance forward.
-    counted = {
-        handle
-        for event in planned
-        for handle in (
-            event.actual_transaction,
-            *(actual.transaction.handle for actual in event.actuals),
-        )
-        if handle
-    }
-    recorded = [
-        planning.recorded_event(transaction)
-        for transaction in db.iter_transactions(start=start, end=end)
-        if transaction.handle not in counted
-    ]
-    all_events = []
-    for original in [*planned, *recorded]:
-        event = converter.event(original)
-        if event is not None and event.actual_transaction is not None:
-            if not converter.reporting_actual(event):
-                event = None
-        if event is None:
-            unconverted.append(
-                UnconvertedActivity(
-                    "planned",
-                    original.when,
-                    original.description,
-                    original.amount,
-                    (
-                        original.actual_currency
-                        if original.actual_transaction is not None
-                        and converter.factor(original.actual_currency) is None
-                        else original.expected_currency
-                    )
-                    or converter.target,
-                    tuple(split.account for split in original.splits),
-                )
-            )
-            continue
-        all_events.append(event)
-    for note in conversion_notes(
-        db,
-        (converter.used[key] for key in sorted(converter.used)),
-        unconverted,
-        day_before,
-    ):
-        _warn_once(result, note)
-    result.excluded = excluded_activity(db, unconverted)
-    for event in all_events:
-        if event.source not in (
-            planning.EventSource.SCHEDULED,
-            planning.EventSource.SCENARIO_SCHEDULE,
-        ):
-            continue
-        residual = money_sum(split.amount for split in event.expected_splits)
-        if residual.quantize(fraction):
-            _warn_once(
-                result,
-                f"scheduled transaction {event.description!r} does not balance: its "
-                f"calculated legs differ by {residual}. The forecast uses them as "
-                f"they stand, so its totals carry that difference.",
-            )
-
-    events_by_month: dict[tuple[int, int], list[planning.PlannedEvent]] = {}
-    for event in all_events:
-        if start <= event.when <= end:
-            events_by_month.setdefault((event.when.year, event.when.month), []).append(event)
-
-    drawdowns = _Drawdowns(db, result, scenario, timeline, accounts, fraction)
-    # Cards BreadSched pays from their settings: each payment is sized from the
-    # card's projected balance on its day, so planned spending on a card leaves
-    # cash when the card is paid instead of growing the debt without end.
-    paid_cards = schedule_engine.planned_card_accounts(db, start)
-    card_names = {card.handle: db.full_name(card) or card.name for card in paid_cards}
-    # A card paid in full each month pays its purchases within the grace period:
-    # it accrues no interest, as a schedule-driven liability accrues none here.
-    schedule_driven_liabilities.update(card.handle for card in paid_cards if card.card.pays_in_full)
-    for index in range(scenario.months):
-        month = add_months(start, index, day=1)
-        next_month = add_months(start, index + 1, day=1)
-        cash_open = cash
-        holdings_open = dict(holdings)
-        liabilities_open = dict(debts)
-        flows = _EventMonthFlows()
-        cursor = month
-
-        # A drawdown is sized from the state on its own date, after that day's events.
-        scheduled: list[tuple[date, int, planning.PlannedEvent | Drawdown | Account]] = [
-            (event.when, 0, event) for event in events_by_month.get((month.year, month.month), [])
-        ]
-        scheduled.extend((when, 1, item) for when, item in drawdowns.due(month))
-        last_day = next_month - timedelta(days=1)
-        scheduled.extend(
-            (when, 2, card)
-            for card in paid_cards
-            for when in planning.card_payment_dates(card, max(month, start), min(last_day, end))
-        )
-        scheduled.sort(key=lambda entry: (entry[0], entry[1]))
-        for when, _order, item in scheduled:
-            if isinstance(item, Account):
-                cash = _advance_event_state(
-                    timeline,
-                    accounts,
-                    cursor,
-                    when,
-                    cash,
-                    holdings,
-                    debts,
-                    flows,
-                    schedule_driven_liabilities,
-                    prices,
-                )
-                cursor = when
-                amount = schedule_engine.card_payment_amount(
-                    item, debts.get(item.handle, Money(0)).quantize(fraction)
-                )
-                if amount <= 0:
-                    continue
-                event = planning.card_payment_event(item, when, amount, card_names[item.handle])
-                result.planned_events.append(event)
-                if when < today:
-                    # Planned, but a card's payments before today are those recorded.
-                    continue
-            elif isinstance(item, Drawdown):
-                cash = _advance_event_state(
-                    timeline,
-                    accounts,
-                    cursor,
-                    when,
-                    cash,
-                    holdings,
-                    debts,
-                    flows,
-                    schedule_driven_liabilities,
-                    prices,
-                )
-                cursor = when
-                drawn = drawdowns.event(item, when, holdings)
-                if drawn is None:
-                    continue
-                event = drawn
-                result.planned_events.append(event)
-            else:
-                event = item
-                if (
-                    event.source_handle in priced
-                    and event.actual_transaction is None
-                    and event.remainder_of is None
-                ):
-                    cash = _advance_event_state(
-                        timeline,
-                        accounts,
-                        cursor,
-                        event.when,
-                        cash,
-                        holdings,
-                        debts,
-                        flows,
-                        schedule_driven_liabilities,
-                        prices,
-                    )
-                    cursor = event.when
-                    event = _priced_event(event, *priced[event.source_handle], prices, shares)
-            _report_progress(progress, event.when, start, end, "Applying scheduled events")
-            cash = _advance_event_state(
-                timeline,
-                accounts,
-                cursor,
-                event.when,
-                cash,
-                holdings,
-                debts,
-                flows,
-                schedule_driven_liabilities,
-                prices,
-            )
-            # A drawdown is already sized to what its account holds.
-            if (
-                not isinstance(item, Drawdown)
-                and event.actual_transaction is None
-                and event.source is not planning.EventSource.RECORDED
-            ):
-                limited = _within_holdings(
-                    event,
-                    _escalated_amounts(
-                        event,
-                        _event_escalation_factor(
-                            scenario,
-                            timeline,
-                            event,
-                            accounts,
-                            schedule_growth,
-                            formula_schedule_handles,
-                        ),
-                        accounts,
-                        formula_schedule_handles,
-                    ),
-                    accounts,
-                    holdings,
-                    fraction,
-                )
-                if limited is not None:
-                    event, emptied_account = limited
-                    if emptied_account.handle not in emptied:
-                        emptied.add(emptied_account.handle)
-                        result.depletions.append((emptied_account.name, event.when))
-                        _warn_once(
-                            result,
-                            f"{emptied_account.name!r} runs out on {event.when:%Y-%m-%d}: "
-                            "the planned withdrawals from it after that take only what is "
-                            "left, so they move less money, or none, into cash",
-                        )
-                    if event.key in listed:
-                        result.planned_events[listed[event.key]] = event
-            held = {handle: holdings.get(handle, Money(0)) for handle in prices}
-            cash = _apply_event(
-                db,
-                result,
-                scenario,
-                timeline,
-                event,
-                accounts,
-                cash,
-                holdings,
-                costs,
-                debts,
-                flows,
-                schedule_growth,
-                formula_schedule_handles,
-                fraction,
-            )
-            cursor = event.when
-            for handle, before in held.items():
-                moved = holdings.get(handle, Money(0)) - before
-                if moved:
-                    # Money in or out of a security buys or sells shares at its price.
-                    bought = _div(moved, prices[handle]).quantize(share_units[handle])
-                    shares[handle] = shares.get(handle, Money(0)) + bought
-                    flows.shares_moved[handle] = flows.shares_moved.get(handle, Money(0)) + bought
-
-        cash = _advance_event_state(
-            timeline,
-            accounts,
-            cursor,
-            next_month,
-            cash,
-            holdings,
-            debts,
-            flows,
-            schedule_driven_liabilities,
-            prices,
-        )
-
-        month_ledger = MonthLedger(
-            opening_cash=cash_open,
-            opening_holdings=holdings_open,
-            opening_liabilities=liabilities_open,
-            cash_flow=flows.cash_flow,
-            cash_interest=flows.cash_interest,
-            holding_movements=dict(flows.holding_movements),
-            holding_contributions=dict(flows.holding_contributions),
-            holding_withdrawals=dict(flows.holding_withdrawals),
-            retirement_distributions=dict(flows.retirement_distributions),
-            investment_income=dict(flows.investment_income),
-            investment_fees=dict(flows.investment_fees),
-            holding_rollovers=dict(flows.holding_rollovers),
-            investment_growth=dict(flows.investment_growth),
-            depreciation=dict(flows.depreciation),
-            liability_interest=dict(flows.liability_interest),
-            debt_payments=dict(flows.debt_payments),
-            liability_movements=dict(flows.liability_movements),
-            escrow_explanations=list(flows.escrow_explanations),
-            events=list(flows.events),
-            closing_cash=cash,
-            closing_holdings=dict(holdings),
-            closing_liabilities=dict(debts),
-            closing_prices=dict(prices),
-            closing_shares=dict(shares),
-            shares_moved=dict(flows.shares_moved),
-        )
-        if not month_ledger.reconciles():
-            raise RuntimeError(f"projection month {month:%Y-%m} does not reconcile")
-        for handle in sorted(flows.below_zero):
-            _warn_once(
-                result,
-                f"{db.full_name(accounts[handle]) or accounts[handle].name} is below zero, so "
-                "it earns no return in the projection; a withdrawal entered the wrong way, "
-                "or shares sold that were never recorded as bought, can cause it.",
-            )
-
-        _report_progress(
-            progress,
-            min(next_month - timedelta(days=1), end),
-            start,
-            end,
-            "Closing reporting period",
-        )
-        result.rows.append(
-            MonthRow(
-                index=index,
-                month=month,
-                cash_open=cash_open,
-                income=flows.income,
-                expense=flows.expense,
-                contributions=money_sum(flows.holding_contributions.values()),
-                withdrawals=money_sum(flows.holding_withdrawals.values()),
-                retirement_distributions=money_sum(flows.retirement_distributions.values()),
-                investment_income=money_sum(flows.investment_income.values()),
-                investment_fees=money_sum(flows.investment_fees.values()),
-                rollovers=money_sum(
-                    amount for amount in flows.holding_rollovers.values() if amount > 0
-                ),
-                debt_payments=money_sum(flows.debt_payments.values()),
-                interest_earned=flows.cash_interest,
-                investment_growth=money_sum(flows.investment_growth.values()),
-                depreciation=money_sum(flows.depreciation.values()),
-                interest_charged=money_sum(flows.liability_interest.values()),
-                cash_close=cash,
-                holdings=money_sum(holdings.values()),
-                liabilities=money_sum(debts.values()),
-                ledger=month_ledger,
-            )
-        )
-    goal_months, result.goal_milestones = project_goals(
-        db,
-        scenario,
-        [row.month for row in result.rows],
-        [row.income for row in result.rows],
-        [row.cash_close for row in result.rows],
-        [row.ledger.closing_holdings for row in result.rows],
-    )
-    for row, goals in zip(result.rows, goal_months, strict=True):
-        row.goals_set_aside = goals.set_aside
-        row.goals_held = goals.held
-    result.reimbursements = reimbursement_outlook(db, scenario, start, end)
-    result.planned_events.sort(key=lambda item: (item.when, item.planned_date, item.key))
-    _report_progress(progress, end, start, end, "Complete")
-    return result
+    return _ProjectionRun(db, scenario, progress, today=today, flat=flat).run()
 
 
 def project(

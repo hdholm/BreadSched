@@ -42,7 +42,7 @@ from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
 from ..lib.money import Money
 from . import fsa, fsa_claim_report, ledger, receivables, savings_goals, schedule, valuation
-from .chart_model import LINE, ChartMarker, ChartModel, ChartSeries
+from .chart_model import LINE, SPLIT, ChartMarker, ChartModel, ChartSeries
 from .completeness import Completeness, Policy, combine
 from .currency import reporting_currency_handle, reporting_fraction
 from .dashboard_bills import (
@@ -442,6 +442,9 @@ class Dashboard:
     groups: list[GroupResult] = field(default_factory=list)
     pending: list[BillRow] = field(default_factory=list)
     estimates: list[BillRow] = field(default_factory=list)
+    #: Spending scheduled or estimated on cards paid in full. It is no bill (the card's
+    #: payment is), so only the emergency figures count it.
+    card_purchases: list[BillRow] = field(default_factory=list)
     income_per_month: Money = field(default_factory=lambda: Money(0))
     income_per_month_with_estimates: Money = field(default_factory=lambda: Money(0))
     next_income: date | None = None
@@ -507,17 +510,18 @@ class Dashboard:
         if self.liquid_missing_quotes:
             for name in ("liquid", "available", "emergency_shortfall", "months_covered"):
                 report[name] = None
-        if not self._normalised_bills():
+        if not self._emergency_bills(True):
             for name in ("emergency_fund", "emergency_shortfall", "months_covered"):
                 report[name] = None
         return report
 
     def unavailable_reason(self, field: str) -> str:
         """Explain an absent report value without conflating setup with FX gaps."""
-        if (
-            field in {"emergency_fund", "emergency_shortfall", "months_covered"}
-            and not self._normalised_bills()
-        ):
+        if field in {
+            "emergency_fund",
+            "emergency_shortfall",
+            "months_covered",
+        } and not self._emergency_bills(True):
             return "No committed outgoings"
         if field == "next_income" and not self._income_events:
             return "No scheduled income"
@@ -595,11 +599,21 @@ class Dashboard:
     @property
     def emergency_monthly_outgoings(self) -> Money:
         """Recurring costs explicitly retained when household income stops."""
-        return sum((bill.emergency_monthly for bill in self._normalised_bills()), Money(0))
+        return sum((bill.emergency_monthly for bill in self._emergency_bills()), Money(0))
 
     @property
     def emergency_monthly_outgoings_with_estimates(self) -> Money:
-        return sum((bill.emergency_monthly for bill in self._normalised_bills(True)), Money(0))
+        """The same with estimates: what the household expects to live on each month."""
+        return sum((bill.emergency_monthly for bill in self._emergency_bills(True)), Money(0))
+
+    def _emergency_bills(self, include_estimates: bool = False) -> list[BillRow]:
+        """Each recurring outgoing once, with the spending charged to cards."""
+        return [
+            *self._normalised_bills(include_estimates),
+            *self._per_obligation(
+                [row for row in self.card_purchases if include_estimates or not row.estimate]
+            ),
+        ]
 
     def _normalised_bills(self, include_estimates: bool = False) -> list[BillRow]:
         """One representative row per recurring obligation.
@@ -608,11 +622,15 @@ class Dashboard:
         overdue monthly payments do not turn one monthly bill into three separate
         recurring expenses for emergency-fund sizing.
         """
-        recurring: dict[tuple[str, str], BillRow] = {}
-        standalone: list[BillRow] = []
         candidates = self.bills
         if include_estimates:
             candidates = [*candidates, *(row for row in self.estimates if not row.income)]
+        return self._per_obligation(candidates)
+
+    @staticmethod
+    def _per_obligation(candidates: list[BillRow]) -> list[BillRow]:
+        recurring: dict[tuple[str, str], BillRow] = {}
+        standalone: list[BillRow] = []
         for bill in candidates:
             if bill.schedule is not None:
                 key = ("schedule", bill.schedule.handle)
@@ -693,21 +711,60 @@ class Dashboard:
             Money(0),
         )
 
+    def cash_split_chart(self, currency: str = "") -> ChartModel:
+        """Today's cash and what it is for: what is free, needed, and kept back.
+
+        The parts are the terms of :attr:`available`. When they come to more than the
+        cash there is, nothing is free: the bar is what the cash is needed for, and the
+        title says how much is missing. Empty when the cash cannot be valued.
+        """
+        free = self.available.quantize(self.fraction)
+        parts = [
+            ("free", "Free to spend", free, 3),
+            ("needed", f"Needed in {self.config.liquidity_days} days", self.required_liquid, 2),
+            ("goals", "Kept for goals", self.goals_held, 7),
+            ("reserve", "Reserve", self.config.reserve, 4),
+        ]
+        shown = [
+            ChartSeries(key, name, (value.quantize(self.fraction),), slot)
+            for key, name, value, slot in parts
+            if value > 0 or key == "needed"
+        ]
+        if self.liquid_missing_quotes or not any(item.values[0] for item in shown):
+            shown = []
+        cash = self.liquid.quantize(self.fraction).format(parens_negative=True)
+        return ChartModel(
+            key="dashboard-cash-split",
+            title=(
+                f"{free.format()} free to spend, of {cash} cash"
+                if free >= 0
+                else f"{(-free).format()} short: {cash} cash does not cover what it is needed for"
+            ),
+            kind=SPLIT,
+            categories=("Cash",) if shown else (),
+            series=tuple(shown),
+            currency=currency,
+            totals=(sum((item.values[0] or Money(0) for item in shown), Money(0)),),
+        )
+
     def cash_flow_chart(self, currency: str = "") -> ChartModel:
         """Cash on hand, day by day, over the liquidity period.
 
         It starts at today's liquid cash less every overdue bill (an estimate's
         past date is not owed), then adds each
-        scheduled income and subtracts each bill and estimate on its date: the same
+        scheduled income and subtracts each bill and estimate on its date, in steps,
+        with what moved it named: the same
         bills, estimates, and income, on the same dates, that :attr:`required_liquid`
-        counts. The lowest day is marked. With nothing dated
-        inside the period the chart is empty.
+        counts. The lowest day is marked, and the two largest bills and the next pay.
+        What is kept for goals and the reserve is a line of its own: only the cash above
+        it is free. With nothing dated inside the period the chart is empty.
         """
         days = max(1, self.config.liquidity_days)
         # A long period is drawn by the week, so the line stays readable.
         step = 1 if days <= 62 else 7
         horizon = self.as_of + timedelta(days=days)
         changes: dict[date, Money] = {}
+        events: dict[date, list[tuple[Money, str]]] = {}
         balance = self.liquid
         for bill in self.jar_rows:
             if bill.next_due < self.as_of and bill.estimate:
@@ -716,15 +773,22 @@ class Dashboard:
                 balance = balance - bill.amount
             elif bill.next_due <= horizon:
                 changes[bill.next_due] = changes.get(bill.next_due, Money(0)) - bill.amount
+                events.setdefault(bill.next_due, []).append((-bill.amount, bill.name))
         for when, amount in self._income_events:
             if self.as_of <= when <= horizon:
                 changes[when] = changes.get(when, Money(0)) + amount
+                events.setdefault(when, []).append((amount, "Pay"))
         categories: list[str] = []
         values: list[Money | None] = []
+        notes: list[str] = []
+        moved: list[tuple[int, Money, str]] = []
         day = self.as_of
         while day <= horizon:
-            for offset in range(step):
-                balance = balance + changes.get(day + timedelta(days=offset), Money(0))
+            dates = [day + timedelta(days=offset) for offset in range(step)]
+            balance = sum((changes.get(when, Money(0)) for when in dates), balance)
+            found = [event for when in dates for event in events.get(when, ())]
+            moved.extend((len(categories), amount, name) for amount, name in found)
+            notes.append("\n".join(f"{name}: {amount.format()}" for amount, name in found))
             categories.append(day.isoformat())
             values.append(balance.quantize(self.fraction))
             day = day + timedelta(days=step)
@@ -736,22 +800,35 @@ class Dashboard:
             lowest = values.index(min(amounts))
             if lowest:
                 markers = (ChartMarker(lowest, f"Lowest: {min(amounts).format()}"),)
+            largest = sorted((item for item in moved if item[1] < 0), key=lambda item: item[1])
+            pays = [item for item in moved if item[1] > 0]
+            markers += tuple(
+                ChartMarker(index, name) for index, _amount, name in (*largest[:2], *pays[:1])
+            )
+        series = [ChartSeries("cash", "Cash on hand", tuple(values), 1)]
+        kept = (self.goals_held + self.config.reserve).quantize(self.fraction)
+        if changes and kept > 0:
+            series.append(
+                ChartSeries("kept", "Kept for goals and reserve", (kept,) * len(values), 7)
+            )
         return ChartModel(
             key="dashboard-cash-flow",
             title=f"Cash flow over the next {days} days",
             kind=LINE,
             categories=tuple(categories),
-            series=(ChartSeries("cash", "Cash on hand", tuple(values), 1),),
+            series=tuple(series),
             currency=currency,
             markers=markers,
+            stepped=True,
+            notes=tuple(notes),
         )
 
     @property
     def emergency_fund(self) -> Money:
-        """What the household would need to run with no income at all."""
-        return (self.emergency_monthly_outgoings * self.config.emergency_months).quantize(
-            self.fraction
-        )
+        """What the household would need to run with no income at all: its commitments
+        and its estimates (groceries, fuel), however they are paid."""
+        monthly = self.emergency_monthly_outgoings_with_estimates
+        return (monthly * self.config.emergency_months).quantize(self.fraction)
 
     @property
     def goals_set_aside(self) -> Money:
@@ -779,7 +856,7 @@ class Dashboard:
     @property
     def months_covered(self) -> Decimal:
         """How long the liquid balance would last with no income."""
-        monthly = self.emergency_monthly_outgoings
+        monthly = self.emergency_monthly_outgoings_with_estimates
         if not monthly:
             return Decimal(0)
         return (self.liquid.rate() / monthly.rate()).quantize(Decimal("0.01"))
@@ -867,9 +944,16 @@ def build(
     board.liquid_missing_quotes = cash.missing_quotes
     board.completeness = combine(owned.completeness, owed.completeness)
     board.liquid_completeness = cash.completeness
-    pending, estimates, income_per_month, income_with_estimates, next_income, income_events = (
-        _pending_flow(db, today, horizon_days, paid_off, fraction)
-    )
+    (
+        pending,
+        estimates,
+        income_per_month,
+        income_with_estimates,
+        next_income,
+        income_events,
+        card_purchases,
+    ) = _pending_flow(db, today, horizon_days, paid_off, fraction)
+    board.card_purchases = card_purchases
     board.pending = pending
     board.estimates = estimates
     board.income_per_month = income_per_month

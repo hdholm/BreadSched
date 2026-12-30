@@ -326,7 +326,7 @@ def _money_sort(value: Money | None) -> float | None:
     return float(value.to_decimal()) if value is not None else None
 
 
-def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
+def _summary_blocks(board: Dashboard, currency: str = "") -> tuple[Block, ...]:
     summary = board.summary()
     report = board.report_summary()
 
@@ -335,28 +335,30 @@ def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
             return board.unavailable_reason(field_name)
         return money_text(value)
 
-    cards = [
-        Card("Net worth", visible("net_worth", summary["net_worth"]), link="report:net-worth"),
-        Card("Liquid", visible("liquid", summary["liquid"])),
+    # Today's cash and what it is for is one sum, so it is one picture; without it
+    # (cash that cannot be valued, or none and nothing to pay) its terms are cards.
+    split = board.cash_split_chart(currency)
+    cards = [Card("Net worth", visible("net_worth", summary["net_worth"]), link="report:net-worth")]
+    if split.empty:
+        cards += [
+            Card("Cash", visible("liquid", summary["liquid"])),
+            Card(
+                f"Needed in {board.config.liquidity_days} days",
+                money_text(summary["required_liquid"]),
+            ),
+            Card(
+                "Free to spend",
+                visible("available", summary["available"]),
+                report["available"] is not None and summary["available"] < 0,
+            ),
+        ]
+    cards += [
         Card(
-            f"Needed in {board.config.liquidity_days} days",
-            money_text(summary["required_liquid"]),
-        ),
-        Card(
-            "Available",
-            visible("available", summary["available"]),
-            report["available"] is not None and summary["available"] < 0,
-        ),
-        Card(
-            f"Emergency fund ({board.config.emergency_months} mo)",
+            f"Emergency target ({board.config.emergency_months} mo)",
             visible("emergency_fund", summary["emergency_fund"]),
         ),
         Card(
-            "Committed emergency outgoings / mo",
-            money_text(summary["emergency_monthly_outgoings"]),
-        ),
-        Card(
-            "Including estimates / mo",
+            "Monthly needs",
             money_text(summary["emergency_monthly_outgoings_with_estimates"]),
         ),
         Card(
@@ -369,7 +371,7 @@ def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
         ),
     ]
     if report["emergency_shortfall"] is not None and summary["emergency_shortfall"] > 0:
-        cards.append(Card("Short of the fund", money_text(summary["emergency_shortfall"]), True))
+        cards.append(Card("Short of the target", money_text(summary["emergency_shortfall"]), True))
     if summary["receivables_owed"] > 0:
         owed = money_text(summary["receivables_owed"])
         if summary["receivables_attention"] > 0:
@@ -394,9 +396,10 @@ def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
     if summary["goals_set_aside"] > 0:
         goals_value = money_text(summary["goals_set_aside"])
         if summary["goals_held"] != summary["goals_set_aside"]:
-            goals_value += f" ({money_text(summary['goals_held'])} of it kept out of Available)"
+            goals_value += f" ({money_text(summary['goals_held'])} of it kept out of Free to spend)"
         cards.append(Card("In goal jars", goals_value, link="goals"))
     return (
+        *(() if split.empty else (Heading(split.title), ModelChart(split))),
         Cards(tuple(cards)),
         *_notes(board.coverage_notes),
         *_completeness(board.completeness, "Net worth"),
@@ -849,7 +852,9 @@ DASHBOARD_SECTION_BLOCKS: dict[str, Callable[[Dashboard], tuple[Block, ...]]] = 
 
 def dashboard_section_blocks(board: Dashboard, name: str, currency: str = "") -> tuple[Block, ...]:
     """One Dashboard section, as the screen and the printed Dashboard show it;
-    ``currency`` labels the cash-flow chart."""
+    ``currency`` labels its charts."""
+    if name == "summary":
+        return _summary_blocks(board, currency)
     if name == "cash_flow":
         return _cash_flow_blocks(board, currency)
     return DASHBOARD_SECTION_BLOCKS[name](board)
@@ -875,6 +880,13 @@ def dashboard_layout(
 # ------------------------------------------------------------------- Plan
 
 
+def _plan_chart(report: CategoryReport, currency: str) -> tuple[Block, ...]:
+    from ...gen.engine.category_report import plan_cash_chart
+
+    model = plan_cash_chart(report, currency)
+    return () if len(model.categories) < 2 else (Heading(model.title), ModelChart(model))
+
+
 def plan_layout(
     report: CategoryReport,
     measure: PlanMeasure,
@@ -882,6 +894,7 @@ def plan_layout(
     scenario_name: str,
     book_name: str = "",
     goal_milestones: Sequence[PlanGoalMilestone] = (),
+    currency: str = "",
 ) -> ReportDocument:
     """The applied Plan horizon, grouping, measure, and scenario.
 
@@ -892,15 +905,15 @@ def plan_layout(
     position = report.cash_position
     cards = Cards(
         (
-            Card("Opening spendable cash", money_text(position.opening), position.opening < 0),
-            Card("Ending spendable cash", money_text(position.closing), position.closing < 0),
+            Card("Cash at the start", money_text(position.opening), position.opening < 0),
+            Card("Cash at the end", money_text(position.closing), position.closing < 0),
             Card(
-                f"Lowest spendable cash ({position.minimum_date.isoformat()})",
+                f"Lowest cash ({position.minimum_date.isoformat()})",
                 money_text(position.minimum),
                 position.minimum < 0,
             ),
             Card(
-                "Projected change in spendable cash",
+                "Planned change in cash",
                 signed_money_text(activity.dated_cash_change),
                 activity.dated_cash_change < 0,
             ),
@@ -1009,6 +1022,7 @@ def plan_layout(
     total_column = (Column("Total", True),)
     lead: list[Block] = [
         cards,
+        *_plan_chart(report, currency),
         Paragraph(PLAN_SPREAD_NOTE),
         *_completeness(report.completeness, "Plan totals"),
         *_notes(report.currency_notes),
@@ -1136,7 +1150,13 @@ def projection_layout(
     )
     year_end = Table(
         _columns(
-            "Month", "#Income", "#Expense", "#Cash", "#Holdings", "#Liabilities", "#Net worth"
+            "Month",
+            "#Income",
+            "#Expense",
+            "#Cash",
+            "#Investments and property",
+            "#Liabilities",
+            "#Net worth",
         ),
         tuple(
             TableRow(
@@ -1498,7 +1518,9 @@ def net_worth_history_layout(history: NetWorthHistory, currency: str = "") -> Re
     blocks: tuple[Block, ...] = (
         Paragraph(
             "Assets less debts, market-valued at each period end. A point with a missing "
-            "quote shows — and names the account rather than guessing a conversion."
+            "quote shows — and names the account rather than guessing a conversion. What came "
+            "in and went out are transactions; changes in value are prices, exchange rates, "
+            "and assets losing value."
         ),
         *(ModelChart(chart) for chart in charts[:1] if not chart.empty),
         *_notes((charts[0].partial_note,) if charts and charts[0].partial_note else ()),
@@ -1880,6 +1902,7 @@ def chart_table(model: ChartModel) -> Table:
             "Category",
             *(f"#{series.name}" for series in model.series),
             *(("#Total",) if totals else ()),
+            *(("Notes",) if any(model.notes) else ()),
         ),
         tuple(
             TableRow(
@@ -1887,6 +1910,7 @@ def chart_table(model: ChartModel) -> Table:
                     Cell(category),
                     *(cell(series, index) for series in range(len(model.series))),
                     *((_amount(model.totals[index]),) if totals else ()),
+                    *((Cell(model.notes[index].replace("\n", "; ")),) if any(model.notes) else ()),
                 )
             )
             for index, category in enumerate(model.categories)

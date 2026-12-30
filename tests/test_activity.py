@@ -1136,6 +1136,92 @@ class TestPlanningFlowClassification:
         assert report.cash_position.minimum_date == date(2026, 1, 5)
         assert report.operating_net_totals(activity.PlanMeasure.PLANNED) == [Money("-200")]
 
+    def test_the_low_point_counts_from_todays_cash_not_a_plan_the_past_did_not_follow(
+        self, db, book
+    ):
+        """Unplanned spending has happened, an overdue bill is still to be paid, and
+        overdue pay has not arrived."""
+
+        def once(name, when, account, amount):
+            return ScheduledTransaction(
+                name=name,
+                recurrence=Recurrence(PeriodType.ONCE, start=when),
+                splits=[
+                    ScheduledSplit(account, Money(amount)),
+                    ScheduledSplit(book.checking, -Money(amount)),
+                ],
+            )
+
+        paid = once("Paid bill", date(2026, 1, 5), book.utilities, "200")
+        with db.transaction("a month under way") as txn:
+            for when, account, amount in (
+                (date(2025, 12, 31), book.opening, "1000"),
+                (date(2026, 1, 8), book.groceries, "-150"),
+            ):
+                db.add_transaction(
+                    Transaction.simple(when, "Posted", book.checking, account, amount), txn
+                )
+            db.add_scheduled(paid, txn)
+            db.add_scheduled(once("Overdue bill", date(2026, 1, 9), book.utilities, "100"), txn)
+            db.add_scheduled(once("Late pay", date(2026, 1, 10), book.salary, "-400"), txn)
+            db.add_scheduled(once("Coming bill", date(2026, 1, 20), book.utilities, "50"), txn)
+            db.add_scheduled(once("Coming pay", date(2026, 1, 25), book.salary, "-500"), txn)
+            bill = Transaction.simple(
+                date(2026, 1, 5), "Paid bill", book.checking, book.utilities, "-200"
+            )
+            bill.scheduled_from = paid.handle
+            bill.occurrence_key = paid.occurrence_key(date(2026, 1, 5))
+            db.add_transaction(bill, txn)
+
+        position = category_report.build_category_report(
+            db, date(2026, 1, 1), date(2026, 1, 31), as_of=date(2026, 1, 15)
+        ).cash_position
+
+        assert position.opening == Money("1000")
+        # 650 today, less the overdue 100, less the 50 to come; then the pay.
+        assert (position.minimum, position.minimum_date) == (Money("500"), date(2026, 1, 20))
+        assert position.closing == Money("1000")
+
+    def test_the_plans_chart_joins_what_happened_to_what_is_expected(self, db, book):
+        """Each period's end and lowest day: the ledger's, then the plan's."""
+        with db.transaction("two months") as txn:
+            for when, account, amount in (
+                (date(2025, 12, 31), book.opening, "1000"),
+                (date(2026, 1, 10), book.utilities, "-700"),
+                (date(2026, 1, 20), book.salary, "500"),
+                (date(2026, 2, 3), book.utilities, "-300"),
+            ):
+                db.add_transaction(
+                    Transaction.simple(when, "Posted", book.checking, account, amount), txn
+                )
+            for name, when, account, amount in (
+                ("Repair", date(2026, 3, 5), book.utilities, "400"),
+                ("Pay", date(2026, 3, 20), book.salary, "-900"),
+            ):
+                db.add_scheduled(
+                    ScheduledTransaction(
+                        name=name,
+                        recurrence=Recurrence(PeriodType.ONCE, start=when),
+                        splits=[
+                            ScheduledSplit(account, Money(amount)),
+                            ScheduledSplit(book.checking, -Money(amount)),
+                        ],
+                    ),
+                    txn,
+                )
+        report = category_report.build_category_report(
+            db, date(2026, 1, 1), date(2026, 3, 31), as_of=date(2026, 2, 15)
+        )
+        chart = category_report.plan_cash_chart(report, "USD")
+        ends, lows = (series.values for series in chart.series)
+        assert ends == (Money(800), Money(500), Money(1000))
+        assert lows == (Money(300), Money(500), Money(100))
+        assert ends[-1] == report.cash_position.closing
+        assert [(item.index, item.label) for item in chart.markers] == [
+            (1, "Today"),
+            (2, "Lowest: 100.00 on Mar 5"),
+        ]
+
     def test_matching_actual_inherits_planning_flow_classification(self, db, book):
         contribution = ScheduledTransaction(
             name="401k contribution",

@@ -447,10 +447,11 @@ class ReportPrinter:
     # ----------------------------------------------------------------- chart
 
     def _model_chart(self, block: ModelChart) -> _Item:
+        from ..presentation import chart_own_height
         from .widgets.model_chart import paint_chart
 
-        height = min(220.0, self.width * 0.36)
         model = block.model
+        height = chart_own_height(model, self.width) or min(220.0, self.width * 0.36)
 
         def draw(cr) -> None:
             cr.save()

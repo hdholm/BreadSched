@@ -775,11 +775,12 @@ def test_dashboard_shows_net_worth_history_and_regroups_it(page):
     charts = page.locator(".net-worth-history figure.model-chart")
     assert [charts.nth(i).get_attribute("data-key") for i in range(charts.count())] == [
         "net_worth",
+        "net_worth_movement",
         "net_worth_composition",
     ]
     assert charts.nth(0).locator("svg path[stroke]").count() == 3
-    assert charts.nth(1).locator("svg path[fill^='var(--series-']").count() >= 1
-    assert "Total" in charts.nth(1).locator("details.chart-values").text_content()
+    assert charts.nth(2).locator("svg path[fill^='var(--series-']").count() >= 1
+    assert "Total" in charts.nth(2).locator("details.chart-values").text_content()
     months = rows.count()
     page.locator(".net-worth-history select").select_option("year")
     page.wait_for_selector(".net-worth-points tbody tr >> nth=0")
@@ -1067,6 +1068,26 @@ def test_a_register_row_is_tagged_and_links_documents(page, served, tmp_path):
     assert stored.attachments == ["receipt.pdf", "https://example.com/invoice"]
 
 
+def test_scenario_choices_wait_for_a_scenario_but_making_one_never_hides(page, served):
+    db, _httpd = served
+    with db.transaction("No scenarios") as txn:
+        for scenario in list(db.iter_scenarios()):
+            db.remove_scenario(scenario.handle, txn)
+    for view in ("Plan", "Projection"):
+        _nav(page, view)
+        page.get_by_role("button", name="New scenario…").wait_for()
+        assert page.locator("select[name=scenario]").count() == 0
+    page.get_by_role("button", name="New scenario…").click()
+    page.wait_for_selector("h2:has-text('Manage scenarios')")
+    # Projection was shown before the scenario existed, and offers it afterwards.
+    page.get_by_role("button", name="Duplicate…").click()
+    page.wait_for_selector("text=Created")
+    for view in ("Plan", "Projection"):
+        _nav(page, view)
+        page.get_by_role("button", name="Manage scenarios…").wait_for()
+        assert page.locator("select[name=scenario]").count() == 1
+
+
 def test_a_scenario_projection_opens_in_its_own_browser_tab(page, served):
     """Like GTK's scenario tabs, each browser tab keeps the scenario it opened with."""
     from breadsched.gen.lib import Scenario
@@ -1119,7 +1140,7 @@ def test_projection_shows_how_each_balance_reconciles(page, served):
     page.wait_for_selector("summary:has-text('How the projection reconciles')")
     page.locator("summary:has-text('How the projection reconciles')").click()
     bridge = page.locator("details.projection-bridge")
-    for label in ("Cash", "Investments", "Debts", "Net worth"):
+    for label in ("Cash", "Investments and property", "Debts", "Net worth"):
         assert bridge.locator(f"h4:has-text('{label}')").count() == 1
     assert bridge.locator("td:has-text('Reconciles exactly')").count() == 4
 
@@ -2266,7 +2287,7 @@ def test_configure_dashboard_sets_sections_groups_and_columns(page, served):
     income = page.locator("h2", has_text="Expected income").locator("xpath=following-sibling::*[1]")
     headers = income.locator("th").all_inner_texts()
     assert "Frequency" not in headers and "Item" in headers
-    assert page.locator("text=Needed in 45 days").count() == 1
+    assert page.locator(".split-chart text", has_text="Needed in 45 days").count() == 1
 
     from user_fixtures import own_preference
 
@@ -3134,15 +3155,39 @@ def test_the_import_form_limits_an_import_by_date(page, served, tmp_path):
     assert "Limited March" in imported and "Limited January" not in imported
 
 
+def test_the_plan_opens_on_the_month_that_holds_today_under_a_cash_chart(page, served):
+    expect = sync_api.expect
+    _nav(page, "Plan")
+    expect(page.locator("figure[data-key=plan-cash] svg")).to_be_visible()
+    current = page.locator(".plan-summary th.plan-current")
+    expect(current).to_have_text(re.compile(f"{date.today():%b}"))
+    first = page.locator(".plan-summary thead th").first
+    # It is the first period beside the names, unless too few come after it to scroll.
+    page.wait_for_function(
+        """() => { const box = document.querySelector('.plan-summary');
+          const heads = box.querySelectorAll('thead th');
+          const now = box.querySelector('th.plan-current');
+          return Math.abs(now.offsetLeft - heads[0].offsetWidth - box.scrollLeft) < 2
+            || box.scrollLeft >= box.scrollWidth - box.clientWidth - 2; }"""
+    )
+    expect(first).to_be_visible()
+
+
 def test_the_dashboard_draws_its_cash_flow_chart(page, served):
     # Cash on hand over the liquidity period, from the sample book's bills and pay.
     expect = sync_api.expect
     _nav(page, "Dashboard")
     heading = page.get_by_role("heading", name=re.compile(r"Cash flow over the next \d+ days"))
     expect(heading).to_be_visible()
-    chart = page.locator("svg[role=img]").first
+    chart = page.locator("figure[data-key=dashboard-cash-flow] svg")
     expect(chart).to_be_visible()
-    assert chart.locator("path").count() >= 1
+    # A balance holds until it moves, so the line has a corner at each change.
+    assert "H" in chart.locator("path").first.get_attribute("d")
+    # Above it, today's cash is one bar: what is free, and what the rest is for.
+    split = page.locator("figure[data-key=dashboard-cash-split]")
+    expect(split.locator("svg")).to_be_visible()
+    assert "Free to spend" in split.text_content()
+    expect(page.get_by_role("heading", name=re.compile("free to spend, of"))).to_be_visible()
 
 
 def test_reports_run_a_breadlet_with_its_options_and_draw_its_ring(page, served):

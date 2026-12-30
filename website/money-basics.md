@@ -47,7 +47,7 @@ marks the lowest point. If the line dips below zero, you know before the bank do
 while there is still time to move a payment or some savings.
 
 A small **cushion**, money in checking you never plan to spend, keeps an early bill
-or a late paycheck from becoming an overdraft. The Dashboard's *Available* figure
+or a late paycheck from becoming an overdraft. The Dashboard's *Free to spend* figure
 already leaves out what is set aside for the bills due soon and for your savings
 goals, so what it shows is yours to spend.
 

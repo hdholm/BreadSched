@@ -74,6 +74,22 @@ class GoalProgress:
         """What was spent beyond the target."""
         return max(Money(0), self.spent - self.target)
 
+    @property
+    def months_left(self) -> int:
+        """Calendar months from ``as_of`` to the target date, at least one."""
+        due = self.goal.target_date
+        return max(1, (due.year - self.as_of.year) * 12 + due.month - self.as_of.month)
+
+    @property
+    def monthly(self) -> Money | None:
+        """What is left to save, spread evenly over the months left (``None`` when
+        nothing is, or once the target date has come)."""
+        if self.status not in {"saving", "not started"} or self.remaining <= 0:
+            return None
+        if self.as_of >= self.goal.target_date:
+            return None
+        return (self.remaining / self.months_left).quantize(100)
+
 
 def _segment_share(
     db: DbSQLite,
@@ -247,7 +263,8 @@ def goals_chart(progress: Iterable[GoalProgress], currency: str = "") -> ChartMo
     One column per goal, labelled with its target month: what is set aside (slot 1)
     below what is still to save (slot 2) and, once any goal has been spent from, what
     was spent (slot 3). They are the goal's own values and sum exactly to its target
-    (the chart's ``totals``). Closed goals are left out.
+    (the chart's ``totals``). Its note is what it still needs each month. Closed goals
+    are left out.
     """
     from .chart_model import STACKED, ChartSeries
 
@@ -268,4 +285,8 @@ def goals_chart(progress: Iterable[GoalProgress], currency: str = "") -> ChartMo
         ),
         currency,
         totals=tuple(item.target for item in shown),
+        notes=tuple(
+            f"Needs {item.monthly.format()} a month until then" if item.monthly is not None else ""
+            for item in shown
+        ),
     )

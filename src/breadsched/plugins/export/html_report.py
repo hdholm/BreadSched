@@ -15,7 +15,7 @@ from html import escape
 
 from ...gen.engine.activity import PlanMeasure
 from ...gen.engine.category_report import CategoryReport
-from ...gen.engine.chart_model import COLUMN_KINDS, LINE, PIE, ChartModel
+from ...gen.engine.chart_model import COLUMN_KINDS, LINE, PIE, RANKED, SPLIT, ChartModel
 from ...gen.engine.dashboard import Dashboard
 from ...gen.engine.projection_result import Projection
 from ...gen.services.expense_explorer import ExpenseDrilldown, ExpenseExplorer
@@ -161,6 +161,7 @@ def plan_report(
     scenario_name: str,
     book_name: str = "",
     goal_milestones: Sequence[PlanGoalMilestone] = (),
+    currency: str = "",
 ) -> str:
     """Render the applied Plan horizon, grouping, measure, and scenario."""
     return render_html(
@@ -170,6 +171,7 @@ def plan_report(
             scenario_name=scenario_name,
             book_name=book_name,
             goal_milestones=goal_milestones,
+            currency=currency,
         )
     )
 
@@ -293,6 +295,10 @@ def model_chart_svg(model: ChartModel, *, dark: bool = False) -> str:
     left, top, right, bottom = 84, 40, 16, 40
     if model.kind == PIE:
         return _pie_chart_svg(model, width, height, dark)
+    if model.kind == SPLIT:
+        return _split_chart_svg(model, width, dark)
+    if model.kind == RANKED:
+        return _ranked_chart_svg(model, width, dark)
     if model.kind == LINE:
         return _line_chart_svg(model, width, height, (left, top, right, bottom), dark)
     layout = chart_bar_layout(model, left, top, width - left - right, height - top - bottom)
@@ -435,11 +441,83 @@ def _pie_chart_svg(model: ChartModel, width: int, height: int, dark: bool) -> st
     return _svg(model, width, height, parts)
 
 
+def _split_chart_svg(model: ChartModel, width: int, dark: bool) -> str:
+    """One bar of its parts, each named with its amount below it."""
+    from ...presentation import chart_chrome, chart_series_colour, chart_split_layout
+
+    layout = chart_split_layout(model, width)
+    ink = chart_chrome("ink", dark=dark)
+    parts: list[str] = []
+    for item in layout.segments:
+        colour = chart_series_colour(model.series[item.series].slot, dark=dark)
+        extent = max(item.width - (0 if item is layout.segments[-1] else 2), 1)
+        tip = f"{item.label} {model.currency}".strip() + f" ({item.share:.1f}%)"
+        parts.append(
+            (
+                f'<rect x="{item.x:.1f}" y="{layout.top}" width="{extent:.1f}" '
+                f'height="{layout.bar}" fill="{colour}"><title>{escape(tip)}</title></rect>'
+                if item.width
+                else ""
+            )
+            + f'<rect x="{item.legend_x:.1f}" y="{item.legend_y - 10}" width="12" height="12" '
+            f'rx="2" fill="{colour}"/><text x="{item.legend_x + 18:.1f}" y="{item.legend_y}" '
+            f'font-size="12" fill="{ink}">{escape(item.label)}</text>'
+        )
+    return _svg(model, width, round(layout.height), parts)
+
+
+def _ranked_chart_svg(model: ChartModel, width: int, dark: bool) -> str:
+    """A named bar a row, with an upright mark for the second series."""
+    from ...presentation import chart_chrome, chart_ranked_layout, chart_series_colour
+
+    layout = chart_ranked_layout(model, width)
+    ink, muted = chart_chrome("ink", dark=dark), chart_chrome("secondary", dark=dark)
+    colour = chart_series_colour(model.series[0].slot, dark=dark)
+    parts = [
+        f'<rect x="0" y="8" width="12" height="12" rx="2" fill="{colour}"/>'
+        f'<text x="18" y="18" font-size="12" fill="{ink}">{escape(model.series[0].name)}</text>'
+    ]
+    if len(model.series) > 1:
+        x = 36 + 7 * len(model.series[0].name)
+        parts.append(
+            f'<rect x="{x}" y="6" width="3" height="16" fill="{ink}"/><text x="{x + 10}" y="18" '
+            f'font-size="12" fill="{ink}">{escape(model.series[1].name)}</text>'
+        )
+    currency = f" {model.currency}" if model.currency else ""
+    for row in layout.rows:
+        tip = "\n".join(
+            [model.categories[row.category]]
+            + [f"{s.name}: {_amount_text(s.values[row.category])}{currency}" for s in model.series]
+        )
+        end = layout.left + row.width
+        mark = ""
+        if row.mark_x is not None:
+            end = max(end, row.mark_x)
+            mark = (
+                f'<rect x="{row.mark_x - 1.5:.1f}" y="{row.y - 3}" width="3" '
+                f'height="{layout.bar + 6}" fill="{ink}"/>'
+            )
+        parts.append(
+            f"<g><title>{escape(tip)}</title>"
+            f'<text x="0" y="{row.text_y}" font-size="12" fill="{muted}">{escape(row.label)}</text>'
+            f'<rect x="{layout.left:.1f}" y="{row.y}" width="{row.width:.1f}" '
+            f'height="{layout.bar}" fill="{colour}"/>{mark}'
+            f'<text x="{end + 8:.1f}" y="{row.text_y}" font-size="12" fill="{ink}">'
+            f"{escape(row.amount)}</text></g>"
+        )
+    return _svg(model, width, round(layout.height), parts)
+
+
 def _line_chart_svg(
     model: ChartModel, width: int, height: int, margins: tuple[int, int, int, int], dark: bool
 ) -> str:
     """Lines for an engine chart, its markers, partial shading, and a hover title per point."""
-    from ...presentation import chart_chrome, chart_line_layout, chart_series_colour
+    from ...presentation import (
+        chart_chrome,
+        chart_line_layout,
+        chart_series_colour,
+        chart_step_points,
+    )
 
     left, top, right, bottom = margins
     layout = chart_line_layout(model, left, top, width - left - right, height - top - bottom)
@@ -460,16 +538,18 @@ def _line_chart_svg(
             f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="11" '
             f'fill="{muted}">{value:,.0f}</text>'
         )
-    for x, label in layout.markers:
+    for position, (x, label) in enumerate(layout.markers):
+        text_x = min(x + 4, width - right - 7 * len(label))
         parts.append(
             f'<line x1="{x:.1f}" y1="{top}" x2="{x:.1f}" y2="{top + layout.height:.1f}" '
             f'stroke="{secondary}" stroke-width="1"/>'
-            f'<text x="{x + 4:.1f}" y="{top + 12}" font-size="11" fill="{secondary}">'
+            f'<text x="{text_x:.1f}" y="{layout.marker_y(position):.1f}" font-size="11" '
+            f'fill="{secondary}">'
             f"{escape(label)}</text>"
         )
     for series, points in zip(model.series, layout.points, strict=True):
         runs: list[list[tuple[float, float]]] = [[]]
-        for point in points:
+        for point in chart_step_points(points) if model.stepped else points:
             if point is None:
                 runs.append([])
             else:
@@ -489,6 +569,8 @@ def _line_chart_svg(
             f"{series.name}: {_amount_text(series.values[index])}{currency}"
             for series in model.series
         ]
+        if model.notes and model.notes[index]:
+            lines.append(model.notes[index])
         parts.append(
             f'<rect x="{x - step / 2:.1f}" y="{top}" width="{step:.1f}" '
             f'height="{layout.height:.1f}" fill="transparent">'

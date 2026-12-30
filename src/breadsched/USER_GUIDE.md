@@ -684,7 +684,7 @@ estimate, starting in June, plans about 600 of groceries on the 20th of each mon
   alone is the cycle's income that counts and sets aside the whole 600.
 - *Dashboard.* The paycheck appears as next income. The groceries estimate's jar
   is kept back by exactly this rule (300 after June 1, 600 after June 15), as a
-  commitment such as rent would be, so neither counts as Available.
+  commitment such as rent would be, so neither counts as Free to spend.
 - *Actual.* On June 21 you spend 550 at the market. Review offers the June 20
   groceries occurrence as a match; choose **Match**. The transaction keeps the
   planned date and amount.
@@ -827,7 +827,7 @@ through your entries and once more here.
   as **Depreciation**, apart from investment growth. A car a scenario buys, or one a
   [savings goal](#spending-a-goal) buys there, loses value from the day it is bought.
 - **The register** keeps what you paid, and so do GnuCash exports.
-- **Available, the Plan, Budget jars, and spending reports** do not change. Losing value
+- **Free to spend, the Plan, Budget jars, and spending reports** do not change. Losing value
   moves no money, so it is not spending. Saving for the next car is what a
   [savings goal](#savings-goals) is for.
 
@@ -1570,8 +1570,10 @@ cannot be closed or moved; in the browser it is the first view.
 
 **Cash flow over the next N days** charts the cash you will have on hand each day
 of the liquidity period (the N in *Needed within N days*). The line starts at
-today's liquid cash, less any bill already overdue, then steps down on the date of
-each bill and each estimate and up on each scheduled pay. Its lowest day is marked,
+today's cash, less any bill already overdue, then steps down on the date of
+each bill and each estimate and up on each scheduled pay; hover over a day for what
+moved it. The two largest bills and the next pay are named. A second line shows what is
+kept for goals and the reserve: only the cash above it is free. Its lowest day is marked,
 which is the day to watch: if the line goes below zero, a bill falls due before the
 money to pay it arrives. It uses the same bills, estimates, and pay that *Needed*
 counts. A
@@ -1579,8 +1581,13 @@ period longer than about two months is drawn by the week. The chart is not shown
 when nothing is scheduled inside the period, and the Dashboard settings can hide
 it.
 
+**The bar at the top** is today's cash and what it is for: **Free to spend**, **Needed
+in N days**, **Kept for goals**, and the **Reserve**, which add up to all of it. When
+they come to more than the cash there is, nothing is free and the heading says how much
+is short.
+
 Net worth, Assets, and Debts always cover every asset and liability account in the
-book, and Liquid always covers every cash-like account, each valued in the reporting
+book, and Cash always covers every cash-like account, each valued in the reporting
 currency as of the Dashboard date; a missing quote makes the affected figure
 unavailable. Dashboard groups only arrange accounts into rows for reading: adding,
 removing, or rearranging groups never changes those totals, Needed within N days,
@@ -1598,7 +1605,15 @@ row. The loan is not a row of its own. A liability's balance, and the total of a
 group of liabilities only, is what is owed, so it is under **Owed** rather than
 Value or Equity / total.
 
-When there are no committed outgoings, Emergency fund and Months covered say
+**Emergency target** is how much would keep the household for the months you choose with
+no income, and **Months covered** is how long today's cash would last. Both use
+**Monthly needs**: scheduled bills and your estimates, such as groceries and fuel,
+whether paid from the bank or charged to a card you pay in full. (A card that carries a
+balance counts its usual payment instead of its purchases, so nothing counts twice.)
+Clear **Carry in emergency fund** on an account, such as travel, that you would stop
+spending on.
+
+When there are no scheduled outgoings or estimates, Emergency target and Months covered say
 “No committed outgoings” instead of presenting zero as a measured need or duration.
 Add schedules for known commitments and review Dashboard groups before relying on
 those figures. The [synthetic sample book](#synthetic-sample-book) provides a
@@ -1626,7 +1641,7 @@ overdue, everything already in a bill's or an estimate's jar, and what the bills
 and estimates due within the N days still need beyond their jars, less the pay
 scheduled in those days. Money in a jar has already been set aside, so pay arriving
 later only funds what the jars still lack; it never makes jar money available
-again. **Available** is Liquid less Needed, less what savings goals keep out, less
+again. **Free to spend** is Cash less Needed, less what savings goals keep out, less
 the reserve. For example, with rent of 1,800 due on the 30th, half of it in its jar
 from the pay of the 1st, and 2,000 of pay due on the 25th, Needed counts the 900 in
 the jar; the pay of the 25th covers the other 900. An estimate's past date is not
@@ -1645,9 +1660,9 @@ being counted twice.
 
 **In goal jars** shows what your [savings goals](#savings-goals) have set
 aside so far, and a **Savings goals** table lists each goal's target date, target,
-amount in the jar, what is still to save, and status. Available leaves it out, exactly as it leaves out what is in bills' jars. If a goal's
+amount in the jar, what is still to save, and status. Free to spend leaves it out, exactly as it leaves out what is in bills' jars. If a goal's
 money is kept in a non-cash account (a brokerage account, say), only the part not
-yet moved there is kept out of Available, and the card says how much that is.
+yet moved there is kept out of Free to spend, and the card says how much that is.
 
 **Reimbursements due** shows what payers still owe you on
 [reimbursable expenses](#reimbursable-expenses), with the part that is disputed or
@@ -1688,7 +1703,7 @@ headings total their children without double-counting account subtrees. Link an
 asset and loan to show equity, loan-to-value, and a bounded repayment date together.
 When an account needs a reporting-currency quote, Dashboard marks Net worth (and
 that account's group row) unavailable. If a cash-like account needs a quote,
-Liquid, Available, emergency shortfall, and Months covered are unavailable too.
+Cash, Free to spend, emergency shortfall, and Months covered are unavailable too.
 Account rows identify the missing quote, and each withheld total lists the
 balances it leaves out and the quote to add (see [Complete, partial, and unavailable values](#complete-partial-and-unavailable-values)); unaffected bills,
 reserves, and income still appear. Every interface and the printed Dashboard share this disclosure.
@@ -1709,8 +1724,12 @@ conversion, the charts leave it out and say so instead of drawing zero, and the
 change on either side of it is left blank (see
 [Complete, partial, and unavailable values](#complete-partial-and-unavailable-values)).
 
-Two charts sit above the table: assets, debts, and net worth as lines, and net
-worth's composition, with each group of accounts stacked (assets above zero, debts
+Three charts sit above the table. The first draws assets, debts, and net worth as
+lines. **What moved net worth** shows, for each period after the first, what came in
+above zero, what went out below, and **Changes in value**: prices, exchange rates, and
+assets losing value. A transaction counts by what it changed as a whole, so a paycheck
+is its take-home pay, and moving money between your own accounts counts as nothing. The
+last chart is net worth's composition, with each group of accounts stacked (assets above zero, debts
 below) so every column adds up to that period's net worth. A group is a top-level
 account tree; when all your assets sit under one **Assets** account (or all your
 debts under one **Liabilities** account), its subaccounts are the groups instead,
@@ -1761,7 +1780,9 @@ it) is paid in the Plan and in the Projection as its settings say, all of its
 balance or its usual payment, from its payment account, so its spending leaves
 cash and its debt does not grow without end. A card paid in full accrues no
 interest in the Projection. The bridge reconciles to the projected change in
-spendable cash and shows the lowest balance and its date. Each of its cells opens,
+spendable cash. The lowest balance ahead, its date, and the balance at the end start
+from the cash you have today and count what is still to come. What is left of an estimate
+already begun, and any payment due this month and not yet made, count today; for a range that is over, they are what was planned. Each of its cells opens,
 as a category's does, the planned occurrences and recorded transactions it sums,
 each by its share of that row; for transfers, card charges, and card and loan
 payments, each one names the account its cash moved to or came from (**To
@@ -1834,9 +1855,15 @@ counts toward that one.
 In **Expected**, a scheduled payment counts on its date until it is paid, and a partly
 paid one counts what remains.
 
+Above the table, **Cash through the plan** charts the cash at each period's end and the
+least on any day of it: what the ledger holds until **Today**, and what the plan expects
+after it. The lowest day still to come is marked with its amount and date. The table
+opens at the period that holds today, which is underlined; scroll left for earlier ones.
+
 The **opening, ending, and lowest cash**, the projected change, and the figures through
 the as-of date still count each estimate whole on its own date, as the Projection does,
-so spreading never hides a day when cash runs short. The projected change can therefore
+so spreading never hides a day when cash runs short (one already begun counts what is
+left of it today). The projected change can therefore
 differ from the table's total when an estimate reaches past either end of the range.
 Open a cell to see each estimate's whole amount, the dates it covers, and which share
 the cell shows. Expense Explorer and the printed Plan use the same spread amounts.
@@ -2022,8 +2049,12 @@ figures, the cash-flow chart, account groups, pending bills, expected income, pe
 reimbursables, FSA claims needing attention, and savings goals) and any other. A
 row or figure on it opens what it is (a bill's schedule, a card's payment settings,
 the savings goals), and its tables sort by any column. Two more show below them until
-you turn them off in the Dashboard settings: **Spending this month**, as a ring, and **Income and
-spending** for the last six months. A range that starts before the book's first month
+you turn them off in the Dashboard settings: **Spending this month** and **Income and
+spending** for the last six months. **Spending this month** has a bar for each category
+with a mark at a usual month's amount, so a category that is running high stands out. A
+usual month is the median of up to six full months before this one, which one large
+purchase does not move. Tax withheld from a scheduled paycheck is left out, since it is
+taken before the pay arrives; tax you pay yourself is counted. A range that starts before the book's first month
 starts with that month. Foreign-currency activity without an exchange rate for its
 date is left out of both, and the report says so.
 
@@ -2065,11 +2096,15 @@ To compare an alternative:
 3. Add, replace, or suppress scenario events where the alternative changes dated
    activity.
 4. Calculate the scenario and compare it with Base or another saved scenario.
+5. Inspect warnings and detail rather than relying only on the chart.
 
-The Projection chart shows projected cash, investments, and net worth by month, with
+The Projection chart shows projected cash, investments, and net worth by month, and
+**Other assets** (a home, a car, and other property) when you have any, with
 the first month cash runs short marked (and, if it comes first, the month savings
 goals' set-aside money exceeds cash). Comparing with another scenario adds that
-scenario's net worth as a fourth line. Months whose values leave out an amount in a
+scenario's net worth as another line. Up to five events are marked too: a loan paid off,
+a savings goal's date, an account's scenario withdrawals starting, and an account
+running out. Every event is in its month's hover text. Months whose values leave out an amount in a
 currency without an exchange rate are shaded and named under the chart. Hover over
 the chart to see every line's exact amount for that month; in the browser, **Chart
 values** lists every month, and printing can include them as the optional
@@ -2081,7 +2116,6 @@ each debt below, so the column adds up to that year's net worth. The seven
 largest balances are named (cash always is) and the rest combined as **Other**.
 Hover for each account's exact balance; its values print in the same optional
 section. On the desktop, choose **Balances by account** above the chart to see it.
-5. Inspect warnings and detail rather than relying only on the chart.
 
 To keep several scenarios in view, open each one's Projection in a tab of its own:
 **New tab** on the desktop, where the book remembers its tabs for next time, or
@@ -2533,7 +2567,9 @@ day instead.
 
 The goal list is charted too: one column per open goal, labelled with its target
 month, with what is set aside, what is still to save, and what has been spent
-stacked, so each column reaches the goal's target.
+stacked, so each column reaches the goal's target. **Needed a month** is what is still
+to save divided by the months left before the target date, this month counting as one
+when the date is in it.
 
 You can add extra money to a goal's jar at any time, for example a bonus. It is set
 aside in full on its date, and later income spreads only what is still missing.
@@ -2568,13 +2604,13 @@ the final bill:
 | Match the final 3,600 | 400 | 0 |
 | Close the goal | 0 | – |
 
-The roof cost 5,600, and closing the goal releases the 400 left over. **Available** on
+The roof cost 5,600, and closing the goal releases the 400 left over. **Free to spend** on
 the Dashboard does not move when a goal pays: cash falls by 2,000, and so does the
 amount held back for the roof. Until you match the payment, the 2,000 is counted
-twice, once as spent and once as still held, so Available is too low by that much.
+twice, once as spent and once as still held, so Free to spend is too low by that much.
 
 - **Paying before enough is saved.** With 1,000 saved, a 2,500 payment empties the
-  jar, and the other 1,500 comes from your other money, so Available falls by 1,500.
+  jar, and the other 1,500 comes from your other money, so Free to spend falls by 1,500.
   3,500 is then still to save. In all, the goal still costs you 6,000.
 - **Going over the target.** The jar stops at zero, and the goal's status shows how
   far over you went.
@@ -2607,7 +2643,7 @@ what a goal is for, it is listed first for payments there.
   figure. Without the match, the whole roof would be over plan.
 - **Projection.** It starts from what is left in the jar. If a scenario models the
   purchase, what you have already paid is taken off it.
-- **Dashboard.** Only what is left in the jar is kept out of Available.
+- **Dashboard.** Only what is left in the jar is kept out of Free to spend.
 
 **Closing a goal** releases whatever is left in its jar. BreadSched never closes a
 goal for you, because another bill may still be coming; when the whole target has
@@ -2703,7 +2739,7 @@ owed in full; if the payer will not cover part of it, write that part off and
 choose the expense account it becomes, since there is no expense to return it to.
 
 Either way, what is owed sits in an account of type **Receivable**, which counts
-toward net worth but never toward liquidity, Available, or the emergency fund,
+toward net worth but never toward liquidity, Free to spend, or the emergency fund,
 because you cannot spend it yet. Money back is never income. One reimbursable expense can
 gather several charges, say every cost on one expense report, when they are repaid
 together; a single payback links to one reimbursable expense.
@@ -2714,7 +2750,7 @@ What the payer still owes is held in a **Receivable** account. When you track an
 expense, BreadSched moves the amount expected back (or the whole expense, if you
 gave no expected amount) out of the expense account and into the reimbursable expense
 account. So your spending shows only what you will really bear, and your net worth
-includes what is owed. Liquidity, Available, and the emergency fund never count it,
+includes what is owed. Liquidity, Free to spend, and the emergency fund never count it,
 because you cannot spend it yet. Money back moves it out of the receivable account
 again; money back beyond what was owed stays a refund in the expense account. A
 write-off returns the unpaid balance to the expense. A dispute posts nothing.

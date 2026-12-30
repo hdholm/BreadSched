@@ -227,6 +227,28 @@ def test_cash_position_uses_converted_events(db, euro_book):
     assert converted.minimum == converted.closing
 
 
+def test_foreign_cash_already_spent_is_converted_or_named(db, euro_book):
+    """A balance that holds a foreign transaction once stopped the whole Plan."""
+    book, euro = euro_book
+    lunch = Transaction.simple(date(2026, 9, 5), "Lunch", book.rent, book.checking, "20")
+    lunch.currency = euro.handle
+    with db.transaction("Lunch in Lyon") as txn:
+        db.add_transaction(lunch, txn)
+
+    # Under way, and starting after the lunch.
+    for start, as_of in ((date(2026, 9, 1), AS_OF), (START, date(2026, 10, 2))):
+        report = build_category_report(db, start, END, as_of=as_of)
+        assert report.cash_position.closing == report.cash_position.minimum
+        assert not report.completeness.complete
+        assert "20.00 EUR" in "\n".join(report.currency_notes)
+
+    before = build_category_report(db, START, END, as_of=date(2026, 10, 2)).cash_position
+    _quote(db, euro, "1.10")
+    report = build_category_report(db, START, END, as_of=date(2026, 10, 2))
+    assert report.cash_position.opening == before.opening - Money("22")
+    assert "converted to USD at 1.1 USD per EUR" in "\n".join(report.currency_notes)
+
+
 def test_unconverted_income_leaves_expense_remaining_available(db, book):
     from breadsched.gen.services.expense_explorer import query_expense_explorer
     from breadsched.gen.services.plan import PlanQuery

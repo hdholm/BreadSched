@@ -270,7 +270,9 @@ async function netWorthHistory() {
     helpHeading("Net worth history", "net-worth"),
     el("p", { class: "note" }, "Assets less debts, market-valued at each period end "
       + `(the last one on ${data.as_of}). A missing quote leaves that point out of the `
-      + "charts rather than guessing a conversion. The second chart stacks each group "
+      + "charts rather than guessing a conversion. The next shows why it moved: what came in, what went"
+      + " out, and changes in prices, exchange rates, and the worth of cars and the like. "
+      + "The last stacks each group "
       + "of accounts, assets above zero and debts below, so each column adds up to net worth."),
     el("div", { class: "toolbar" }, el("label", {}, "Group by ", choose)),
     ...(data.charts || []).map((chart) => modelChart(chart, { collapseTable: true })),
@@ -546,8 +548,10 @@ function fitCharts(body) {
     const svg = figure.querySelector("svg");
     if (!figure.chartModel || !svg || !svg.clientWidth) continue;
     const width = Math.round(svg.clientWidth), height = Math.round(Math.max(120, svg.clientHeight));
+    // Some charts are as tall as their rows, whatever their tile's height.
+    const own = figure.classList.contains("own-height");
     const [, , drawnWidth, drawnHeight] = (svg.getAttribute("viewBox") || "").split(" ").map(Number);
-    if (Math.abs(drawnWidth - width) < 3 && Math.abs(drawnHeight - height) < 3) continue;
+    if (Math.abs(drawnWidth - width) < 3 && (own || Math.abs(drawnHeight - height) < 3)) continue;
     const next = modelChart(figure.chartModel, { withTable: false, width, height });
     if (!next) continue;
     next.chartModel = figure.chartModel;

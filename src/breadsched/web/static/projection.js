@@ -12,6 +12,8 @@ async function showProjection() {
   const scenarioData = data.scenario;
   const s = data.summary;
 
+  // As on Plan: the choices show once a scenario is saved, the way to make one always.
+  const scenariosSaved = data.controls.scenarios.some((item) => item.handle);
   const scenarioPicker = el("select", {
     name: "scenario",
     onchange: (event) => {
@@ -75,8 +77,8 @@ async function showProjection() {
     } catch (error) { say(error.message, "error"); }
   } },
     el("div", { class: "toolbar" },
-      el("label", {}, "Scenario ", scenarioPicker),
-      el("label", {}, "Compare with ", comparePicker),
+      scenariosSaved ? el("label", {}, "Scenario ", scenarioPicker) : null,
+      scenariosSaved ? el("label", {}, "Compare with ", comparePicker) : null,
       el("label", {}, "Years ", el("input", {
         type: "number", name: "years", min: "1", max: "100", step: "1",
         value: scenarioData.years,
@@ -110,7 +112,7 @@ async function showProjection() {
           state.scenarioManager = scenarioData.handle || "";
           switchTo("Scenarios");
         },
-      }, "Manage scenarios…")),
+      }, scenariosSaved ? "Manage scenarios…" : "New scenario…")),
     el("h3", {}, "Annual assumptions"),
     assumptionInputs(scenarioData.assumptions, "projection_"),
     el("p", { class: "note" },
@@ -217,7 +219,7 @@ async function showProjection() {
       ...bridgeTables(data.bridges)) : null,
     el("p", { class: "note" }, `Scenario "${scenarioData.name}", by year.`),
     table(["Month", { label: "Income", num: true }, { label: "Expense", num: true },
-           { label: "Cash", num: true }, { label: "Holdings", num: true },
+           { label: "Cash", num: true }, { label: "Investments and property", num: true },
            { label: "Liabilities", num: true }, { label: "Net worth", num: true }], yearly));
 }
 
@@ -294,7 +296,7 @@ async function openProjectionDetail(index) {
       el("div", { class: "cards detail-summary" },
         [["Opening cash", data.cash.opening], ["Cash flow", data.cash.flow],
          ["Cash interest", data.cash.interest], ["Closing cash", data.cash.closing],
-         ["Holdings", data.holdings.closing], ["Liabilities", data.liabilities.closing],
+         ["Investments and property", data.holdings.closing], ["Liabilities", data.liabilities.closing],
          ["Net worth", data.net_worth]].map(([label, value]) => el("div", { class: "card" },
           el("div", { class: "label" }, label),
           el("div", { class: `value ${Number(value) < 0 ? "neg" : ""}` }, money(value))))),
