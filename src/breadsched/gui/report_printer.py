@@ -447,14 +447,11 @@ class ReportPrinter:
     # ----------------------------------------------------------------- chart
 
     def _model_chart(self, block: ModelChart) -> _Item:
-        from ..gen.engine.chart_model import SPLIT
-        from ..presentation import chart_split_height
+        from ..presentation import chart_own_height
         from .widgets.model_chart import paint_chart
 
         model = block.model
-        height = min(220.0, self.width * 0.36)
-        if model.kind == SPLIT:
-            height = chart_split_height(model, self.width)
+        height = chart_own_height(model, self.width) or min(220.0, self.width * 0.36)
 
         def draw(cr) -> None:
             cr.save()

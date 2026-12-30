@@ -546,10 +546,10 @@ function fitCharts(body) {
     const svg = figure.querySelector("svg");
     if (!figure.chartModel || !svg || !svg.clientWidth) continue;
     const width = Math.round(svg.clientWidth), height = Math.round(Math.max(120, svg.clientHeight));
-    // A split chart is as tall as its legend, whatever its tile's height.
-    const split = figure.classList.contains("split-chart");
+    // Some charts are as tall as their rows, whatever their tile's height.
+    const own = figure.classList.contains("own-height");
     const [, , drawnWidth, drawnHeight] = (svg.getAttribute("viewBox") || "").split(" ").map(Number);
-    if (Math.abs(drawnWidth - width) < 3 && (split || Math.abs(drawnHeight - height) < 3)) continue;
+    if (Math.abs(drawnWidth - width) < 3 && (own || Math.abs(drawnHeight - height) < 3)) continue;
     const next = modelChart(figure.chartModel, { withTable: false, width, height });
     if (!next) continue;
     next.chartModel = figure.chartModel;

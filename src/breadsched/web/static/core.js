@@ -482,7 +482,63 @@ function splitChart(model, { width = 900 } = {}) {
   svg.append(legend);
   svg.setAttribute("viewBox", `0 0 ${width} ${legendY + 8}`);
   // Its title is the heading above it, with the figure it explains.
-  return el("figure", { class: "model-chart split-chart", "data-key": model.key }, svg);
+  return el("figure", { class: "model-chart split-chart own-height", "data-key": model.key }, svg);
+}
+
+function rankedChart(model, { collapseTable = false, withTable = true, width = 900 } = {}) {
+  // A named bar a row, with an upright mark for the second series
+  // (presentation.charts.chart_ranked_layout).
+  const [bars, marks] = model.series;
+  const all = model.series.flatMap((series) => series.values).filter((value) => value !== null)
+    .map(Number);
+  const most = Math.max(0, ...all);
+  if (!model.categories.length || !(most > 0)) return null;
+  const text = (value) => value === null ? "—" : money(value);
+  const left = Math.min(7 * Math.max(...model.categories.map((name) => name.length)) + 10,
+    width * 0.36);
+  const room = Math.floor((left - 10) / 7);
+  const right = 7 * Math.max(...bars.values.map((value) => text(value).length)) + 14;
+  const scale = Math.max(width - left - right, 1) / most;
+  const height = 30 + 26 * model.categories.length + 4;
+  const currency = model.currency ? ` ${model.currency}` : "";
+  const label = model.currency ? `${model.title} (${model.currency})` : model.title;
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": label });
+  const legend = svgEl("g", { class: "chart-legend" });
+  const colour = `var(--series-${bars.slot})`;
+  legend.append(svgEl("rect", { x: 0, y: 8, width: 12, height: 12, rx: 2, fill: colour }),
+    svgEl("text", { x: 18, y: 18 }, bars.name));
+  if (marks) {
+    const x = 36 + 7 * bars.name.length;
+    legend.append(svgEl("rect", { x, y: 6, width: 3, height: 16, class: "chart-usual" }),
+      svgEl("text", { x: x + 10, y: 18 }, marks.name));
+  }
+  svg.append(legend);
+  model.categories.forEach((name, index) => {
+    const y = 30 + 26 * index + 6, value = bars.values[index];
+    const extent = Math.max(Number(value || 0) * scale, 0);
+    const mark = marks && marks.values[index] !== null && Number(marks.values[index]) >= 0
+      ? left + Number(marks.values[index]) * scale : null;
+    const row = svgEl("g", { class: "chart-legend" });
+    row.append(svgEl("title", {}, [name, ...model.series.map((series) =>
+      `${series.name}: ${text(series.values[index])}${currency}`)].join("\n")),
+    svgEl("text", { x: 0, y: y + 11 }, name.length <= room ? name
+      : `${name.slice(0, Math.max(room - 1, 1))}…`),
+    svgEl("rect", { x: left, y, width: extent, height: 14, fill: colour }));
+    if (mark !== null) {
+      row.append(svgEl("rect", { x: mark - 1.5, y: y - 3, width: 3, height: 20, class: "chart-usual" }));
+    }
+    row.append(svgEl("text", { x: Math.max(left + extent, mark || 0) + 8, y: y + 11 }, text(value)));
+    svg.append(row);
+  });
+  const valuesTable = table(["", ...model.series.map((series) => ({ label: series.name, num: true }))],
+    model.categories.map((name, index) => el("tr", {}, el("td", {}, name),
+      ...model.series.map((series) =>
+        el("td", { class: cls(series.values[index]) }, text(series.values[index]))))));
+  return el("figure", { class: "model-chart own-height", "data-key": model.key },
+    el("figcaption", { class: "note" }, label), svg,
+    !withTable ? null : collapseTable
+      ? el("details", { class: "chart-values" }, el("summary", {}, "Chart values"), valuesTable)
+      : valuesTable);
 }
 
 function pieChart(model, { collapseTable = false, withTable = true, width = 900,
@@ -558,6 +614,7 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
   // a chart again at its tile's own size, so its text stays legible (fitCharts).
   if (!model) return null;
   if (model.kind === "split") return splitChart(model, { width });
+  if (model.kind === "ranked") return rankedChart(model, { collapseTable, withTable, width });
   if (model.kind === "pie") return pieChart(model, { collapseTable, withTable, width, height });
   const stacked = model.kind === "stacked" || model.kind === "share";
   const lines = model.kind === "line";

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ...gen.engine.chart_model import PIE, SPLIT
+from ...gen.engine.chart_model import PIE, RANKED, SPLIT
 from ...plugins.export.report_layout import (
     Actions,
     Cards,
@@ -37,8 +37,8 @@ __all__ = ["DocumentView"]
 #: Widest a card's text may ask to be before it wraps.
 _CARD_TEXT_CHARS = 40
 
-#: How tall a chart is at first, by kind; a split chart grows as its legend wraps.
-_CHART_HEIGHTS = {PIE: 260, SPLIT: 60}
+#: How tall a chart is at first, by kind; one that sets its own height corrects it.
+_CHART_HEIGHTS = {PIE: 260, SPLIT: 60, RANKED: 240}
 
 
 #: Widest wrapped text may ask to be, so a long note never widens its window (#140).

@@ -23,6 +23,7 @@ __all__ = [
     "COLUMN_KINDS",
     "LINE",
     "PIE",
+    "RANKED",
     "SHARE",
     "SPLIT",
     "STACKED",
@@ -46,6 +47,9 @@ PIE = "pie"
 #: One bar across: each series is a part of the single category, in order, of the whole
 #: in ``totals[0]``. For an amount and what it is made of, such as today's cash.
 SPLIT = "split"
+#: One horizontal bar per category, in the order given, of the first series; a second
+#: series is an upright mark on each bar to read it against, such as a usual month.
+RANKED = "ranked"
 #: The forms drawn as columns rather than lines.
 COLUMN_KINDS = frozenset({BARS, STACKED, SHARE})
 

@@ -2037,8 +2037,12 @@ figures, the cash-flow chart, account groups, pending bills, expected income, pe
 reimbursables, FSA claims needing attention, and savings goals) and any other. A
 row or figure on it opens what it is (a bill's schedule, a card's payment settings,
 the savings goals), and its tables sort by any column. Two more show below them until
-you turn them off in the Dashboard settings: **Spending this month**, as a ring, and **Income and
-spending** for the last six months. A range that starts before the book's first month
+you turn them off in the Dashboard settings: **Spending this month** and **Income and
+spending** for the last six months. **Spending this month** has a bar for each category
+with a mark at a usual month's amount, so a category that is running high stands out. A
+usual month is the median of up to six full months before this one, which one large
+purchase does not move. Tax withheld from a scheduled paycheck is left out, since it is
+taken before the pay arrives; tax you pay yourself is counted. A range that starts before the book's first month
 starts with that month. Foreign-currency activity without an exchange rate for its
 date is left out of both, and the report says so.
 

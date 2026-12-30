@@ -42,6 +42,8 @@ it. Older versions cannot open the upgraded book.
   Needed, and Available cards; Available is now called **Free to spend**.
 - **The cash-flow chart steps on the day money moves**, names the largest bills and the
   next pay, says on hover what moved each day, and shows what is kept for goals.
+- **Spending this month shows which categories are running high.** Each has a bar with a
+  mark at a usual month's amount, in place of a ring. Tax withheld from pay is left out.
 - **Months covered and the emergency target count everyday spending.** They left out
   estimates, and anything charged to a card you pay in full, so cash seemed to last longer
   than it would. Expect fewer months than before. Clear **Carry in emergency fund** on

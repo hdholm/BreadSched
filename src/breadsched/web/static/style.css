@@ -384,8 +384,9 @@ th[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
   flex: 1 1 0; min-height: 150px; margin: 0; display: flex; flex-direction: column;
 }
 .dashboard-tile .model-chart svg { flex: 1 1 0; min-height: 120px; max-width: none; }
-.dashboard-tile .split-chart { flex: none; min-height: 0; margin: 4px 0 10px; }
-.dashboard-tile .split-chart svg { flex: none; min-height: 0; }
+.model-chart .chart-usual { fill: var(--chart-ink); }
+.dashboard-tile .own-height { flex: none; min-height: 0; margin: 4px 0 10px; }
+.dashboard-tile .own-height svg { flex: none; min-height: 0; }
 .dashboard-tile .tile-body .cards { margin-bottom: 0; }
 .dashboard-tile h2:first-child { margin-top: 0; font-size: 15px; }
 .dashboard-tile.w1 { grid-column: span 1; } .dashboard-tile.w2 { grid-column: span 2; }

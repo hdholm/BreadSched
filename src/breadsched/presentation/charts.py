@@ -12,7 +12,8 @@ of its exact values beside it.
 export lay a ``ChartModel`` out with the same scale, ticks, and bar rectangles, so
 the three cannot disagree. Values become floats only here, for placing marks; the
 amounts shown in labels, tooltips, and tables stay exact. A split chart is one bar
-across, its parts named with their amounts below it. Columns follow the mark
+across, its parts named with their amounts below it, and a ranked chart one named bar a
+row. Columns follow the mark
 spec: at most 24 units thick, a 2-unit gap between the columns of one group,
 growing from a zero baseline (negative values grow down). A stacked or share chart
 draws one column per category with its series stacked in order, positive values up
@@ -25,7 +26,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ..gen.engine.chart_model import BARS, SHARE, ChartModel
+from ..gen.engine.chart_model import BARS, RANKED, SHARE, SPLIT, ChartModel
 from ..gen.lib.money import Money
 
 __all__ = [
@@ -37,6 +38,8 @@ __all__ = [
     "ChartBarLayout",
     "ChartLineLayout",
     "ChartPieLayout",
+    "ChartRankedLayout",
+    "ChartRankedRow",
     "ChartSegment",
     "ChartSlice",
     "ChartSplitLayout",
@@ -46,8 +49,9 @@ __all__ = [
     "chart_chrome",
     "chart_nice_ticks",
     "chart_pie_layout",
+    "chart_ranked_layout",
     "chart_series_colour",
-    "chart_split_height",
+    "chart_own_height",
     "chart_split_layout",
     "chart_step_points",
     "chart_tick_label",
@@ -481,9 +485,81 @@ def chart_split_layout(model: ChartModel, width: float) -> ChartSplitLayout:
     return ChartSplitLayout(tuple(segments), top, _SPLIT_BAR, legend_y + 8.0)
 
 
-def chart_split_height(model: ChartModel, width: float) -> float:
-    """How tall a split chart is at ``width``: its bar and as many legend rows as it needs."""
-    return chart_split_layout(model, width).height
+# ------------------------------------------------- ranked (a bar for each row)
+
+#: A row's height, its bar's, and the legend's above them.
+_RANKED_ROW = 26.0
+_RANKED_BAR = 14.0
+_RANKED_TOP = 30.0
+
+
+@dataclass(frozen=True, slots=True)
+class ChartRankedRow:
+    category: int
+    label: str
+    amount: str
+    #: The row's text baseline, and its bar: from the shared left edge, down from ``y``.
+    text_y: float
+    y: float
+    width: float
+    #: The x of the second series' mark, if it has a value here.
+    mark_x: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class ChartRankedLayout:
+    rows: tuple[ChartRankedRow, ...]
+    left: float
+    bar: float
+    height: float
+
+    def row_at(self, y: float) -> ChartRankedRow | None:
+        return next(
+            (row for row in self.rows if row.y - 6 <= y < row.y - 6 + _RANKED_ROW),
+            None,
+        )
+
+
+def chart_ranked_layout(model: ChartModel, width: float) -> ChartRankedLayout:
+    """A named bar with its amount for each category, one scale for all of them."""
+    longest = max((len(name) for name in model.categories), default=0)
+    left = min(_MARKER_CHARACTER * longest + 10, width * 0.36)
+    room = int((left - 10) // _MARKER_CHARACTER)
+    amounts = [value.format() if value is not None else "—" for value in model.series[0].values]
+    right = _MARKER_CHARACTER * max((len(text) for text in amounts), default=0) + 14
+    values = [value for series in model.series for value in series.values if value is not None]
+    most = max(values, default=Money(0))
+    scale = max(width - left - right, 1.0) / float(most.rate()) if most > 0 else 0.0
+    marks = model.series[1].values if len(model.series) > 1 else ()
+    rows = []
+    for index, name in enumerate(model.categories):
+        value = model.series[0].values[index]
+        mark = marks[index] if marks else None
+        y = _RANKED_TOP + _RANKED_ROW * index + 6
+        rows.append(
+            ChartRankedRow(
+                index,
+                name if len(name) <= room else name[: max(room - 1, 1)] + "…",
+                amounts[index],
+                y + 11,
+                y,
+                max(float(value.rate()) * scale, 0.0) if value is not None else 0.0,
+                left + float(mark.rate()) * scale if mark is not None and mark >= 0 else None,
+            )
+        )
+    return ChartRankedLayout(
+        tuple(rows), left, _RANKED_BAR, _RANKED_TOP + _RANKED_ROW * len(rows) + 4
+    )
+
+
+def chart_own_height(model: ChartModel, width: float) -> float | None:
+    """How tall a chart that sets its own height is at ``width``; None for the others,
+    which fill the room they are given."""
+    if model.kind == SPLIT:
+        return chart_split_layout(model, width).height
+    if model.kind == RANKED:
+        return chart_ranked_layout(model, width).height
+    return None
 
 
 # ------------------------------------------------------------------ pie (donut)

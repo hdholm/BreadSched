@@ -15,7 +15,7 @@ from html import escape
 
 from ...gen.engine.activity import PlanMeasure
 from ...gen.engine.category_report import CategoryReport
-from ...gen.engine.chart_model import COLUMN_KINDS, LINE, PIE, SPLIT, ChartModel
+from ...gen.engine.chart_model import COLUMN_KINDS, LINE, PIE, RANKED, SPLIT, ChartModel
 from ...gen.engine.dashboard import Dashboard
 from ...gen.engine.projection_result import Projection
 from ...gen.services.expense_explorer import ExpenseDrilldown, ExpenseExplorer
@@ -295,6 +295,8 @@ def model_chart_svg(model: ChartModel, *, dark: bool = False) -> str:
         return _pie_chart_svg(model, width, height, dark)
     if model.kind == SPLIT:
         return _split_chart_svg(model, width, dark)
+    if model.kind == RANKED:
+        return _ranked_chart_svg(model, width, dark)
     if model.kind == LINE:
         return _line_chart_svg(model, width, height, (left, top, right, bottom), dark)
     layout = chart_bar_layout(model, left, top, width - left - right, height - top - bottom)
@@ -458,6 +460,48 @@ def _split_chart_svg(model: ChartModel, width: int, dark: bool) -> str:
             + f'<rect x="{item.legend_x:.1f}" y="{item.legend_y - 10}" width="12" height="12" '
             f'rx="2" fill="{colour}"/><text x="{item.legend_x + 18:.1f}" y="{item.legend_y}" '
             f'font-size="12" fill="{ink}">{escape(item.label)}</text>'
+        )
+    return _svg(model, width, round(layout.height), parts)
+
+
+def _ranked_chart_svg(model: ChartModel, width: int, dark: bool) -> str:
+    """A named bar a row, with an upright mark for the second series."""
+    from ...presentation import chart_chrome, chart_ranked_layout, chart_series_colour
+
+    layout = chart_ranked_layout(model, width)
+    ink, muted = chart_chrome("ink", dark=dark), chart_chrome("secondary", dark=dark)
+    colour = chart_series_colour(model.series[0].slot, dark=dark)
+    parts = [
+        f'<rect x="0" y="8" width="12" height="12" rx="2" fill="{colour}"/>'
+        f'<text x="18" y="18" font-size="12" fill="{ink}">{escape(model.series[0].name)}</text>'
+    ]
+    if len(model.series) > 1:
+        x = 36 + 7 * len(model.series[0].name)
+        parts.append(
+            f'<rect x="{x}" y="6" width="3" height="16" fill="{ink}"/><text x="{x + 10}" y="18" '
+            f'font-size="12" fill="{ink}">{escape(model.series[1].name)}</text>'
+        )
+    currency = f" {model.currency}" if model.currency else ""
+    for row in layout.rows:
+        tip = "\n".join(
+            [model.categories[row.category]]
+            + [f"{s.name}: {_amount_text(s.values[row.category])}{currency}" for s in model.series]
+        )
+        end = layout.left + row.width
+        mark = ""
+        if row.mark_x is not None:
+            end = max(end, row.mark_x)
+            mark = (
+                f'<rect x="{row.mark_x - 1.5:.1f}" y="{row.y - 3}" width="3" '
+                f'height="{layout.bar + 6}" fill="{ink}"/>'
+            )
+        parts.append(
+            f"<g><title>{escape(tip)}</title>"
+            f'<text x="0" y="{row.text_y}" font-size="12" fill="{muted}">{escape(row.label)}</text>'
+            f'<rect x="{layout.left:.1f}" y="{row.y}" width="{row.width:.1f}" '
+            f'height="{layout.bar}" fill="{colour}"/>{mark}'
+            f'<text x="{end + 8:.1f}" y="{row.text_y}" font-size="12" fill="{ink}">'
+            f"{escape(row.amount)}</text></g>"
         )
     return _svg(model, width, round(layout.height), parts)
 

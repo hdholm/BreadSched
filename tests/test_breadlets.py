@@ -17,7 +17,7 @@ from breadsched.api.local import book_server
 from breadsched.api.views import report_document_json
 from breadsched.cli.main import main as cli
 from breadsched.gen.db.sqlite import DbSQLite
-from breadsched.gen.engine.chart_model import PIE, ChartModel, ChartSeries
+from breadsched.gen.engine.chart_model import PIE, RANKED, ChartModel, ChartSeries
 from breadsched.gen.engine.dashboard import BREADLET_PREFIX, SECTIONS
 from breadsched.gen.lib.money import Money
 from breadsched.gen.plug import (
@@ -33,10 +33,15 @@ from breadsched.gen.plug import (
 from breadsched.gen.plug._breadlets import load_installed, resolve_options
 from breadsched.gen.sample_book import create_sample_book
 from breadsched.gen.services import SaveDashboardConfig
-from breadsched.plugins.breadlets import income_and_spending, spending_by_category
+from breadsched.plugins.breadlets import (
+    income_and_spending,
+    spending_against_usual,
+    spending_by_category,
+    withheld_tax_accounts,
+)
 from breadsched.plugins.export.html_report import model_chart_svg, render_html
 from breadsched.plugins.export.report_layout import ModelChart, chart_table
-from breadsched.presentation import chart_pie_layout
+from breadsched.presentation import chart_own_height, chart_pie_layout, chart_ranked_layout
 from breadsched.web.server import serve
 
 TODAY = date(2026, 3, 15)
@@ -244,7 +249,12 @@ def _explorer(spending, income=()):
             label=label, actual=total, categories=categories, currency_incomplete=False
         )
 
-    categories = [SimpleNamespace(account=f"h{index}", name=f"Cat {index}") for index in range(10)]
+    categories = [
+        SimpleNamespace(
+            account=f"h{index}", name=f"Cat {index}", full_name=f"Cat {index}", periods=()
+        )
+        for index in range(10)
+    ]
     return SimpleNamespace(
         categories=categories,
         spending=[point(label, total, cats) for label, total, cats in spending],
@@ -265,6 +275,67 @@ class TestShippedReports:
         # The category refunded more than it spent is not a slice; the net counts it.
         assert model.totals == (sum((value for _h, value in amounts[:9]), Money(0)),)
         assert net == model.totals[0] - _money("200")
+
+    def test_spending_is_read_against_the_median_of_the_months_before(self):
+        def month(food, travel, taxes):
+            return (("h0", _money(food)), ("h1", _money(travel)), ("h2", _money(taxes)))
+
+        explorer = _explorer(
+            [
+                ("Jan", _money("0"), month("100", "0", "900")),
+                ("Feb", _money("0"), month("120", "3000", "950")),
+                ("Mar", _money("0"), month("110", "0", "900")),
+                ("Apr", _money("0"), month("40", "0", "450")),
+            ]
+        )
+        withheld = [_money(text) for text in ("800", "850", "800", "400")]
+        explorer.categories.append(
+            SimpleNamespace(
+                account="fed",
+                name="Federal",
+                full_name="Cat 2:Federal",
+                periods=[SimpleNamespace(actual=amount) for amount in withheld],
+            )
+        )
+        model, spent, usual = spending_against_usual(explorer, "USD", frozenset({"fed"}))
+        # One big trip is not a usual month, and a tax not withheld still counts.
+        assert model.categories == ("Cat 0", "Cat 2")
+        assert model.series[0].values == (_money("40"), _money("50"))
+        assert model.series[1].values == (_money("110"), _money("100"))
+        assert (spent, usual) == (_money("90"), _money("210"))
+
+    def test_the_first_month_has_nothing_usual_to_compare(self):
+        explorer = _explorer([("Jan", _money("0"), (("h0", _money("5")),))])
+        model, spent, usual = spending_against_usual(explorer)
+        assert [series.key for series in model.series] == ["spending"]
+        assert spent == _money("5") and usual is None
+
+    def test_the_dashboard_leaves_out_tax_withheld_from_pay(self, book):
+        taxes = withheld_tax_accounts(book, TODAY)
+        document = _manager().get(DASHBOARD, "spending-this-month").produce(book, {}, TODAY)
+        text = document.text()
+        assert "a usual month is" in text
+        assert ("Tax withheld from pay is left out" in text) == bool(taxes)
+
+    def test_a_ranked_chart_marks_the_usual_amount_on_each_bar(self):
+        model = ChartModel(
+            "r",
+            "R",
+            RANKED,
+            ("Food", "Fuel"),
+            (
+                ChartSeries("a", "So far", (_money("50"), _money("0")), 1),
+                ChartSeries("b", "Usual", (_money("100"), None), 2),
+            ),
+        )
+        layout = chart_ranked_layout(model, 600)
+        food, fuel = layout.rows
+        assert food.mark_x is not None and food.mark_x - layout.left == 2 * food.width
+        assert fuel.mark_x is None and fuel.width == 0
+        assert layout.row_at(fuel.y + 1) is fuel and layout.row_at(0) is None
+        assert layout.height == chart_own_height(model, 600)
+        svg = model_chart_svg(model)
+        assert "Food\nSo far: 50.00\nUsual: 100.00" in svg
 
     def test_income_and_spending_are_side_by_side_per_period(self):
         explorer = _explorer(

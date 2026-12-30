@@ -31,11 +31,11 @@ from ...api import ApiError
 from ...api.local import book_server
 from ...gen.engine import dashboard as engine
 from ...gen.engine import dashboard_grid as grid
-from ...gen.engine.chart_model import SPLIT
 from ...gen.plug import DASHBOARD, PluginManager
 from ...gen.services import DashboardTileInput, SaveDashboardConfig
 from ...gen.services.dashboard_config import DashboardBreadlet, default_layout, settings_of
 from ...plugins.breadlets.dashboard import sharing
+from ...presentation import chart_own_height
 from ..gi_setup import Gdk, GObject, Gtk, Pango
 from ..widgets.bounded import action_row
 from ..widgets.document_view import DocumentView
@@ -245,9 +245,9 @@ class DashboardView(BaseView):
             section.scroller.set_propagate_natural_height(True)
             section.scroller.set_propagate_natural_width(True)
         for chart in _charts(view):
-            # A chart fills its tile's height, as small as a short tile needs; a split
-            # chart is one bar, as tall as its legend.
-            if chart.model is not None and chart.model.kind == SPLIT:
+            # A chart fills its tile's height, as small as a short tile needs, unless its
+            # rows set its height.
+            if chart.model is not None and chart_own_height(chart.model, 1000) is not None:
                 continue
             chart.set_content_height(_CHART_HEIGHT)
             chart.set_vexpand(True)

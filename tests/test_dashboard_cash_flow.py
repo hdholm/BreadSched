@@ -160,11 +160,11 @@ def test_cash_that_cannot_be_valued_is_not_drawn(board):
 
 
 def test_a_split_charts_legend_wraps_when_narrow(board):
-    from breadsched.presentation import chart_split_height, chart_split_layout
+    from breadsched.presentation import chart_own_height, chart_split_layout
 
     board.config.reserve = Money("500")
     chart = board.cash_split_chart()
-    assert chart_split_height(chart, 200) > chart_split_height(chart, 1200)
+    assert chart_own_height(chart, 200) > chart_own_height(chart, 1200)
     layout = chart_split_layout(chart, 1200)
     end = layout.segments[-1]
     assert round(end.x + end.width, 6) == 1200
@@ -222,3 +222,15 @@ def test_the_printed_dashboard_carries_the_chart_unless_its_section_is_hidden(bo
 
     board.config.sections["cash_flow"] = False
     assert [item.model.key for item in charts(dashboard_layout(board))] == ["dashboard-cash-split"]
+
+
+def test_the_browser_draws_every_kind_of_chart_an_engine_describes():
+    from pathlib import Path
+
+    import breadsched.web
+    from breadsched.gen.engine import chart_model
+
+    core = (Path(breadsched.web.__file__).parent / "static" / "core.js").read_text("utf-8")
+    for kind in (chart_model.SPLIT, chart_model.RANKED, chart_model.PIE):
+        assert f'model.kind === "{kind}"' in core
+    assert "model.stepped" in core and "model.notes" in core

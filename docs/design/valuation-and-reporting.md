@@ -661,7 +661,7 @@ colours, never a series colour. Budget jars is the first report charted this way
 per account, planned against actual draws by period (slots 1 and 2) and each jar's
 level beside its target (slots 3 and 4).
 
-A model's `kind` is `BARS`, `LINE`, `STACKED`, `SHARE`, `SPLIT`, or `PIE` (a ring; see
+A model's `kind` is `BARS`, `LINE`, `STACKED`, `SHARE`, `SPLIT`, `RANKED`, or `PIE` (a ring; see
 [Breadlets](breadlets.md#charts-drawn-as-a-ring)). A line chart may carry `ChartMarker`s (a
 labelled vertical rule at one category) and `partial_from`, the first category whose
 values leave something out, shaded with `partial_note` beside it.
@@ -699,6 +699,11 @@ uses it for today's cash: what is free, needed, kept for goals, and the reserve,
 terms of `available`, so the parts sum to the cash exactly. When they come to more than
 the cash there is, the bar is what the cash is needed for and the title says how much is
 missing. Its title is the heading above it, so it carries no caption of its own.
+
+`RANKED` is a named bar with its amount for each category, in the order given, on one
+scale (`chart_ranked_layout`); a second series is an upright mark to read each bar
+against. `SPLIT` and `RANKED` charts set their own height (`chart_own_height`) where the
+others fill the room they are given.
 
 `savings_goals.goals_chart` stacks each open goal's `set_aside` under its
 `remaining` (slots 1 and 2) with its `target` as the column total (the two always
