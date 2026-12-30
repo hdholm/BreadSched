@@ -10,24 +10,30 @@ bills. With no income expected before the target date, time is the basis instead
 the gap is spread evenly by day.
 
 Once the target date has passed, the whole target stays set aside (a milestone
-spends nothing) until the goal is closed, which releases the earmark.
+spends nothing) until it is spent or the goal is closed, which releases the earmark.
+
+**What the jar holds is what was saved less what was spent** (the payments matched to
+the goal, ``goal_spending``). Spending does not start the saving over: what is still to
+save is the target less what was ever saved. A payment larger than the jar takes the
+rest from other money, which then need not be saved again.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from fractions import Fraction
 
 from ..db.sqlite import DbSQLite
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from ..lib.savings_goal import SavingsGoal
 from ..lib.scheduled import ScheduledTransaction
 from . import ledger
 from .cash_flow import income_occurrences, income_schedules
 from .chart_model import ChartModel
 from .currency import reporting_fraction
+from .goal_spending import GoalPayment, goal_payments
 
 __all__ = ["GoalProgress", "goal_progress", "goals_chart", "goals_progress", "spendable_hold"]
 
@@ -36,9 +42,13 @@ __all__ = ["GoalProgress", "goal_progress", "goals_chart", "goals_progress", "sp
 class GoalProgress:
     """One goal's earmark on a date.
 
+    ``set_aside`` is what the jar holds now: what was saved less what was spent.
+    ``remaining`` is what is still to save, which spending never raises, so the two
+    and what was spent (up to the target) add to the target.
+
     ``status`` is ``not started`` (before the start date), ``saving``, ``reached``
-    (the whole target is set aside), or ``closed``. ``basis`` names how income
-    was prorated: ``income`` or ``time``.
+    (the whole target is set aside), ``spent`` (and paid out), or ``closed``. ``basis``
+    names how income was prorated: ``income`` or ``time``.
     """
 
     goal: SavingsGoal
@@ -53,6 +63,16 @@ class GoalProgress:
     basis: str
     liquid_account: bool
     account_balance: Money
+    #: Spent from the goal: the payments matched to it, less refunds.
+    spent: Money = field(default_factory=lambda: Money(0))
+    #: The part of it paid before it was saved, from other money.
+    advanced: Money = field(default_factory=lambda: Money(0))
+    payments: int = 0
+
+    @property
+    def over(self) -> Money:
+        """What was spent beyond the target."""
+        return max(Money(0), self.spent - self.target)
 
 
 def _segment_share(
@@ -82,8 +102,16 @@ def goal_progress(
     as_of: date,
     *,
     schedules: list[ScheduledTransaction] | None = None,
+    payments: Sequence[GoalPayment] | None = None,
 ) -> GoalProgress:
-    """Compute what ``goal`` has set aside on ``as_of``."""
+    """Compute what ``goal`` has set aside on ``as_of``.
+
+    ``payments`` (:func:`goal_spending.goal_payments`) and ``schedules`` may be shared
+    by a caller asking about many goals or dates.
+    """
+    if payments is None:
+        payments = goal_payments(db).get(goal.handle, ())
+    paid = [item for item in payments if item.when <= as_of]
     account = db.get_account(goal.account)
     account_name = db.full_name(goal.account) if account is not None else goal.account
     liquid = account is not None and account.atype.is_cash_like and not account.placeholder
@@ -94,62 +122,86 @@ def goal_progress(
     )
     target = goal.target_amount
     fraction = reporting_fraction(db)
+    spent = max(Money(0), money_sum(item.amount for item in paid))
 
-    def result(allocated: Money, from_income: Money, status: str, basis: str) -> GoalProgress:
-        set_aside = min(target, allocated + from_income).quantize(fraction)
-        from_income = (set_aside - min(allocated, set_aside)).quantize(fraction)
+    if not goal.is_open(as_of):
+        return GoalProgress(
+            goal, as_of, account_name, target, Money(0), Money(0), Money(0), Money(0),
+            "closed", "", liquid, balance, spent, Money(0), len(paid),
+        )  # fmt: skip
+
+    def result(saved: Money, advanced: Money, status: str, basis: str) -> GoalProgress:
+        saved = min(target, saved).quantize(fraction)
+        advanced = min(advanced, saved)
+        allocated = min(goal.allocated(as_of), saved - advanced)
+        if spent >= target:
+            status = "spent"
+        elif status == "saving" and saved >= target:
+            status = "reached"
         return GoalProgress(
             goal,
             as_of,
             account_name,
             target,
-            min(allocated, set_aside),
-            from_income,
-            set_aside,
-            target - set_aside,
-            "reached" if status == "saving" and set_aside >= target else status,
+            allocated,
+            (saved - allocated - advanced).quantize(fraction),
+            max(Money(0), saved - spent),
+            target - saved,
+            status,
             basis,
             liquid,
             balance,
+            spent,
+            advanced,
+            len(paid),
         )
 
-    if not goal.is_open(as_of):
-        return GoalProgress(
-            goal, as_of, account_name, target, Money(0), Money(0), Money(0), Money(0),
-            "closed", "", liquid, balance,
-        )  # fmt: skip
-    allocated = goal.allocated(as_of)
-    if as_of < goal.start_date:
-        return result(allocated, Money(0), "not started", "")
-    if as_of >= goal.target_date:
-        # A milestone keeps its whole target set aside once the date has passed.
-        return result(allocated, target - min(allocated, target), "saving", "")
-    schedules = income_schedules(db, as_of) if schedules is None else schedules
-    set_aside = sum(
-        (item.amount for item in goal.allocations if item.allocated_on < goal.start_date),
-        Money(0),
-    )
-    cursor = goal.start_date - timedelta(days=1)
-    basis = "income"
-    boundaries: Iterable[tuple[date, Money]] = (
-        (item.allocated_on, item.amount)
+    # What changes the saving besides income: extra money, set aside before its day's
+    # income, and payments, made after it.
+    changes: list[tuple[date, int, Money]] = [
+        (item.allocated_on - timedelta(days=1), 1, item.amount)
         for item in goal.allocations
-        if goal.start_date <= item.allocated_on <= as_of
-    )
-    for allocated_on, amount in [*boundaries, (as_of + timedelta(days=1), Money(0))]:
-        # Income before the allocation's date spreads the gap as it stood then;
-        # the allocation is set aside before that day's income.
-        through = allocated_on - timedelta(days=1)
+        if item.allocated_on <= as_of
+    ]
+    changes += [(item.when, 0, item.amount) for item in paid]
+    past_target = as_of >= goal.target_date
+    if not past_target and as_of >= goal.start_date:
+        if schedules is None:
+            schedules = income_schedules(db, as_of)
+        changes.append((as_of, 2, Money(0)))
+    saved = advanced = paid_out = Money(0)
+    cursor = goal.start_date - timedelta(days=1)
+    last_saving = goal.target_date - timedelta(days=1)
+    basis = "income"
+    for through, kind, amount in sorted(changes, key=lambda item: item[:2]):
+        # Income before the change spreads the gap as it stood then.
+        through = min(through, last_saving)
         if through > cursor:
-            gap = target - set_aside
-            if gap > 0:
+            gap = target - saved
+            if gap > 0 and (not past_target or paid):
+                if schedules is None:
+                    schedules = income_schedules(db, as_of)
                 share, basis = _segment_share(
                     db, schedules, cursor, through, goal.target_date, as_of
                 )
-                set_aside = set_aside + gap * share
+                saved = saved + gap * share
             cursor = through
-        set_aside = set_aside + amount
-    return result(allocated, set_aside - allocated, "saving", basis)
+        if kind == 1:
+            saved = saved + amount
+        elif kind == 0:
+            # Paid before it was saved: the rest came from elsewhere, and need not be
+            # saved again.
+            paid_out = paid_out + amount
+            short = min(target, paid_out) - saved
+            if short > 0:
+                saved = saved + short
+                advanced = advanced + short
+    if as_of < goal.start_date:
+        return result(saved, advanced, "not started", "")
+    if past_target:
+        # A milestone keeps its whole target set aside once the date has passed.
+        return result(target, advanced, "saving", "")
+    return result(saved, advanced, "saving", basis)
 
 
 def goals_progress(
@@ -157,8 +209,12 @@ def goals_progress(
 ) -> list[GoalProgress]:
     """Every goal's progress, sharing one scan for income schedules."""
     schedules = income_schedules(db, as_of)
+    payments = goal_payments(db)
     chosen = db.iter_savings_goals() if goals is None else goals
-    return [goal_progress(db, goal, as_of, schedules=schedules) for goal in chosen]
+    return [
+        goal_progress(db, goal, as_of, schedules=schedules, payments=payments.get(goal.handle, ()))
+        for goal in chosen
+    ]
 
 
 def spendable_hold(progress: Iterable[GoalProgress]) -> Money:
@@ -189,15 +245,17 @@ def goals_chart(progress: Iterable[GoalProgress], currency: str = "") -> ChartMo
     """Each open goal's progress toward its target by its target date.
 
     One column per goal, labelled with its target month: what is set aside (slot 1)
-    below what is still to save (slot 2). The two are the goal's own values and sum
-    exactly to its target (the chart's ``totals``). Closed goals are left out.
+    below what is still to save (slot 2) and, once any goal has been spent from, what
+    was spent (slot 3). They are the goal's own values and sum exactly to its target
+    (the chart's ``totals``). Closed goals are left out.
     """
     from .chart_model import STACKED, ChartSeries
 
     shown = [item for item in progress if item.status != "closed"]
     for item in shown:
-        if item.set_aside + item.remaining != item.target:
-            raise AssertionError("a goal's set-aside and remaining do not make its target")
+        if item.set_aside + item.remaining + min(item.spent, item.target) != item.target:
+            raise AssertionError("a goal's set-aside, remaining, and spent miss its target")
+    spent = tuple(min(item.spent, item.target) for item in shown)
     return ChartModel(
         "goals",
         "Savings goals: set aside toward each target",
@@ -206,6 +264,7 @@ def goals_chart(progress: Iterable[GoalProgress], currency: str = "") -> ChartMo
         (
             ChartSeries("set_aside", "In the jar", tuple(item.set_aside for item in shown), 1),
             ChartSeries("remaining", "Still to save", tuple(item.remaining for item in shown), 2),
+            *((ChartSeries("spent", "Spent", spent, 3),) if any(spent) else ()),
         ),
         currency,
         totals=tuple(item.target for item in shown),

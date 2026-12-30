@@ -598,6 +598,9 @@ def _goal_progress_json(item: GoalProgress) -> dict[str, Any]:
         "basis": item.basis,
         "liquid_account": item.liquid_account,
         "account_balance": to_json(item.account_balance),
+        "spent": to_json(item.spent),
+        "advanced": to_json(item.advanced),
+        "payments": item.payments,
     }
 
 
@@ -615,6 +618,9 @@ def _goal_progress_from_json(row: dict[str, Any]) -> GoalProgress:
         row["basis"],
         bool(row["liquid_account"]),
         Money(row["account_balance"]),
+        Money(row["spent"]),
+        Money(row["advanced"]),
+        int(row["payments"]),
     )
 
 

@@ -282,6 +282,16 @@ status sentences, restate implementation history, or make content-free edits jus
 to touch a document. A no-change disposition is still a review, not a blanket
 exemption, and the documents must be accurate when the pull request merges.
 
+The User Guide explains how a feature works, not only which button to press. For a new
+or changed feature, say what it means in plain words, give a small worked example with
+numbers, cover the cases a user will meet (too much, too little, too early, undone), and
+say how it affects the features around it: what it changes in the Plan, the Dashboard,
+the Projection, and the jars, and what it leaves alone. If the design of the feature was
+explained to someone to get it agreed, that explanation belongs in the guide. The
+sections on [spending a goal](src/breadsched/USER_GUIDE.md#spending-a-goal) and
+[how the Plan spreads estimates](src/breadsched/USER_GUIDE.md#how-the-plan-spreads-estimates)
+are the pattern.
+
 Examples:
 
 - **Runtime feature** (for example a new Dashboard card): User Guide overview and

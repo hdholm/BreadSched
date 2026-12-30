@@ -38,6 +38,7 @@ from breadsched.gen.lib import (
     SplitLink,
     Transaction,
 )
+from breadsched.gen.lib.account import Depreciation
 from breadsched.gen.lib.commodity import Commodity
 from breadsched.gen.lib.notes import notes_digest
 from breadsched.gen.plug import IMPORTER, PluginManager
@@ -211,6 +212,8 @@ class TestSqliteImport:
         mortgage = accounts["mortgage"]
         fsa = accounts["fsa"]
         brokerage.investment.annual_return = Decimal("0.061")
+        house = accounts["house"]
+        house.depreciation = Depreciation(Decimal("0.2"), Money("9000"), date(2026, 1, 1))
         mortgage.atype = AccountType.LOAN
         mortgage.liability.linked_asset = accounts["house"].handle
         mortgage.liability.annual_interest = Decimal("0.0525")
@@ -229,7 +232,7 @@ class TestSqliteImport:
             )
         ]
         with db.transaction("Local household semantics") as txn:
-            for account in (brokerage, mortgage, fsa, fund, claims):
+            for account in (brokerage, house, mortgage, fsa, fund, claims):
                 db.commit_account(account, txn)
 
         with sqlite3.connect(source.path) as gnc:
@@ -252,6 +255,7 @@ class TestSqliteImport:
         assert refreshed_fund.commodity_scu == 1000
         assert refreshed_fund.parent == source.ids.brokerage
         assert refreshed_brokerage.investment.annual_return == Decimal("0.061")
+        assert db.get_account(source.ids.house).depreciation == house.depreciation
         assert refreshed_mortgage.atype is AccountType.LOAN
         assert refreshed_mortgage.liability.linked_asset == source.ids.house
         assert refreshed_mortgage.liability.annual_interest == Decimal("0.0525")

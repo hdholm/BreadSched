@@ -327,7 +327,11 @@ In Accounts, **New Account** and **Edit Account** (toolbar icons, the Actions me
 or an account's right-click menu) open the account editor: its name, type, parent,
 code, description, and notes, whether it is a placeholder or hidden, and the
 settings its type has, such as a card's payment terms, a loan's asset, an FSA's
-funding years, or an investment's return and cost method. **Open Register** (or
+funding years, or an investment's return and cost method. For a car or household goods,
+an Asset account has **Loses value over time**, with the percent it loses a year and,
+if you know one, a value and the date it was worth that; see
+[Cars and household goods that lose value](../USER_GUIDE.md#cars-and-household-goods-that-lose-value).
+**Open Register** (or
 double-clicking the account) opens its register. **Delete Account** (on the
 toolbar, in the menus, or in the editor) asks first, and refuses an account the
 book still needs, saying why. The account selected stays selected, and in view,
@@ -461,7 +465,7 @@ one; **Print…** prints it. The charted reports are:
 
 - **Spending by category**: where the money went, each top-level expense category
   as its share of a ring (the eighth and later are one *Other* slice).
-- **Income and spending**: income beside spending for each month, quarter or year,
+- **Income and spending**: income beside spending for each period, from a week to a year,
   and what was left over.
 
 **Budget Jars**, **Net Worth History**, **Tax Year**, and **Realized Gains** are
@@ -977,8 +981,9 @@ right-click menu holds those on its row, and the line under the candidates says 
 the available ones do. Without a toolbar icon of its own, Resolve actuals is opened
 from the Plan's **Resolve Actuals…** or **View → Review**. The Plan summary gives planned,
 actual, and variance through the as-of date; **Show** chooses Plan, Period actual,
-or Period variance for the table (see
-[Reporting terms](../USER_GUIDE.md#reporting-terms)). The foreign-currency note sits
+Period variance, or Expected for the table (see
+[How the Plan spreads estimates](../USER_GUIDE.md#how-the-plan-spreads-estimates)).
+After **Apply**, the old figures stay, marked **Updating…**, until the new ones are in. The foreign-currency note sits
 under the Plan summary. A period or cell that leaves out an amount without a quote
 reads **partial**, and its tooltip lists what is left out; Projection, the
 Dashboard, net worth history, and Expense Explorer show the same labels and lists
@@ -1046,13 +1051,19 @@ again. See
 ## Savings goals
 
 Choose **Savings Goals…** in the menus. Each goal shows its account, target date,
-target, what is set aside, what remains, and its status. To add a goal, fill in the
+target, what is in the jar, what has been spent, what is still to save, and its status.
+To add a goal, fill in the
 name, the account that holds the money, the target amount, the date to start saving,
-and the target date, then choose **Add goal**. **Edit** loads a goal into the form;
+and the target date, and choose what the money is **For** if you know, then choose
+**Add goal**. **Edit** loads a goal into the form;
 save it with **Save changes**. With a goal loaded, **Add to jar** sets extra
-money aside on the date you enter. **Close** releases a goal's money (for example
-after the purchase), **Reopen** undoes that, and **Delete** removes the goal; Edit →
-Undo restores it. **Show closed goals** includes closed goals in the list. On the
+money aside on the date you enter. **Payments…** opens **Match to Plan** on the payments that
+spent the goal's money, or could have: check each one that did. You can also match a
+payment from its own row in the register, or in Review, where goals are listed after
+the planned items ([Spending a goal](../USER_GUIDE.md#spending-a-goal)). **Close**
+releases what is left in the jar; when a payment uses up the target, the window offers
+to close it. **Reopen** undoes that, and **Delete** removes the goal and leaves its
+payments to match again; Edit → Undo restores both. **Show closed goals** includes closed goals in the list. On the
 Dashboard, the **Savings goals** table lists each open goal; activate a row to open
 this window.
 

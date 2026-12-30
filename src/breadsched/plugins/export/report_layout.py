@@ -34,6 +34,7 @@ from ...gen.services.plan import PlanGoalMilestone
 from ...gen.services.transaction_search import FindResult, FoundGroup
 from ...presentation import (
     PLAN_REIMBURSABLE_HEADING,
+    PLAN_SPREAD_NOTE,
     currency_totals_text,
     goal_status_text,
     plan_goal_text,
@@ -801,7 +802,15 @@ def _goals_blocks(board: Dashboard) -> tuple[Block, ...]:
     return (
         Heading(f"Savings goals ({len(board.goals)})"),
         Table(
-            _columns("Goal", "Target date", "#Target", "#In the jar", "#Remaining", "Status"),
+            _columns(
+                "Goal",
+                "Target date",
+                "#Target",
+                "#In the jar",
+                "#Spent",
+                "#Still to save",
+                "Status",
+            ),
             tuple(
                 TableRow(
                     (
@@ -809,6 +818,7 @@ def _goals_blocks(board: Dashboard) -> tuple[Block, ...]:
                         _text(item.goal.target_date.isoformat()),
                         _money_cell(item.target),
                         _money_cell(item.set_aside),
+                        _money_cell(item.spent),
                         _money_cell(item.remaining),
                         _text(goal_status_text(item)),
                     ),
@@ -891,8 +901,8 @@ def plan_layout(
             ),
             Card(
                 "Projected change in spendable cash",
-                signed_money_text(activity.planned_cash_change),
-                activity.planned_cash_change < 0,
+                signed_money_text(activity.dated_cash_change),
+                activity.dated_cash_change < 0,
             ),
             Card(
                 f"Planned change through {report.as_of.isoformat()}",
@@ -999,6 +1009,7 @@ def plan_layout(
     total_column = (Column("Total", True),)
     lead: list[Block] = [
         cards,
+        Paragraph(PLAN_SPREAD_NOTE),
         *_completeness(report.completeness, "Plan totals"),
         *_notes(report.currency_notes),
     ]
@@ -1088,6 +1099,11 @@ def projection_layout(
             Card("Ending cash", money_text(result.ending_cash), result.ending_cash < 0),
             Card("Lowest cash", money_text(result.minimum_cash), result.minimum_cash < 0),
             Card("Total growth", money_text(result.total("investment_growth"))),
+            *(
+                [Card("Depreciation", money_text(lost))]
+                if (lost := result.total("depreciation"))
+                else []
+            ),
             Card("Contributions", money_text(result.total("contributions"))),
             Card("Taxable withdrawals", money_text(result.total("withdrawals"))),
             Card("Retirement distributions", money_text(result.total("retirement_distributions"))),
@@ -1529,6 +1545,7 @@ def net_worth_change_layout(change: NetWorthChange) -> ReportDocument:
         (
             (f"Opening net worth ({change.opening_on.isoformat()})", change.opening),
             ("Postings", change.posted),
+            *([("Depreciation", change.depreciation)] if change.depreciation else []),
             ("Market and exchange-rate changes", change.revaluation),
             (f"Closing net worth ({change.closing_on.isoformat()})", change.closing),
             ("Change", change.change),

@@ -254,7 +254,7 @@ async function netWorthHistory() {
   const points = data.points;
   const choose = el("select", { onchange: (event) => {
     state.netWorthPeriod = event.target.value; render();
-  } }, [["month", "Month"], ["quarter", "Quarter"], ["year", "Year"]].map(([value, label]) =>
+  } }, GROUPINGS.map(([value, label]) =>
     el("option", { value, selected: value === period ? "selected" : null }, label)));
   const amount = (value) => value === null ? "Missing quote" : money(value);
   const slot = el("div", { class: "net-worth-change-slot" });
@@ -326,9 +326,10 @@ async function netWorthChange(point, slot) {
         item.currency, amount(item.effect)]),
       total(`Opening net worth (${data.opening_on})`, data.opening),
       total("Postings", data.posted),
+      Number(data.depreciation) ? total("Depreciation", data.depreciation) : null,
       total("Market and exchange-rate changes", data.revaluation),
       total(`Closing net worth (${data.closing_on})`, data.closing),
-      total("Change", data.change)])));
+      total("Change", data.change)].filter(Boolean))));
 }
 
 // The dashboard: every item on it is a dashboard breadlet's document (the summary

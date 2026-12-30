@@ -398,6 +398,9 @@ class DbBase(Callback, ABC):
     def get_savings_goal(self, handle: str) -> SavingsGoal | None: ...
 
     @abstractmethod
+    def iter_goal_matched_transactions(self) -> Iterator[Transaction]: ...
+
+    @abstractmethod
     def iter_savings_goals(self) -> Iterator[SavingsGoal]: ...
 
     # ---------------------------------------------------------------- metadata

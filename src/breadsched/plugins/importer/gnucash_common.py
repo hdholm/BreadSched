@@ -18,7 +18,7 @@ import gzip
 import hashlib
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -933,6 +933,7 @@ class ImportSink:
         imported.fsa.dependent_care = existing.fsa.dependent_care
         imported.investment.annual_return = existing.investment.annual_return
         imported.investment.cost_basis_method = existing.investment.cost_basis_method
+        imported.depreciation = replace(existing.depreciation)
         imported.liability.annual_interest = existing.liability.annual_interest
         imported.planning.exclude_from_projection = existing.planning.exclude_from_projection
         imported.group = existing.group

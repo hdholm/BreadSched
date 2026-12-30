@@ -110,6 +110,8 @@ class TestRegistry:
         assert options["start"]["default"] == "2025-04-01"
         assert options["end"]["default"] == "2026-03-31"
         assert options["period"]["choices"] == [
+            ["week", "Week"],
+            ["biweek", "Two weeks"],
             ["month", "Month"],
             ["quarter", "Quarter"],
             ["year", "Year"],

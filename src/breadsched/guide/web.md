@@ -111,7 +111,10 @@ nothing is written and the guide says why.
 
 In **Accounts**, choose an account to change its settings: its type, a card's
 payment terms, an FSA's funding years, emergency-fund inclusion, or an investment's
-cost method. See [Accounts](../USER_GUIDE.md#accounts).
+cost method. For a car or household goods, **Loss of value…** on an Asset account sets
+the percent it loses a year and, if you know one, a value and the date it was worth
+that; see
+[Cars and household goods that lose value](../USER_GUIDE.md#cars-and-household-goods-that-lose-value). See [Accounts](../USER_GUIDE.md#accounts).
 
 ## Configure the Dashboard
 
@@ -507,10 +510,12 @@ application on the computer that serves the book, while anyone else the book is 
 with keeps their own.
 The Plan response carries a `currency` object with the conversion evidence shown in
 the foreign-currency note. The summary cards give planned change, actual, and
-variance through the as-of date; **Show** chooses Plan, Period actual, or Period
-variance for the table (see [Reporting terms](../USER_GUIDE.md#reporting-terms)).
+variance through the as-of date; **Show** chooses Plan, Period actual, Period
+variance, or Expected for the table (see
+[How the Plan spreads estimates](../USER_GUIDE.md#how-the-plan-spreads-estimates)).
 Value details follow the chosen scenario; a cash bridge value opens one too
-(`GET /api/plan/detail?bridge_kind=transfers&start=…&end=…`, with no `account`),
+(`GET /api/plan/detail?bridge_kind=transfers&start=…&end=…`, with no `account`; `period`
+names the grouping, so that the detail shows the same share of an estimate as its cell),
 and each transfer in it names the account its cash moved to. A card, period, or cell that leaves out an
 amount without a quote carries a **Partial** label; expand the label under the
 cards to see each excluded amount and the rate or price to add. Projection, the
@@ -561,11 +566,17 @@ merchant table. **Carry prior periods** turns rollover on. See
 
 ## Savings goals
 
-**Savings Goals** lists each goal's account, target date, target, what is set aside, what
-remains, and its status. Fill in the form below the list and choose **Add goal**;
+**Savings Goals** lists each goal's account, target date, target, what is in the jar, what
+has been spent, what is still to save, and its status. Fill in the form below the list,
+with what the money is **For** if you know, and choose **Add goal**;
 **Edit** loads a goal into the form for **Save changes**. Enter an amount beside a
-goal and choose **Add to jar** to set extra money aside today. **Close** releases a
-goal's money, **Reopen** undoes that, and **Delete** removes the goal. **Show closed
+goal and choose **Add to jar** to set extra money aside today. **Payments…** opens **Match
+to Plan** on the payments that spent the goal's money, or could have: check each one
+that did. You can also match a payment from its own register row, or in Review, where
+goals are listed after the planned items
+([Spending a goal](../USER_GUIDE.md#spending-a-goal)). **Close** releases what is left in
+the jar; when a payment uses up the target, the page offers to close it. **Reopen**
+undoes that, and **Delete** removes the goal and leaves its payments to match again. **Show closed
 goals** includes closed goals. The Dashboard lists each open goal under **Savings
 goals**; choose a goal's name to open **Savings Goals**. After **Edit**, the form below the
 goal form changes that goal in one scenario: choose the scenario, enter a different

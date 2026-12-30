@@ -7,7 +7,7 @@ from datetime import date
 
 from ..api.protocol import BookApi
 from ..gen.engine import plan_detail
-from ..gen.engine.activity import CashBridgeKind
+from ..gen.engine.activity import CashBridgeKind, ReportingPeriod
 from ..gen.lib import PlanningFlowKind
 from ..gen.services.plan_cells import PlanCellQuery
 from ..presentation import plan_detail_cost_text
@@ -23,6 +23,7 @@ def plan_detail_report(
     requirement_kind: str | None = None,
     *,
     bridge_kind: CashBridgeKind | None = None,
+    period: ReportingPeriod | None = None,
 ) -> dict:
     """Explain one Plan category, planning-flow, cash-requirement, or bridge cell."""
     explained = book.explain_plan_cell(
@@ -34,6 +35,7 @@ def plan_detail_report(
             flow_kind=PlanningFlowKind(flow_kind) if flow_kind else None,
             requirement_kind=requirement_kind or None,
             bridge_kind=bridge_kind,
+            period=period,
         )
     )
     scenario_name = explained.scenario_name
@@ -87,6 +89,8 @@ def plan_detail_report(
             "planned": detail.planned,
             "actual": detail.actual,
             "variance": detail.variance,
+            "expected": detail.expected,
+            "still_expected": detail.still_expected,
             **_cost(detail),
         },
         "planned": [
@@ -99,6 +103,7 @@ def plan_detail_report(
                 "expected": item.expected,
                 "actual": item.actual,
                 "variance": item.variance,
+                "still_expected": item.still_expected,
                 "actual_transaction": item.actual_transaction,
                 "actual_date": item.actual_date,
                 "explanation": list(item.explanation),

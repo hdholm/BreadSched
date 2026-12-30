@@ -47,7 +47,7 @@ LOG = get_logger(__name__)
 
 __all__ = ["DbSQLite", "is_portal_book", "migration_backup_path", "stored_schema_version"]
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 T = TypeVar("T", bound=PrimaryObject)
 
 _SCHEMA = """
@@ -978,6 +978,17 @@ class DbSQLite(ChangeVerification):
 
     def get_transaction(self, handle: str) -> Transaction | None:
         return self._get("txn", handle, Transaction)
+
+    def iter_goal_matched_transactions(self) -> Iterator[Transaction]:
+        """Transactions with a split matched to a savings goal, in ledger order."""
+        rows = self._require().execute(
+            'SELECT handle, blob FROM txn WHERE blob LIKE \'%"occurrence":"goal:%\''
+            " ORDER BY post_date, handle"
+        )
+        for row in rows.fetchall():
+            obj = self._decode_row("transaction", row["handle"], row["blob"], Transaction)
+            if obj is not None:
+                yield obj
 
     def iter_plan_linked_transactions(self) -> Iterator[Transaction]:
         """Transactions that name a scheduled occurrence or schedule, or have a split

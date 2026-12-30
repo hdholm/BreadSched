@@ -56,6 +56,7 @@ def net_worth_change(api: Api, query: QueryParams) -> dict[str, object]:
         "closing": change.closing,
         "change": change.change,
         "posted": change.posted,
+        "depreciation": change.depreciation,
         "revaluation": change.revaluation,
         "transfers": change.transfers,
         "missing": list(change.missing),

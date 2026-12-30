@@ -24,9 +24,11 @@ from ..widgets.model_chart import ModelChartView
 
 #: Grouping choices and how far back each looks from the current period.
 GROUPINGS = (
-    ("Month", ReportingPeriod.MONTH, 11),
-    ("Quarter", ReportingPeriod.QUARTER, 21),
-    ("Year", ReportingPeriod.YEAR, 48),
+    (ReportingPeriod.WEEK.label, ReportingPeriod.WEEK, 5),
+    (ReportingPeriod.BIWEEK.label, ReportingPeriod.BIWEEK, 11),
+    (ReportingPeriod.MONTH.label, ReportingPeriod.MONTH, 11),
+    (ReportingPeriod.QUARTER.label, ReportingPeriod.QUARTER, 21),
+    (ReportingPeriod.YEAR.label, ReportingPeriod.YEAR, 48),
 )
 
 
@@ -50,6 +52,9 @@ class NetWorthHistoryDialog(BoundedWindow):
         outer.append(controls)
         controls.append(Gtk.Label(label="Group by"))
         self.grouping = bounded_dropdown([label for label, *_ in GROUPINGS])
+        self.grouping.set_selected(
+            [period for _l, period, _b in GROUPINGS].index(ReportingPeriod.MONTH)
+        )
         self.grouping.connect("notify::selected", self._update)
         controls.append(self.grouping)
         printing = Gtk.Button(label="Print…")
@@ -225,6 +230,7 @@ class NetWorthHistoryDialog(BoundedWindow):
             for label, value in (
                 (f"Opening net worth ({shown_date(change.opening_on)})", change.opening),
                 ("Postings", change.posted),
+                *([("Depreciation", change.depreciation)] if change.depreciation else []),
                 ("Market and exchange-rate changes", change.revaluation),
                 (f"Closing net worth ({shown_date(change.closing_on)})", change.closing),
                 ("Change", change.change),

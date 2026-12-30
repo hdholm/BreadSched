@@ -469,3 +469,8 @@ th[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
 .setup-guide .setup-questions > label[hidden] { display: none; }
 .setup-guide .choices { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .breadlet-options label[hidden] { display: none; }
+
+/* A goal's buttons wrap instead of pushing the table past the page. */
+td.goal-actions { white-space: normal; min-width: 15rem; max-width: 24rem; }
+td.goal-actions > * { margin: 2px 4px 2px 0; }
+.goal-override[hidden] { display: none; }

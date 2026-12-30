@@ -832,6 +832,7 @@ class HttpBookClient:
             "target_date": request.target_date,
             "start_date": request.start_date,
             "description": request.description,
+            "purchase_account": request.purchase_account,
         }
         return self._goal("POST", "/goals", body)
 

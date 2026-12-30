@@ -516,11 +516,13 @@ The Plan is built from events with dates:
 - scheduled estimates;
 - scenario-specific additions, replacements, and suppressions.
 
-Changing Plan from Month to Quarter or Year only changes how those events are
-grouped. It does not move an event or manufacture a monthly allocation. For example,
-a weekly grocery estimate produces occurrences on its weekly cadence, a
-semi-monthly paycheck produces two dated occurrences, and an annual insurance bill
-remains on its due date even in a monthly report.
+Changing how Plan is grouped, from Week to Year, never moves a scheduled
+transaction: a semi-monthly paycheck produces two dated occurrences, and an annual
+insurance bill remains on its due date even in a monthly report. An estimate has no
+real date of its own, since it stands for spending over a stretch of time, so the
+Plan's table spreads one over the periods it covers (see
+[How the Plan spreads estimates](#how-the-plan-spreads-estimates)). The Projection and
+the Dashboard keep every estimate on its date.
 
 ### Commitments and estimates
 
@@ -573,6 +575,8 @@ ended; **Reopen occurrence** undoes that. From a transaction (**Match to Plan…
 the register, or **Match by Split…** in Review), each split it was for lists the
 planned items it could count toward, best first: a store receipt can count its
 groceries toward the groceries estimate and its light bulbs toward the household one.
+A split that spent what a savings goal set aside is matched to that goal in the same
+window ([Spending a goal](#spending-a-goal)).
 A split that needed no plan can be marked **Not planned**. **Match** there counts the
 amount typed on top of what the split already counts toward that item. A transaction
 leaves Review once each split it was for is matched or not planned, and the Plan says
@@ -634,8 +638,9 @@ every scheduled estimate (such as groceries) is a jar, and so is every
    every transaction posted to a jar's account draws that account's jar on its own
    date (a refund puts money back), just as the Plan counts it. When the account
    has several jars and the spending could belong to any of them, it shows as
-   **Unmatched spending** in that account instead. Closing a goal releases its
-   money.
+   **Unmatched spending** in that account instead. A goal's jar is drawn only by
+   payments you [match to the goal](#spending-a-goal), and those draw no other jar;
+   closing the goal releases what is left.
 3. **An estimate's leftover lapses.** An estimate is an allowance for its period,
    from its date to the day before its next occurrence. The day after the period
    ends, whatever it left is released (**Lapsed**), and an overspent period is
@@ -647,8 +652,26 @@ every scheduled estimate (such as groceries) is a jar, and so is every
    commitments and estimates that are filling now; the Plan compares planned and actual amounts
    by category; [Budget jars](#budget-jars) shows each jar's fills, planned and
    actual draws, and level by period and account; and the Projection carries
-   scheduled payments, estimates, and goals forward. Grouping by month, quarter, or
-   year only gathers dated events; nothing is spread into monthly cells.
+   scheduled payments, estimates, and goals forward. Grouping only gathers dated
+   events, except in the Plan's table, which
+   [spreads estimates](#how-the-plan-spreads-estimates) over the periods they cover.
+
+The three kinds of jar differ in what they are for and in what happens to money left
+in them:
+
+| | Scheduled payment | Estimate | Savings goal |
+|---|---|---|---|
+| Belongs to | The expense (or loan) it pays | The expense it allows for | The asset account that holds the money |
+| Repeats | Yes | Yes | No |
+| Fills over | The time since its last occurrence | The time since its last occurrence | Its start date to its target date |
+| Extra money by hand | No | No | Yes, up to its target |
+| Money left over | Stays until paid or skipped | Lapses when the period ends | Stays until you close the goal |
+| Overspending | Carries forward | Back to zero when the period ends | Comes from your other money |
+| In the Plan | On its date | Spread over its period | When you spend it |
+| In a scenario | Changed, replaced, or left out | Changed, replaced, or left out | Another target or date, left out, or its purchase modeled |
+
+In short, an estimate is *use it or lose it*, and a goal is *keep it until I need
+it*.
 
 **Worked example.** A paycheck of 1,000 arrives on the 1st and the 15th, and an
 estimate, starting in June, plans about 600 of groceries on the 20th of each month.
@@ -709,7 +732,8 @@ and default household-planning behavior:
 - **Cash** is immediately spendable physical or on-hand money.
 - **Bank** is immediately spendable institutional money and supports statement,
   reconciliation, import, and payment-source workflows.
-- **Asset** is property or non-liquid value included in net worth.
+- **Asset** is property or non-liquid value included in net worth. A car or household
+  goods can [lose value over time](#cars-and-household-goods-that-lose-value).
 - **Investment** holds market-valued securities and investment activity.
 - **Retirement** holds restricted or tax-advantaged savings. Investment children
   inherit the retirement context.
@@ -748,6 +772,85 @@ GnuCash fields under **Details…** (a color or tax code, say). GnuCash is not t
 system of record. A later import keeps what you changed and still brings what
 changed only in GnuCash; a field changed in both keeps your value, and the import
 summary says how many it kept. Account changes are not written back to GnuCash.
+
+### Cars and household goods that lose value
+
+A car, furniture, or an appliance is worth less each year than you paid. Left at its
+price, it makes your net worth look better than it is. Turn on **Loses value over
+time** in an **Asset** account's settings and give a yearly percentage, and BreadSched
+works out what is left ([desktop](guide/desktop.md#accounts),
+[browser](guide/web.md#accounts)). It is off until you turn it on, and it applies only
+to accounts of type Asset.
+
+**How it works.** Each year takes the same percentage of what the thing is *still*
+worth, not of what it cost, so it loses most when it is new and never quite reaches
+zero. A 30,000 car at 15% a year:
+
+| After | Worth | Lost that year |
+|---|---|---|
+| Bought | 30,000 | – |
+| 1 year | 25,500 | 4,500 |
+| 2 years | 21,675 | 3,825 |
+| 5 years | 13,311 | 2,349 |
+
+The value goes down a little every day, not once a year. Anything you add to the
+account later, such as a second car or a new sofa, loses value from its own date.
+
+**Choosing a percentage.** BreadSched proposes 15%, a rough figure for a car. Many
+cars lose more than that in their first year, furniture and appliances often lose
+about 20% a year, and electronics more. These are starting points, not appraisals:
+look up what yours would sell for now and then. If things lose value at different
+rates, give each its own account, such as **Car** and **Household goods**.
+
+**If you know what it is worth.** Enter the **Known value** and the date it was worth
+that, from a price guide or an insurance valuation, say. The value then declines from
+that figure and date. A car worth 14,000 on June 1 at 15% is worth 11,900 a year later,
+whatever it cost. Enter a newer figure whenever you have one; it replaces the last.
+Before that date, the value is still worked out from the purchase, so a known value
+shows in the net worth history as a step. Use a known value also when you have been
+writing the car down with your own entries. Otherwise it would lose value twice: once
+through your entries and once more here.
+
+**What changes, and what does not.** Nothing is posted.
+
+- **Net worth, the Dashboard's groups, and net worth history** use what it is worth on
+  each date, past dates included, so turning it on changes the history too. A car
+  grouped with its loan shows the equity you really have, which can be below zero.
+  A period's change in net worth lists **Depreciation** on its own line, apart from
+  market and exchange-rate changes.
+  For an asset kept in a foreign currency the value is right, but its decline is counted
+  with the exchange-rate changes instead.
+- **Accounts** shows both figures: **Balance** is what you paid, and **Value** what it is
+  worth, with the cost and percentage beside it. In the browser, the table shows the
+  value, and the cost beside it.
+- **Projection** starts from what it is worth and carries on at the same percentage,
+  as **Depreciation**, apart from investment growth. A car a scenario buys, or one a
+  [savings goal](#spending-a-goal) buys there, loses value from the day it is bought.
+- **The register** keeps what you paid, and so do GnuCash exports.
+- **Available, the Plan, Budget jars, and spending reports** do not change. Losing value
+  moves no money, so it is not spending. Saving for the next car is what a
+  [savings goal](#savings-goals) is for.
+
+**Selling it.** The register still holds what you paid, so take all of that out when you
+sell. You sell the 30,000 car after five years for 12,000:
+
+| Account | Amount |
+|---|---|
+| Checking | 12,000 |
+| Loss on sale | 18,000 |
+| Car | (30,000) |
+
+The car's account is then empty and worth nothing. Your net worth falls by 1,311 that day,
+not 18,000, because the other 16,689 had already been taken off as the car aged. If
+**Loss on sale** is an Expense account, the 18,000 shows in that month's spending; use
+an Equity account if you would rather it did not. Taking out part of the cost takes out
+the same part of the value: take out 10,000 of the 30,000 and a third of the value
+goes with it. For a trade-in, enter the old car out and the new one in on the same day.
+
+**When not to use it.** Not for a home, which often gains value; adjust that with an
+entry when you have a new valuation. Not for investments, which have prices of their
+own. And this is not tax depreciation: it follows no tax schedule, and the
+[Tax year](#tax-year) report does not use it.
 
 ### Currencies and exchange rates
 
@@ -1542,7 +1645,7 @@ being counted twice.
 
 **In goal jars** shows what your [savings goals](#savings-goals) have set
 aside so far, and a **Savings goals** table lists each goal's target date, target,
-amount set aside, what remains, and status. Available leaves it out, exactly as it leaves out what is in bills' jars. If a goal's
+amount in the jar, what is still to save, and status. Available leaves it out, exactly as it leaves out what is in bills' jars. If a goal's
 money is kept in a non-cash account (a brokerage account, say), only the part not
 yet moved there is kept out of Available, and the card says how much that is.
 
@@ -1595,7 +1698,7 @@ ledger.
 ### Net worth history
 
 Net worth history shows how net worth has moved: assets, debts, and net worth
-valued at the end of each month, quarter, or year, with the change from the
+valued at the end of each week, two weeks, month, quarter, or year, with the change from the
 previous period. It uses the same whole-book valuation as the Dashboard's Net
 worth, including market prices for securities and exchange rates as they were on
 each date. The period containing today is valued on today and marked **to date**;
@@ -1621,7 +1724,9 @@ worth at the end of the day before the period and at its end (or today), and lis
 every transaction in between that changed it. It shows each transaction's asset and
 debt accounts and its effect, converted with the exchange rate applicable on the
 transaction's date. **Market and exchange-rate changes** is the rest of the change:
-price moves on securities and currencies you already held. Postings plus that line
+price moves on securities and currencies you already held. When an asset
+[loses value over time](#cars-and-household-goods-that-lose-value), that is a line of
+its own, **Depreciation**. Postings plus those lines
 always equal the change exactly. Transfers between your own accounts, such as
 paying a credit card from checking, do not change net worth and are only counted. If
 a transaction needs a quote that did not exist on its date, it shows **Missing
@@ -1633,7 +1738,12 @@ carry the same totals as the screen.
 Choose From, Through, Group by, Show, scenario, and comparison values, then apply
 them. These controls are your own for this book, shared between the desktop
 application and the browser on the computer that keeps the book; anyone else the
-book is shared with keeps their own. To compare assumptions, select a different saved
+book is shared with keeps their own. **Group by** offers **Week** (Monday through
+Sunday), **Two weeks**, **Month**, **Quarter**, and **Year**; a column of weeks is
+headed by its first day, and one at either end of the range covers only the days inside
+it. Weeks can cover about three years and two weeks about six; a longer range needs a
+longer **Group by**. **Show** chooses **Plan**, **Period actual**, **Period variance**,
+or **Expected**, described next. To compare assumptions, select a different saved
 scenario or Base as the comparison and apply the controls. The comparison shows
 amounts for both cases and differences for matching categories, cash-bridge entries,
 mortgage requirements, and planning flows; the original scenarios and recorded
@@ -1663,6 +1773,74 @@ mixed grand total. Mortgage cash requirements show the whole payment while the
 interest, escrow, principal, and fee components retain their classifications; never
 add the whole-payment row to its components.
 
+### How the Plan spreads estimates
+
+An income or expense estimate stands for spending over a stretch of time, not for a
+bill on one day. When it repeats less often than **Group by**, the Plan's table shares
+it equally among the periods it covers: an estimate of 300 every three months is 300 in
+a quarter's column, 100 in each month's, and about 23 in each week's. A yearly one is a
+twelfth in each month. A **scheduled payment is never spread**, since you know when it
+will be paid: enter one annual bill as a scheduled transaction rather than an estimate.
+Transfers you plan as estimates (savings, loan payments) are not spread either.
+
+The four choices in **Show** each answer one question:
+
+| Show | Answers | For an estimate |
+|---|---|---|
+| **Plan** | What did I set out to spend? | An equal share in each period; spending never changes it |
+| **Period actual** | What have I spent? | What was posted in the period |
+| **Period variance** | How far off plan am I? | Period actual less Plan: positive means more spent |
+| **Expected** | Where will I end up, given what I have spent so far? | What was spent, plus the rest of the estimate shared among the periods still to come |
+
+**Example.** Car repairs are estimated at 300 a quarter, starting January 1. By the
+middle of February you have spent 160 in January and 20 so far in February:
+
+| | January | February | March | Quarter |
+|---|---|---|---|---|
+| Plan | 100 | 100 | 100 | 300 |
+| Period actual | 160 | 20 | 0 | 180 |
+| Period variance | 60 | (80) | — | |
+| Expected | 160 | 70 | 70 | 300 |
+
+January cost 60 more than its share, so Expected leaves 140 of the 300 for the other two
+months, 70 each. February's 20 counts toward its 70. The quarter still comes to 300.
+
+- **Overspent.** 320 in January uses up the whole estimate: Expected is 320, 0, and 0,
+  and January's variance is 220.
+- **Underspent.** 40 in January, once January is over, moves the 60 left forward:
+  Expected is 40, 130, and 130.
+- **Finished.** When the quarter ends, whatever is left lapses, and Expected is exactly
+  what was spent.
+
+**Why spread at all?** If the whole 300 counted on its date, the same household would
+see this instead:
+
+| | January | February | March | Quarter |
+|---|---|---|---|---|
+| Plan on its date | 300 | 0 | 0 | 300 |
+| Period actual | 160 | 20 | 0 | 180 |
+| Variance | (140) | 20 | — | |
+
+January would look 140 under plan when it was running at more than half again its
+share, February would look overspent for buying anything at all, and nothing would say
+what the rest of the quarter can bear. Spread, a month's variance says whether that
+month ran ahead or behind, and Expected says what is left for the others.
+
+What counts as spending against an estimate is everything posted to its category (or a
+category under it) that is not matched to a scheduled payment, so a purchase counts
+before you match it. If several estimates cover the same category and period, spending
+fills the ones covering the fewest periods first. A purchase you match to an estimate
+counts toward that one.
+In **Expected**, a scheduled payment counts on its date until it is paid, and a partly
+paid one counts what remains.
+
+The **opening, ending, and lowest cash**, the projected change, and the figures through
+the as-of date still count each estimate whole on its own date, as the Projection does,
+so spreading never hides a day when cash runs short. The projected change can therefore
+differ from the table's total when an estimate reaches past either end of the range.
+Open a cell to see each estimate's whole amount, the dates it covers, and which share
+the cell shows. Expense Explorer and the printed Plan use the same spread amounts.
+
 ### Budget jars
 
 **Budget jars** (**Actions → Budget Jars…** in the desktop Plan, **Budget jars…**
@@ -1684,7 +1862,8 @@ overspending) are carried in; an estimate's lapse at the end of each period, so 
 level is only what is set aside for its current and coming periods. A period that
 ends after today is shown lapsing what it would hold if nothing more were spent.
 Every transaction posted to the account counts as an actual
-draw, matched or not, so an account's actual is the same as its Plan row; spending
+draw, matched or not, so an account's actual is the same as its Plan row, less
+anything a savings goal paid for, which draws the goal's jar instead; spending
 that could belong to more than one jar in the account is listed as **Unmatched
 spending**. Amounts in different currencies
 are kept apart. Print
@@ -1698,16 +1877,17 @@ these terms with one meaning each. The **as-of date** defaults to today.
 
 | Measure | Time window | Operands and sign | Dated after the as-of date | Shown as **—** or not applicable |
 |---|---|---|---|---|
-| **Plan** | Every occurrence dated in the period or horizon | Expected amounts of scheduled occurrences and estimates, as positive income or expense | Included: it is the plan | Never; zero when nothing is planned |
+| **Plan** | Every scheduled occurrence dated in the period or horizon, the share of each estimate that falls in it, and what [savings goals paid for](#spending-a-goal) in it | Expected amounts of scheduled occurrences, [shares of estimates](#how-the-plan-spreads-estimates), and payments matched to a goal up to its target, as positive income or expense | Included: it is the plan | Never; zero when nothing is planned |
 | **Period actual** | Every posting dated in the period | Recorded splits; refunds reduce it; income and expense are positive magnitudes | Included | Never; zero when nothing is posted |
 | **Period variance** | Periods that have started by the as-of date | Period actual less Plan: positive means more spent (expense) or more received (income) | Included, because Period actual includes it | Periods that start after the as-of date |
-| **Planned through as-of** | Occurrences dated on or before the as-of date | Planned change in spendable cash (income adds, spending subtracts); occurrences count whole on their dates, never prorated | Excluded | Horizons that start after the as-of date |
+| **Expected** | The period | Everything posted, plus what scheduled payments and estimates still expect in it | Included | Never; a period that has ended shows its actual |
+| **Planned through as-of** | Occurrences dated on or before the as-of date | Planned change in spendable cash (income adds, spending subtracts); each occurrence, estimates too, counts whole on its date | Excluded | Horizons that start after the as-of date |
 | **Actual through as-of** | Postings dated on or before the as-of date | Actual change in spendable cash, same signs | Excluded | Horizons that start after the as-of date |
 | **Variance** (Plan summary) | Through the as-of date | Actual through as-of less planned through as-of: positive means more cash than planned | Excluded on both sides | Horizons that start after the as-of date |
 | **Remaining** (Expense Explorer) | The full period, with optional carry-in | Carry-in plus Plan less actuals posted through the as-of date; negative means overspent | Excluded until that date passes | Future periods, and categories with an unconverted currency |
 
 None of these is a bank balance. A matched occurrence
-counts once on each side: its expected amount stays in Plan on its planned date and
+counts once on each side: its expected amount stays in Plan as it was planned and
 the matching transaction counts as actual on its posting date, so the two never add
 up to twice the bill. An unresolved occurrence and an estimate both remain in Plan
 until their dates, whether or not an actual arrives. Amounts in another currency with
@@ -1719,7 +1899,7 @@ entered ahead for September 25, and an as-of date of September 15, the September
 column shows a period actual of 140 and a period variance of 140. The summary shows
 planned 0.00, actual (40.00), and variance (40.00) through September 15, and the
 detail for the September 25 transaction says it is counted in the period figures
-but not through as-of. Because occurrences count whole on their dates, a bill paid
+but not through as-of. Because the summary counts occurrences whole on their dates, a bill paid
 before its planned date shows as spending ahead of plan until that date passes.
 Through-as-of summaries are not applicable, rather than zero, when the whole
 horizon starts after the as-of date.
@@ -1746,8 +1926,8 @@ the selected Plan or ledger.
 
 ### Expense Explorer
 
-Expense Explorer uses the applied Plan horizon, **Group by** period (month,
-quarter, or year), and scenario; changing them changes the periods and planned
+Expense Explorer uses the applied Plan horizon, **Group by** period, and scenario,
+with estimates [spread](#how-the-plan-spreads-estimates) as in the Plan; changing them changes the periods and planned
 amounts it shows. Actuals are recorded transactions, with the same treatment of
 refunds and other special flows as Plan. Remaining uses only actuals posted through
 the as-of date. Open it from Plan or Reports
@@ -2006,7 +2186,9 @@ and across the whole projection, BreadSched shows four bridges
   interest, equals closing cash.
 - **Investments**: opening investments, plus planned movements (contributions,
   withdrawals and distributions, reinvested income, fees, rollovers), plus
-  investment performance, equals closing investments.
+  investment performance, equals closing investments. An asset that
+  [loses value over time](#cars-and-household-goods-that-lose-value) adds a
+  **Depreciation** line here and in net worth.
 - **Debts**: opening debts, plus principal borrowed less repaid, plus debt
   interest, equals closing debts.
 - **Net worth**: opening net worth, plus the planned events net of transfers, plus
@@ -2337,7 +2519,9 @@ A savings goal is money you want set aside by a date, such as a new roof or a
 holiday ([desktop](guide/desktop.md#savings-goals),
 [browser](guide/web.md#savings-goals)).
 A goal names the account that holds (or will hold) its
-money, a target amount, a start date, and a target date.
+money, a target amount, a start date, and a target date. It can also say what the
+money is **For**, an expense or an asset account, so that a payment there suggests
+the goal.
 
 A goal works like a pending bill. From its start date, each income you receive sets
 aside a share of what the goal still needs: that income's share of all the income
@@ -2348,8 +2532,8 @@ If no income is scheduled before the target date, the gap is set aside evenly by
 day instead.
 
 The goal list is charted too: one column per open goal, labelled with its target
-month, with what is set aside stacked under what is still to save, so each column
-reaches the goal's target.
+month, with what is set aside, what is still to save, and what has been spent
+stacked, so each column reaches the goal's target.
 
 You can add extra money to a goal's jar at any time, for example a bonus. It is set
 aside in full on its date, and later income spreads only what is still missing.
@@ -2361,9 +2545,81 @@ changes transactions. Moving money into the goal's account is an ordinary transf
 you record, never an expense.
 
 The target date is a milestone: nothing is spent then, and the whole target stays
-set aside. When you have used the money (say, after buying the roof), close the goal
-to release its jar. You can reopen a closed goal. Only goals in the reporting
+set aside until you spend it. Only goals in the reporting
 currency are supported, held in an asset account.
+
+#### Spending a goal
+
+When you pay for what you were saving for, match the payment to the goal. That says
+*this is what the money was for*, and the jar goes down by what you spent:
+
+> **In the jar = saved so far − spent so far.**
+
+Money you have spent never has to be saved again, so spending does not restart the
+saving.
+
+**Example.** A roof goal of 6,000 is fully saved. You pay the roofer a deposit, then
+the final bill:
+
+| | In the jar | Still to save |
+|---|---|---|
+| Fully saved | 6,000 | 0 |
+| Match the 2,000 deposit | 4,000 | 0 |
+| Match the final 3,600 | 400 | 0 |
+| Close the goal | 0 | – |
+
+The roof cost 5,600, and closing the goal releases the 400 left over. **Available** on
+the Dashboard does not move when a goal pays: cash falls by 2,000, and so does the
+amount held back for the roof. Until you match the payment, the 2,000 is counted
+twice, once as spent and once as still held, so Available is too low by that much.
+
+- **Paying before enough is saved.** With 1,000 saved, a 2,500 payment empties the
+  jar, and the other 1,500 comes from your other money, so Available falls by 1,500.
+  3,500 is then still to save. In all, the goal still costs you 6,000.
+- **Going over the target.** The jar stops at zero, and the goal's status shows how
+  far over you went.
+- **A refund.** Match it to the goal too, and it goes back in the jar.
+
+**What you can match.** Any part of a payment that bought something: an expense, an
+asset such as a car, or a loan paid down. Any account or card may have paid it; it
+need not be the account the goal's money is in. Moving the money from savings to
+checking is not spending it, and neither is paying the card, so neither can be
+matched; if they could, the goal would be drawn twice for one roof. One payment can
+be split between a goal and an estimate, and a goal can take as many payments as it
+needs.
+
+Match from the payment with **Match to Plan** ([Actuals and planned
+occurrences](#actuals-and-planned-occurrences)), where savings goals are listed
+after the planned items and are never chosen for you, or from the goal with
+**Payments…**, which lists the payments to the account the goal is for. When you say
+what a goal is for, it is listed first for payments there.
+
+**How it works with everything else:**
+
+- **Estimates.** A payment matched to a goal does not use up an estimate in the same
+  category. Pay 6,000 for the roof out of Home repairs, which also has an estimate of
+  300 for the quarter, and the 300 is still there for the leaking tap.
+- **Budget jars.** The payment draws the goal's jar, not the category's.
+- **Plan.** What a goal paid for counts as planned, up to the goal's target, on the
+  day you paid, because saving for it was the plan. The 5,600 roof shows as 5,600
+  planned and 5,600 actual, with no variance; if it had cost 6,500, the 500 beyond
+  the target would be over plan. So matching a payment changes that month's planned
+  figure. Without the match, the whole roof would be over plan.
+- **Projection.** It starts from what is left in the jar. If a scenario models the
+  purchase, what you have already paid is taken off it.
+- **Dashboard.** Only what is left in the jar is kept out of Available.
+
+**Closing a goal** releases whatever is left in its jar. BreadSched never closes a
+goal for you, because another bill may still be coming; when the whole target has
+been spent, its status suggests it. A payment dated on or before the day the goal
+closed can still be matched to it, and you can reopen a closed goal. If you close a
+goal without matching any payment, its money is simply released, and Budget jars
+counts it as spent that day.
+
+**Deleting a goal** keeps every payment. Payments matched to it go back to waiting for
+a match in Review.
+
+#### Goals in scenarios, Projection, and Plan
 
 Goals are pinned: every scenario carries every open goal. A scenario can change a
 goal's target amount or target date, or leave the goal out, without changing the goal
@@ -2374,7 +2630,8 @@ A scenario can also model what the goal is for: give a purchase date, on or afte
 the target date, and the expense or asset account it buys into (a roof repair
 expense, say, or a car asset). On that date the scenario moves the target, as that
 scenario sets it, out of the goal's account into the purchase account, and from that
-month the goal sets nothing aside. The purchase shows in the scenario's Plan and
+month the goal sets nothing aside. What you have already spent from the goal is taken
+off the purchase. The purchase shows in the scenario's Plan and
 Projection as a one-off; it never posts, is never raised by inflation, and other
 scenarios, including Base, are unchanged. Leaving the goal out of a scenario drops
 its purchase too.
@@ -2394,8 +2651,8 @@ comparison. The projection CSV export
 adds each month's goal money and the cash left after it.
 
 In **Plan**, goals whose target date falls in the range are listed with their
-target (as the scenario changes it), what they have set aside so far, and what is
-left. Money moved into a goal's account is a transfer, never an expense.
+target (as the scenario changes it), what is in the jar, what has been spent, and what
+is still to save. Money moved into a goal's account is a transfer, never an expense.
 
 ### Reimbursable expenses
 
@@ -2726,7 +2983,8 @@ everything GnuCash has a place for:
 What GnuCash has no place for is left out, and BreadSched lists it, with how much of
 it this book has, when it writes the file: the plan and its matches, jars, scenarios,
 savings goals, FSA claims, reimbursable expenses, the Dashboard, tags, a card's
-payment settings or a loan's terms, each account's kind and planning settings,
+payment settings or a loan's terms, how an asset loses value, each account's kind and
+planning settings,
 reconciliation statements, and a schedule's future changes (GnuCash gets the amounts
 in force at its next date) and skipped dates. An estimate becomes a disabled
 scheduled transaction named "(estimate)", which GnuCash keeps but never enters. A

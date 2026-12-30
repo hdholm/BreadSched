@@ -32,10 +32,11 @@ from datetime import date, timedelta
 from fractions import Fraction
 
 from ..db.sqlite import DbSQLite
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from ..lib.savings_goal import SavingsGoal
 from ..lib.scenario import Scenario
 from .currency import reporting_fraction
+from .goal_spending import goal_payments
 from .savings_goals import goal_progress
 
 __all__ = ["GoalMilestone", "GoalMonth", "effective_goals", "project_goals"]
@@ -159,11 +160,15 @@ def project_goals(
     set_aside = [Money(0)] * len(months)
     held = [Money(0)] * len(months)
     earmarks: list[tuple[SavingsGoal, bool, bool, list[Money]]] = []
+    paid = goal_payments(db)
     for goal, overridden in effective_goals(db, scenario, day_before):
+        payments = paid.get(goal.handle, [])
         account = db.get_account(goal.account)
         cash = account is not None and account.atype.is_cash_like and not account.placeholder
         target = goal.target_amount
-        current = min(target, goal_progress(db, goal, day_before).set_aside)
+        # What was ever saved, which spending does not lower; the jar holds it less that.
+        progress = goal_progress(db, goal, day_before, payments=payments)
+        current = min(target, goal.target_amount - progress.remaining)
         override = scenario.effective_goal_overrides.get(goal.handle)
         bought = override.purchase_on if override is not None and override.purchases else None
         by_month: list[Money] = []
@@ -199,11 +204,13 @@ def project_goals(
                         days = (goal.target_date - opened).days
                         share = Fraction(min((end - opened).days, days), days) if days > 0 else 1
                         current = current + gap * share
-            current = min(target, current).quantize(fraction)
-            by_month.append(current)
-            set_aside[index] = set_aside[index] + current
+            spent = max(Money(0), money_sum(item.amount for item in payments if item.when <= end))
+            current = min(target, max(current, spent)).quantize(fraction)
+            jar = max(Money(0), current - spent)
+            by_month.append(jar)
+            set_aside[index] = set_aside[index] + jar
             if cash:
-                held[index] = held[index] + current
+                held[index] = held[index] + jar
         earmarks.append((goal, overridden, cash, by_month))
     rows = [GoalMonth(amount, hold) for amount, hold in zip(set_aside, held, strict=True)]
     # What goals in each non-cash account have set aside, month by month.

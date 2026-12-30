@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date
+from decimal import Decimal
 
 from ..db.sqlite import DbSQLite
-from ..lib.account import Account, AccountClass, AccountType
+from ..lib.account import Account, AccountClass, AccountType, Depreciation
 from ..lib.amount import Amount
 from ..lib.commodity import Commodity, CommodityPrice
 from ..lib.money import Money
-from . import ledger
+from . import depreciation, ledger
 from .completeness import Completeness, Excluded, Policy
 from .currency import book_currency, commodity_fraction, reporting_currency_handle
 
@@ -22,6 +23,7 @@ __all__ = [
     "account_value",
     "book_currency",
     "convert_currency",
+    "decline_evidence",
     "excluded_valuation",
     "latest_price",
     "net_worth",
@@ -55,6 +57,10 @@ class AccountValuation:
     # A security quoted in another currency: the one as-of exchange quote that
     # converted its market value (or, when missing_quote, the one that is absent).
     exchange: CurrencyConversion | None = None
+    # An asset that loses value over time: what its entries say it cost, valued the
+    # same way as ``total``, and the share of its value it loses each year.
+    cost: Money | None = None
+    annual_decline: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,7 +240,8 @@ def account_value(
     *,
     ledger_amount: Amount | None = None,
 ) -> AccountValuation:
-    """Market-value a security account, falling back explicitly to ledger value.
+    """Market-value a security account, falling back explicitly to ledger value, and
+    reduce an asset set to lose value over time (``engine.depreciation``).
 
     ``ledger_amount`` may supply the account's own natural-sign ledger balance on
     ``as_of`` when the caller has already accumulated it (net worth history walks
@@ -247,34 +254,19 @@ def account_value(
     if ledger_amount is None:
         ledger_amount = ledger.balance_amount(db, obj, as_of=as_of)
     ledger_total = ledger_amount.value
+    if obj.depreciates:
+        worth = depreciation.value_on(
+            db, obj, as_of or date.today(), every_entry=as_of is None
+        ).quantize(commodity_fraction(db, ledger_amount.commodity))
+        valued = _ledger_valuation(db, Amount(worth, ledger_amount.commodity), as_of)
+        return replace(
+            valued,
+            source="depreciated" if valued.source == "ledger" else valued.source,
+            cost=_ledger_valuation(db, ledger_amount, as_of).total,
+            annual_decline=obj.depreciation.annual_rate,
+        )
     if obj.atype not in {AccountType.INVESTMENT, AccountType.RETIREMENT}:
-        reporting = reporting_currency_handle(db)
-        source_currency = db.get_commodity(ledger_amount.commodity)
-        if ledger_amount.commodity != reporting and source_currency is not None:
-            if source_currency.is_currency:
-                converted = convert_currency(db, ledger_amount, as_of=as_of)
-                if converted.amount is None:
-                    return AccountValuation(
-                        ledger_total,
-                        total_amount=ledger_amount,
-                        missing_quote=True,
-                        currency=source_currency,
-                    )
-                return AccountValuation(
-                    converted.amount.value,
-                    source="currency",
-                    total_amount=converted.amount,
-                    price_date=converted.quote_date,
-                    price_source=converted.quote_source,
-                    quote_age_days=(
-                        ((as_of or date.today()) - converted.quote_date).days
-                        if converted.quote_date is not None
-                        else None
-                    ),
-                    conversion_path=converted.path,
-                    currency=db.get_commodity(reporting),
-                )
-        return AccountValuation(ledger_total, total_amount=ledger_amount)
+        return _ledger_valuation(db, ledger_amount, as_of)
     commodity = db.get_commodity(obj.commodity) if obj.commodity else None
     if commodity is None or commodity.is_currency:
         return AccountValuation(ledger_total, total_amount=ledger_amount)
@@ -315,6 +307,37 @@ def account_value(
     )
 
 
+def _ledger_valuation(db: DbSQLite, held: Amount, as_of: date | None) -> AccountValuation:
+    """An amount no price applies to, in the reporting currency when a rate allows."""
+    reporting = reporting_currency_handle(db)
+    source_currency = db.get_commodity(held.commodity)
+    if held.commodity != reporting and source_currency is not None:
+        if source_currency.is_currency:
+            converted = convert_currency(db, held, as_of=as_of)
+            if converted.amount is None:
+                return AccountValuation(
+                    held.value,
+                    total_amount=held,
+                    missing_quote=True,
+                    currency=source_currency,
+                )
+            return AccountValuation(
+                converted.amount.value,
+                source="currency",
+                total_amount=converted.amount,
+                price_date=converted.quote_date,
+                price_source=converted.quote_source,
+                quote_age_days=(
+                    ((as_of or date.today()) - converted.quote_date).days
+                    if converted.quote_date is not None
+                    else None
+                ),
+                conversion_path=converted.path,
+                currency=db.get_commodity(reporting),
+            )
+    return AccountValuation(held.value, total_amount=held)
+
+
 def _any_currency_price(
     db: DbSQLite, commodity: Commodity, *, as_of: date | None
 ) -> CommodityPrice | None:
@@ -324,6 +347,14 @@ def _any_currency_price(
         if quote_currency is not None and quote_currency.is_currency:
             return price
     return None
+
+
+def decline_evidence(valued: AccountValuation) -> str:
+    """What an asset losing value cost, and how fast it loses it; empty for any other."""
+    if valued.cost is None or valued.annual_decline is None:
+        return ""
+    percent = Depreciation.percent_text(valued.annual_decline)
+    return f"Cost {valued.cost.format()}, losing {percent}% of its value a year"
 
 
 def excluded_valuation(
@@ -360,6 +391,11 @@ def quote_evidence(db: DbSQLite, valued: AccountValuation) -> str:
     Shared by GTK, web, CLI, and Dashboard so a missing conversion is never
     presented as performed.
     """
+    evidence = _quoted_evidence(db, valued)
+    return "; ".join(item for item in (decline_evidence(valued), evidence) if item)
+
+
+def _quoted_evidence(db: DbSQLite, valued: AccountValuation) -> str:
     reporting = db.get_commodity(reporting_currency_handle(db))
     reporting_code = reporting.mnemonic if reporting is not None else "reporting currency"
     quote_code = valued.currency.mnemonic if valued.currency is not None else ""

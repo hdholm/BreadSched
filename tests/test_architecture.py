@@ -1721,6 +1721,7 @@ class TestBookServerBoundaries:
                 (
                     "accounts",
                     "account_cost_basis_save",
+                    "account_depreciation_save",
                     "account_type_save",
                     "account_emergency_fund_save",
                     "account_card_save",

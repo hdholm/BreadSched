@@ -297,6 +297,70 @@ def test_expense_explorer_on_a_household_book_stays_interactive():
 
 
 @pytest.mark.performance
+def test_a_plan_by_weeks_spreads_estimates_quickly():
+    """Two years of weeks, with quarterly and yearly estimates shared among them."""
+    import random
+    from datetime import timedelta
+
+    from breadsched.gen.engine.periods import ReportingPeriod
+    from breadsched.gen.lib import Money, PeriodType, Recurrence, ScheduledSplit
+    from breadsched.gen.lib import ScheduledTransaction as Scheduled
+    from breadsched.gen.services.plan import PlanQuery, query_plan
+
+    picks = random.Random(52)
+    today = date(2026, 12, 30)
+    db = DbSQLite.create_memory()
+    try:
+        with db.transaction("chart") as txn:
+            checking = Account(name="Checking", atype=AccountType.BANK)
+            db.add_account(checking, txn)
+            categories = []
+            for number in range(40):
+                account = Account(name=f"Category {number}", atype=AccountType.EXPENSE)
+                db.add_account(account, txn)
+                categories.append(account.handle)
+                every = 3 if number % 2 else 12
+                estimate = Scheduled(
+                    name=f"Estimate {number}",
+                    recurrence=Recurrence(PeriodType.MONTH, every, start=date(2024, 1, 1)),
+                    splits=[
+                        ScheduledSplit(account.handle, Money(100 * every)),
+                        ScheduledSplit(checking.handle, Money(-100 * every)),
+                    ],
+                )
+                estimate.placeholder = True
+                db.add_scheduled(estimate, txn)
+        with db.transaction("history") as txn:
+            for day in range(730):
+                for _ in range(8):
+                    db.add_transaction(
+                        Transaction.simple(
+                            today - timedelta(days=day),
+                            "Store",
+                            picks.choice(categories),
+                            checking.handle,
+                            f"{picks.randint(1, 60)}.00",
+                        ),
+                        txn,
+                    )
+        start = perf_counter()
+        result = query_plan(
+            db,
+            PlanQuery(
+                start=date(2026, 1, 1),
+                end=date(2027, 12, 31),
+                period=ReportingPeriod.WEEK,
+                today=today,
+            ),
+        ).value
+        elapsed = perf_counter() - start
+        assert result is not None and len(result.report.activity.periods) == 105
+    finally:
+        db.close()
+    assert elapsed < 8.0, f"a Plan of 105 weeks took {elapsed:.2f}s to calculate"
+
+
+@pytest.mark.performance
 def test_entering_a_transaction_in_a_long_register_is_quick():
     """#319: one save read the account's whole ledger twice (seconds on long books)."""
     import random

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from calendar import monthrange
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from ..db.sqlite import DbSQLite
@@ -19,6 +19,17 @@ from .assumptions import BASE_ASSUMPTIONS_KEY
 from .contracts import ServiceError, ServiceResult
 
 BASE_SCENARIO = "__base__"
+
+#: The most columns a Plan grouped by weeks or by two weeks may have: three years of
+#: weeks. A longer range is read better, and drawn far sooner, by month or longer.
+MAX_WEEK_PERIODS = 160
+
+
+def too_many_periods(start: date, end: date, period: ReportingPeriod) -> bool:
+    """Whether a range is too long to group by weeks or by two weeks."""
+    return (
+        period.months is None and period.number(end) - period.number(start) + 1 > MAX_WEEK_PERIODS
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,27 +70,34 @@ class PlanGoalMilestone:
     overridden: bool
     #: Set aside so far (on the Plan's today) toward this scenario's target.
     set_aside: Money
+    #: Spent from it so far: the payments matched to it.
+    spent: Money = field(default_factory=lambda: Money(0))
 
     @property
     def remaining(self) -> Money:
-        return self.target - self.set_aside
+        """Still to save."""
+        return max(Money(0), self.target - self.set_aside - self.spent)
 
 
 def plan_goal_milestones(
     db: DbSQLite, scenario: Scenario, start: date, end: date, today: date
 ) -> tuple[PlanGoalMilestone, ...]:
     """Pinned goals (with this scenario's changes) reaching their target date in range."""
-    return tuple(
-        PlanGoalMilestone(
-            goal,
-            goal.target_amount,
-            goal.target_date,
-            overridden,
-            goal_progress(db, goal, today).set_aside,
-        )
-        for goal, overridden in effective_goals(db, scenario, today)
-        if start <= goal.target_date <= end
-    )
+    found = []
+    for goal, overridden in effective_goals(db, scenario, today):
+        if start <= goal.target_date <= end:
+            progress = goal_progress(db, goal, today)
+            found.append(
+                PlanGoalMilestone(
+                    goal,
+                    goal.target_amount,
+                    goal.target_date,
+                    overridden,
+                    progress.set_aside,
+                    progress.spent,
+                )
+            )
+    return tuple(found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +208,8 @@ def query_plan(
         end = min(end, maximum)
         if end < start:
             end = _month_end(start)
+        if too_many_periods(start, end, period):
+            period = ReportingPeriod.MONTH
 
     errors: list[ServiceError] = []
     if start < minimum:
@@ -198,6 +218,8 @@ def query_plan(
         errors.append(ServiceError("plan.end.before_start", ("end", "start")))
     if end > maximum:
         errors.append(ServiceError("plan.end.after_maximum", ("end",)))
+    if too_many_periods(start, end, period):
+        errors.append(ServiceError("plan.period.too_many", ("period", "start", "end")))
     if errors:
         return ServiceResult.failure(*errors)
 
@@ -299,6 +321,8 @@ def save_plan_settings(
     errors = []
     if settings.end < settings.start:
         errors.append(ServiceError("plan.end.before_start", ("end",)))
+    elif too_many_periods(settings.start, settings.end, settings.period):
+        errors.append(ServiceError("plan.period.too_many", ("period", "start", "end")))
     known = {item.handle for item in db.iter_scenarios()} | {BASE_SCENARIO}
     if settings.scenario is not None and settings.scenario not in known:
         errors.append(ServiceError("plan.scenario.not_found", ("scenario",)))

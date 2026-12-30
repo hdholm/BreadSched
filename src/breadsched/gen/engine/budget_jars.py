@@ -20,9 +20,10 @@ every savings goal is a jar for its account.
   too, as the Plan's category row counts it (#312): it draws the account's jar
   when that is unambiguous (the only jar, or the only estimate, in the account and
   currency), and otherwise an "Unmatched spending" line in the account, so the
-  account's actual always equals the Plan's. A refund draws a negative amount. A
-  goal is drawn when it is closed (its earmark is released, usually because the
-  money was spent).
+  account's actual equals the Plan's, less what a savings goal paid for. A refund
+  draws a negative amount. A goal is drawn by the payments matched to it (which then
+  draw no category's jar); closing it releases what is left, and with no
+  payment matched counts as spending it.
 * **Lapsing.** An estimate is an allowance for its period, from its date to the
   day before its next occurrence. The day after a period ends,
   whatever that period left is released (``lapsed``), and an overspent period is
@@ -37,7 +38,7 @@ every savings goal is a jar for its account.
   schedule began. What a bill's earlier occurrences left over or overspent is
   carried in, and a bill never matched to an actual keeps its money in the jar until
   it is matched or skipped; an estimate's earlier periods have lapsed. A goal's
-  level is its whole earmark.
+  level is what it saved less what was spent from it.
 
 Amounts are in each jar's currency (the schedule's currency or the reporting
 currency, and the goal account's commodity); totals never add currencies together.
@@ -46,7 +47,7 @@ currency, and the goal account's commodity); totals never add currencies togethe
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -61,6 +62,7 @@ from .cash_flow import income_occurrences, income_schedules
 from .chart_model import BARS, ChartModel, ChartSeries
 from .currency import reporting_currency_handle, reporting_fraction
 from .dashboard_bills import cycle_days
+from .goal_spending import GoalPayment, goal_payments
 from .plan_allocations import OccurrenceActual
 from .planning import PlannedEvent, PlannedSplit, period_end, scheduled_events
 
@@ -309,6 +311,7 @@ def _unmatched_draws(
     db: DbSQLite,
     jars: dict[tuple[str, str], tuple[ScheduledTransaction, str | None, list[JarEvent]]],
     end: date,
+    paid: dict[str, list[GoalPayment]],
 ) -> dict[tuple[str, str | None], list[JarEvent]]:
     """Postings to jar accounts that no matched occurrence drew, by account and currency.
 
@@ -332,6 +335,11 @@ def _unmatched_draws(
                 drawn[(event.transaction, account)] += event.amount
     if not begins:
         return {}
+    # What a savings goal paid for draws the goal's jar, not the category's.
+    for payments in paid.values():
+        for item in payments:
+            for account, amount in item.allocated:
+                drawn[(item.transaction.handle, account)] += amount
     found: dict[tuple[str, str | None], list[JarEvent]] = defaultdict(list)
     first = min(begins.values())
     for transaction in db.iter_transactions(start=first, end=end):
@@ -409,18 +417,25 @@ def _goal_events(
     end: date,
     today: date,
     labels: list[tuple[date, date, str]],
+    payments: Sequence[GoalPayment],
 ) -> tuple[Money, list[JarEvent]]:
-    """A goal's set-aside changes on the dates they happen, and its release on closing.
+    """A goal's savings and the payments matched to it on the dates they happen, and the
+    release of what is left on closing.
 
     The earmark changes on income dates and allocation dates (and day by day when
     no income is expected, so each period's last day is measured too).
     """
     schedules = income_schedules(db, today)
 
-    def held(on: date) -> Money:
-        return savings_goals.goal_progress(db, goal, on, schedules=schedules).set_aside
+    def measured(on: date) -> savings_goals.GoalProgress:
+        return savings_goals.goal_progress(db, goal, on, schedules=schedules, payments=payments)
 
-    opening = held(start - timedelta(days=1))
+    def held(on: date) -> Money:
+        """What was ever saved by then; what was spent is drawn on its own dates."""
+        return goal.target_amount - measured(on).remaining
+
+    before_range = measured(start - timedelta(days=1))
+    opening = before_range.set_aside
     days = {
         when
         for when, _income in income_occurrences(
@@ -429,13 +444,14 @@ def _goal_events(
     }
     days.update(item.allocated_on for item in goal.allocations if start <= item.allocated_on <= end)
     days.update(last for _first, last, _label in labels)
+    days.update(item.when for item in payments if start <= item.when <= end)
     if start <= goal.target_date <= end:
         days.add(goal.target_date)
     closing = (
         goal.closed_on if goal.closed_on is not None and start <= goal.closed_on <= end else None
     )
     found: list[JarEvent] = []
-    previous = opening
+    previous = goal.target_amount - before_range.remaining
     for when in sorted(day for day in days if closing is None or day < closing):
         now = held(when)
         if now != previous:
@@ -447,8 +463,22 @@ def _goal_events(
             found.append(
                 JarEvent(closing - timedelta(days=1), "fill", before - previous, goal.handle)
             )
-        if before:
-            found.append(JarEvent(closing, "actual", before, goal.handle))
+        left = measured(closing - timedelta(days=1)).set_aside
+        for item in payments:
+            left = left - (item.covered if item.when == closing else Money(0))
+        if left:
+            # With nothing matched, closing is taken to be the purchase.
+            kind = "lapsed" if payments else "actual"
+            found.append(JarEvent(closing, kind, left, goal.handle))
+    for item in payments:
+        if not start <= item.when <= end or not item.amount:
+            continue
+        found.append(
+            JarEvent(item.when, "actual", item.amount, goal.handle, item.transaction.handle)
+        )
+        if item.amount != item.covered:
+            # Past the target: brought back to zero, as an overspent estimate is.
+            found.append(JarEvent(item.when, "lapsed", item.covered - item.amount, goal.handle))
     if start <= goal.target_date <= end:
         found.append(JarEvent(goal.target_date, "planned", goal.target_amount, goal.handle))
     return opening, found
@@ -514,7 +544,8 @@ def budget_jars(
     problems: list[str] = []
 
     scheduled = _scheduled_jars(db, start, end, today, accounts)
-    unmatched = _unmatched_draws(db, scheduled, end)
+    paid = goal_payments(db)
+    unmatched = _unmatched_draws(db, scheduled, end, paid)
     for (account, currency), draws in unmatched.items():
         members = [
             (key, item)
@@ -584,7 +615,9 @@ def budget_jars(
         if goal_account is None:
             problems.append(f"Goal {goal.name}: its account no longer exists")
             continue
-        opening, events = _goal_events(db, goal, start, end, today, labels)
+        opening, events = _goal_events(
+            db, goal, start, end, today, labels, paid.get(goal.handle, [])
+        )
         if not events and not opening:
             continue
         events.sort(key=lambda item: (item.when, item.kind))

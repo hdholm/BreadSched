@@ -63,7 +63,7 @@ def test_quarter_grouping_and_invalid_requests(db, funded_book):
     ]
     backwards = query_net_worth_history(db, date(2026, 2, 1), date(2026, 1, 1))
     assert not backwards.ok and backwards.errors[0].code == "net_worth.range.invalid"
-    unknown = query_net_worth_history(db, date(2026, 1, 1), date(2026, 2, 1), "week")
+    unknown = query_net_worth_history(db, date(2026, 1, 1), date(2026, 2, 1), "fortnight")
     assert not unknown.ok and unknown.errors[0].code == "net_worth.period.invalid"
 
 

@@ -995,7 +995,16 @@ def goal_lookup(api: Api, _path: Path, query: QueryParams) -> dict:
 def goal_save(api: Api, _path: Path, body: dict[str, Any]) -> dict:
     _only(
         body,
-        {"handle", "name", "account", "target_amount", "target_date", "start_date", "description"},
+        {
+            "handle",
+            "name",
+            "account",
+            "target_amount",
+            "target_date",
+            "start_date",
+            "description",
+            "purchase_account",
+        },
     )
     target = _money(body, "target_amount")
     assert target is not None
@@ -1007,6 +1016,7 @@ def goal_save(api: Api, _path: Path, body: dict[str, Any]) -> dict:
         start_date=_required_date(body, "start_date"),
         description=_optional_text(body, "description") or "",
         handle=_optional_text(body, "handle"),
+        purchase_account=_optional_text(body, "purchase_account"),
     )
     return _goal_json(api.book.save_savings_goal(request))
 

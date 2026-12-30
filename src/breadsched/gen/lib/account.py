@@ -28,6 +28,8 @@ __all__ = [
     "FsaPlan",
     "GnuCashAccountField",
     "GnuCashAccountType",
+    "DEFAULT_DEPRECIATION",
+    "Depreciation",
     "InvestmentSettings",
     "LiabilityTerms",
     "PlanningChoices",
@@ -363,6 +365,34 @@ class InvestmentSettings:
     cost_basis_method: str = "fifo"
 
 
+#: What an editor proposes when depreciation is turned on: a rough figure for a car.
+DEFAULT_DEPRECIATION = Decimal("0.15")
+
+
+@dataclass(slots=True)
+class Depreciation:
+    """How an ordinary asset (a car, furniture) loses value; ``engine.depreciation``.
+
+    Nothing is posted: the ledger keeps what was paid."""
+
+    #: The share of its value lost each year, e.g. 0.15; zero when it keeps its value.
+    annual_rate: Decimal = Decimal("0")
+    #: What it was known to be worth on ``valued_on``, from which the decline starts
+    #: again; both or neither.
+    stated_value: Money | None = None
+    valued_on: date | None = None
+
+    @staticmethod
+    def rate_from_percent(percent: Decimal) -> Decimal:
+        """The yearly share an editor's "15" percent stands for."""
+        return percent / 100
+
+    @staticmethod
+    def percent_text(annual_rate: Decimal) -> str:
+        """A yearly share as an editor shows it: "15" for 0.15, "12.5" for 0.125."""
+        return f"{(annual_rate * 100).normalize():f}"
+
+
 @dataclass(slots=True)
 class PlanningChoices:
     """The household's planning choices that override what the type implies."""
@@ -428,6 +458,7 @@ class Account(PrimaryObject):
         self.liability = LiabilityTerms()
         self.fsa = FsaPlan()
         self.investment = InvestmentSettings()
+        self.depreciation = Depreciation()
         self.planning = PlanningChoices()
 
         #: Dashboard group this account belongs to, by name. Held on the account
@@ -458,6 +489,12 @@ class Account(PrimaryObject):
         return self.account_class is AccountClass.LIABILITY or (
             self.account_class is AccountClass.ASSET and self.atype.is_investment
         )
+
+    @property
+    def depreciates(self) -> bool:
+        """An ordinary asset set to lose value over time. Other types keep the setting,
+        unused, as every per-type record does."""
+        return self.atype is AccountType.ASSET and self.depreciation.annual_rate > 0
 
     @property
     def is_spendable_cash(self) -> bool:
@@ -525,7 +562,20 @@ class Account(PrimaryObject):
                 if self.planning.tax_relevant is not None
                 else {}
             ),
+            **(
+                {"depreciation": self._serialized_depreciation()}
+                if self.depreciation != Depreciation()
+                else {}
+            ),
         }
+
+    def _serialized_depreciation(self) -> dict[str, Any]:
+        terms = self.depreciation
+        stored: dict[str, Any] = {"annual_rate": str(terms.annual_rate)}
+        if terms.stated_value is not None and terms.valued_on is not None:
+            stored["stated_value"] = [terms.stated_value.numerator, terms.stated_value.denominator]
+            stored["valued_on"] = terms.valued_on.isoformat()
+        return stored
 
     def _unserialize(self, data: dict[str, Any]) -> None:
         self.name = data["name"]
@@ -583,6 +633,13 @@ class Account(PrimaryObject):
         self.investment = InvestmentSettings(
             annual_return=Decimal(data.get("annual_return", "0")),
             cost_basis_method=str(data.get("cost_basis_method", "fifo")),
+        )
+        decline = data.get("depreciation") or {}
+        stated, valued_on = decline.get("stated_value"), decline.get("valued_on")
+        self.depreciation = Depreciation(
+            annual_rate=Decimal(decline.get("annual_rate", "0")),
+            stated_value=Money(*stated) if stated else None,
+            valued_on=date.fromisoformat(valued_on) if valued_on else None,
         )
         self.group = data.get("group", "")
         self.liability = LiabilityTerms(

@@ -55,6 +55,56 @@ function openFsaYearsEditor(account) {
   document.body.append(backdrop);
 }
 
+// How an ordinary asset (a car, furniture) loses value; nothing is posted.
+function openDepreciationEditor(account) {
+  const terms = account.depreciation;
+  const backdrop = el("div", {
+    class:"detail-backdrop",
+    onclick:(event)=>{ if (event.target === backdrop) backdrop.remove(); },
+  });
+  const on = el("input", { type:"checkbox", checked:terms.percent ? "checked" : null });
+  const percent = el("input", { inputmode:"decimal", value:terms.percent || terms.proposed,
+    "aria-label":"Percent of its value lost each year" });
+  const value = el("input", { inputmode:"decimal", placeholder:"Optional",
+    value:terms.stated_value == null ? "" : money(terms.stated_value) });
+  const valuedOn = el("input", { type:"date", value:terms.valued_on || "" });
+  const sync = () => {
+    for (const field of [percent, value, valuedOn]) field.disabled = !on.checked;
+  };
+  on.addEventListener("change", sync);
+  sync();
+  const save = async () => {
+    await post("/api/account/depreciation", {
+      handle:account.handle, percent:on.checked ? percent.value.trim() || "0" : "",
+      stated_value:value.value.trim(), valued_on:valuedOn.value,
+    });
+    backdrop.remove();
+    say(on.checked ? `${account.name} loses value over time.` : `${account.name} keeps its value.`);
+    render();
+  };
+  backdrop.append(el("section", {class:"detail-dialog", role:"dialog",
+    "aria-label":"Loss of value"},
+    el("h2", {}, `Loss of value — ${account.full_name}`),
+    el("p", {class:"note"},
+      "For things that are worth less each year, such as a car, furniture, or appliances. "
+      + "Net worth, the Dashboard, and the Projection use the reduced value. Nothing is "
+      + "posted: the register keeps what you paid."),
+    el("label", {class:"row"}, on, " Loses value over time"),
+    el("div", {class:"scenario-fields"},
+      el("label", {}, "Percent of its value each year", percent)),
+    el("p", {class:"note"}, "Each purchase loses value from its own date. If you know what "
+      + "it was worth on a later date, enter that and it continues from there."),
+    el("div", {class:"scenario-fields"},
+      el("label", {}, "Known value", value),
+      el("label", {}, "Worth that on", valuedOn)),
+    el("div", {class:"toolbar"},
+      el("span", {class:"spacer"}),
+      el("button", {class:"action", type:"button", onclick:()=>backdrop.remove()}, "Cancel"),
+      el("button", {class:"action primary", type:"button",
+        onclick:()=>save().catch((error)=>say(error.message,"error"))}, "Save"))));
+  document.body.append(backdrop);
+}
+
 function openCardPaymentEditor(account, accounts) {
   const backdrop = el("div", {
     class:"detail-backdrop",
@@ -1203,7 +1253,12 @@ async function showAccounts() {
             ([value, label]) => el("option", {
               value, selected:account.cost_basis_method === value ? "selected" : null,
             }, label)))
-        : el("span", { class:"muted" }, "—")),
+        : account.type === "ASSET" && !account.placeholder
+          ? el("button", { class:"action", type:"button",
+              onclick:()=>openDepreciationEditor(account) },
+              account.depreciation.percent
+                ? `Loses ${account.depreciation.percent}% a year…` : "Loss of value…")
+          : el("span", { class:"muted" }, "—")),
     el("td", {}, account.type === "CREDIT CARD"
       ? el("button", {class:"action", type:"button",
           onclick:()=>openCardPaymentEditor(account, accounts)},
@@ -1242,7 +1297,7 @@ async function showAccounts() {
       "Click an account to open its register. Parent rows show the total of "
       + "everything beneath them. Investment values use the latest dated price "
       + "when one is available; otherwise they retain their ledger value."),
-    table(["Account", "Type", "Emergency", "FSA years", "Card payment",
+    table(["Account", "Type", "Emergency", "Settings", "Card payment",
            { label:"Units", num:true },
            { label:"Price", num:true }, "As of", "Quote source", "Metadata",
            { label: "Value", num: true }], rows));

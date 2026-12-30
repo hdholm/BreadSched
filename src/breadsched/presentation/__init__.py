@@ -65,6 +65,7 @@ from .notices import (
 )
 from .planning import (
     PLAN_REIMBURSABLE_HEADING,
+    PLAN_SPREAD_NOTE,
     UNCATEGORIZED_REVIEW_GROUP,
     goal_milestone_text,
     goal_override_text,
@@ -105,6 +106,7 @@ __all__ = [
     "LEGACY_FREQUENCIES",
     "MAX_INTERVAL",
     "PLAN_REIMBURSABLE_HEADING",
+    "PLAN_SPREAD_NOTE",
     "REVIEW_ACTION_HELP",
     "UNCATEGORIZED_REVIEW_GROUP",
     "book_open_notice",

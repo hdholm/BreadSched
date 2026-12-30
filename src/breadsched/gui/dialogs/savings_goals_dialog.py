@@ -15,7 +15,7 @@ from ...api import ApiError
 from ...api.local import book_server
 from ...gen.engine.savings_goals import goals_chart
 from ...gen.lib.money import Money
-from ...gen.lib.savings_goal import SavingsGoal
+from ...gen.lib.savings_goal import SavingsGoal, goal_key
 from ...gen.services.savings_goals import (
     AllocateToGoal,
     SaveSavingsGoal,
@@ -24,7 +24,7 @@ from ...gen.services.savings_goals import (
 )
 from ...gen.utils.amount_input import parse_user_amount
 from ...presentation import goal_override_text, goal_status_text
-from ..gi_setup import Gtk
+from ..gi_setup import Gio, GLib, Gtk
 from ..remote_book import OpenBook
 from ..widgets.bounded import BoundedWindow, action_row, scroll_body
 from ..widgets.cells import clear_children, show_status
@@ -39,6 +39,7 @@ from ..widgets.date_entry import (
     shown_text,
 )
 from ..widgets.model_chart import ModelChartView
+from .match_dialog import OccurrenceMatchWindow
 
 __all__ = ["SavingsGoalsDialog"]
 
@@ -65,7 +66,8 @@ class SavingsGoalsDialog(BoundedWindow):
                     "Extra money you add to a goal's jar is set aside in full. What the jar "
                     "holds is kept out of the Dashboard's Available, as a bill's jar is; "
                     "nothing is spent on the "
-                    "target date. Close a goal to release its money."
+                    "target date. Match a payment to the goal to spend from its jar, and close "
+                    "the goal to release what is left."
                 ),
                 xalign=0,
                 wrap=True,
@@ -91,6 +93,12 @@ class SavingsGoalsDialog(BoundedWindow):
         self.target_entry = Gtk.Entry(placeholder_text="12000.00")
         self.start_entry = attach_date_keys(Gtk.Entry(placeholder_text=date_hint()))
         self.target_date_entry = attach_date_keys(Gtk.Entry(placeholder_text=date_hint()))
+        # What the money is for; index 0 is "not said".
+        self.for_picker = bounded_dropdown()
+        self.for_picker.set_tooltip_text(
+            "The expense or asset the money will be spent on: a payment there suggests "
+            "this goal in Match to Plan"
+        )
         self.description_entry = Gtk.Entry(placeholder_text="Optional")
         for row, (label, widget) in enumerate(
             (
@@ -99,6 +107,7 @@ class SavingsGoalsDialog(BoundedWindow):
                 ("Target amount", self.target_entry),
                 ("Start saving", self.start_entry),
                 ("Target date", self.target_date_entry),
+                ("For", self.for_picker),
                 ("Description", self.description_entry),
             )
         ):
@@ -109,7 +118,7 @@ class SavingsGoalsDialog(BoundedWindow):
         new_button = Gtk.Button(label="New goal")
         new_button.connect("clicked", lambda _b: self.edit(None))
         # The form's own row; the window's last row only closes.
-        form.attach(action_row(extra=(new_button,), primary=self.save_button), 1, 6, 1, 1)
+        form.attach(action_row(extra=(new_button,), primary=self.save_button), 1, 7, 1, 1)
         box.append(form)
 
         allocate = Gtk.Box(spacing=8)
@@ -193,6 +202,9 @@ class SavingsGoalsDialog(BoundedWindow):
         self.purchase_picker.set_model(
             Gtk.StringList.new(["No purchase", *(f"Buy into {item.name}" for item in purchases)])
         )
+        self.for_picker.set_model(
+            Gtk.StringList.new(["Not said", *(item.name for item in purchases)])
+        )
 
     def refresh(self) -> None:
         """Reload every goal's progress on today's date."""
@@ -207,17 +219,18 @@ class SavingsGoalsDialog(BoundedWindow):
             "Target date",
             "Target",
             "In the jar",
-            "Remaining",
+            "Spent",
+            "Still to save",
             "Status",
             "Scenario changes",
         )
         for column, heading in enumerate(headings):
-            label = Gtk.Label(label=heading, xalign=1 if 3 <= column <= 5 else 0)
+            label = Gtk.Label(label=heading, xalign=1 if 3 <= column <= 6 else 0)
             label.add_css_class("dim")
             self.goal_rows.attach(label, column, 0, 1, 1)
         goals = report.goals if report is not None else ()
         if not goals:
-            self.goal_rows.attach(Gtk.Label(label="No savings goals yet.", xalign=0), 0, 1, 8, 1)
+            self.goal_rows.attach(Gtk.Label(label="No savings goals yet.", xalign=0), 0, 1, 9, 1)
         for row, item in enumerate(goals, start=1):
             cells = (
                 (item.goal.name, False),
@@ -225,6 +238,7 @@ class SavingsGoalsDialog(BoundedWindow):
                 (shown_date(item.goal.target_date), False),
                 (item.target.format(), True),
                 (item.set_aside.format(), True),
+                (item.spent.format(), True),
                 (item.remaining.format(), True),
                 (shown_text(goal_status_text(item)), False),
                 (
@@ -247,12 +261,20 @@ class SavingsGoalsDialog(BoundedWindow):
             closed = item.goal.closed_on is not None
             toggle = Gtk.Button(label="Reopen" if closed else "Close")
             toggle.connect("clicked", lambda _b, h=handle, c=closed: self.toggle_closed(h, c))
+            payments = Gtk.Button(label="Payments…")
+            payments.set_tooltip_text("Match the payments that spent this goal's money")
+            payments.connect("clicked", lambda _b, h=handle: self.match_payments(h))
+            matched = (
+                f", leaving the {item.payments} matched to it to match again"
+                if item.payments
+                else ""
+            )
             delete = delete_button(
-                f"the savings goal {item.goal.name}",
+                f"the savings goal {item.goal.name}{matched}",
                 partial(self.delete, handle),
             )
-            for offset, button in enumerate((edit, toggle, delete)):
-                self.goal_rows.attach(button, 8 + offset, row, 1, 1)
+            for offset, button in enumerate((edit, toggle, payments, delete)):
+                self.goal_rows.attach(button, 9 + offset, row, 1, 1)
         model = goals_chart(goals, view.currency)
         self.chart.set_model(model)
         self.chart.set_visible(not model.empty)
@@ -275,6 +297,10 @@ class SavingsGoalsDialog(BoundedWindow):
         self.start_entry.set_text(shown_date(goal.start_date if goal else self.today))
         self.target_date_entry.set_text(shown_date(goal.target_date) if goal else "")
         self.description_entry.set_text(goal.description if goal is not None else "")
+        meant = goal.purchase_account if goal is not None else None
+        self.for_picker.set_selected(
+            self._purchase_accounts.index(meant) + 1 if meant in self._purchase_accounts else 0
+        )
         self.save_button.set_label("Save changes" if goal is not None else "Add goal")
         self.allocate_button.set_sensitive(goal is not None)
         self.override_button.set_sensitive(goal is not None and bool(self._scenarios))
@@ -304,6 +330,7 @@ class SavingsGoalsDialog(BoundedWindow):
         if not self._accounts:
             self._message("Add an asset account to hold the goal's money first.", True)
             return None
+        picked = self.for_picker.get_selected()
         try:
             request = SaveSavingsGoal(
                 name=self.name_entry.get_text(),
@@ -313,6 +340,11 @@ class SavingsGoalsDialog(BoundedWindow):
                 target_date=self._date(self.target_date_entry, "target date"),
                 description=self.description_entry.get_text(),
                 handle=self.editing,
+                purchase_account=(
+                    self._purchase_accounts[picked - 1]
+                    if 0 < picked <= len(self._purchase_accounts)
+                    else None
+                ),
             )
         except ValueError as exc:
             self._message(str(exc), True)
@@ -415,6 +447,52 @@ class SavingsGoalsDialog(BoundedWindow):
         verb = "Reopened" if closed else "Closed"
         self._message(f"{verb} {goal.name}.", False)
         return goal
+
+    def match_payments(self, handle: str) -> OccurrenceMatchWindow:
+        """Open the Match window on what was, or could be, spent from the goal."""
+        before = self._status_of(handle)
+        window = OccurrenceMatchWindow(self, self.db, goal_key(handle))
+
+        def closing(_window: Gtk.Window) -> bool:
+            self.after_matching(handle, before)
+            return False
+
+        window.connect("close-request", closing)
+        window.present()
+        return window
+
+    def _status_of(self, handle: str) -> str | None:
+        goals = self.report.goals if self.report is not None else ()
+        return next((item.status for item in goals if item.goal.handle == handle), None)
+
+    def after_matching(self, handle: str, before: str | None) -> Gtk.AlertDialog | None:
+        """Show what was matched, and offer to close a goal whose target it used up.
+
+        A goal is never closed by itself: another bill may be coming.
+        """
+        self.refresh()
+        if before == "spent" or self._status_of(handle) != "spent":
+            return None
+        goal = self._stored(handle)
+        alert = Gtk.AlertDialog(
+            message=f"Close {goal.name if goal else 'the goal'}?",
+            detail="All of its target is spent. Keep it open if another bill is coming.",
+            buttons=["Keep open", "Close goal"],
+            cancel_button=0,
+            default_button=0,
+        )
+
+        def chosen(dialog: Gtk.AlertDialog, result: Gio.AsyncResult) -> None:
+            try:
+                picked = dialog.choose_finish(result)
+            except GLib.Error:
+                return
+            if picked == 1:
+                self.toggle_closed(handle, closed=False)
+
+        if self.get_mapped():
+            alert.choose(self, None, chosen)
+        return alert
 
     def delete(self, handle: str) -> bool:
         goal = self._stored(handle)

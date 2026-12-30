@@ -8,6 +8,35 @@ GitHub releases.
 
 ## Unreleased
 
+This version upgrades a book to native schema 17, after writing a verified backup beside
+it. Older versions cannot open the upgraded book.
+
+- **Match a payment to a savings goal** to spend from its jar. The jar holds what was
+  saved less what was spent, so Available does not drop twice for the same purchase, and
+  what a goal paid for counts as planned in the Plan up to the goal's target. It leaves
+  estimates in the same category alone. Match from the payment, or with **Payments…**
+  beside the goal, on the desktop and in the browser. See **Spending a goal** in the User
+  Guide.
+- **A car or household goods can lose value over time.** Give an Asset account a yearly
+  percentage, and net worth, the Dashboard, and the Projection use what it is still
+  worth. Nothing is posted: the register keeps what you paid, and the Plan and spending
+  are unchanged. Enter a known value to continue from there. See **Cars and household
+  goods that lose value** in the User Guide.
+- **A savings goal can say what it is for**, so payments there suggest it.
+- **The Plan spreads estimates over the periods they cover.** An estimate of 300 every
+  three months is 100 in each month's column instead of 300 in one month and nothing in
+  the next two, so each month's variance says whether that month ran ahead or behind.
+  Scheduled payments stay on their dates, and so do the opening, ending, and lowest cash,
+  the Projection, and the Dashboard. Expense Explorer and the printed Plan follow the
+  Plan. See **How the Plan spreads estimates** in the User Guide.
+- **Show has a fourth choice, Expected**: what was spent, plus what is left of each
+  estimate shared among the periods still to come. Spend 160 of that 300 in January and
+  February and March show 70 each. Opening a cell shows the share and what is still
+  expected.
+- **Group by Week or Two weeks**, in the Plan, Budget jars, Net worth history, and the
+  Income and spending report, on the desktop and in the browser.
+- **Applying the Plan's controls no longer holds up the desktop window** while the new
+  figures are calculated.
 - **A loan's payments end with its term.** The Projection and Plan went on taking the
   payment from the bank account after the loan was repaid, so later cash was too low by
   every payment after the last, with a warning that the payment did not balance. A new

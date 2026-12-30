@@ -14,7 +14,7 @@ from datetime import date
 
 from ..db.sqlite import DbSQLite
 from ..engine import plan_detail
-from ..engine.activity import CashBridgeKind
+from ..engine.activity import CashBridgeKind, ReportingPeriod
 from ..lib import Assumptions, PlanningFlowKind, Scenario
 from .contracts import ServiceError, ServiceResult
 
@@ -35,6 +35,9 @@ class PlanCellQuery:
     requirement_kind: str | None = None
     #: A spendable cash bridge row's cell, which names no account.
     bridge_kind: CashBridgeKind | None = None
+    #: The Group by of the Plan the cell is in, whose estimates are spread over its
+    #: periods. None explains the dates alone, with each estimate whole on its own.
+    period: ReportingPeriod | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,17 +83,21 @@ def explain_plan_cell(db: DbSQLite, query: PlanCellQuery) -> ServiceResult[PlanC
         name = "Base scenario"
     if query.bridge_kind is not None:
         bridge = plan_detail.explain_cash_bridge_period(
-            db, query.bridge_kind, query.start, query.end, scenario=scenario
+            db, query.bridge_kind, query.start, query.end, scenario=scenario, period=query.period
         )
         return ServiceResult.success(PlanCellDetail(name, bridge=bridge))
     args = (query.account, query.start, query.end)
     if query.requirement_kind:
-        mortgage = plan_detail.explain_mortgage_payment_period(db, *args, scenario=scenario)
+        mortgage = plan_detail.explain_mortgage_payment_period(
+            db, *args, scenario=scenario, period=query.period
+        )
         return ServiceResult.success(PlanCellDetail(name, mortgage=mortgage))
     if query.flow_kind is not None:
         flow = plan_detail.explain_planning_flow_period(
-            db, query.flow_kind, *args, scenario=scenario
+            db, query.flow_kind, *args, scenario=scenario, period=query.period
         )
         return ServiceResult.success(PlanCellDetail(name, flow=flow))
-    category = plan_detail.explain_category_period(db, *args, scenario=scenario)
+    category = plan_detail.explain_category_period(
+        db, *args, scenario=scenario, period=query.period
+    )
     return ServiceResult.success(PlanCellDetail(name, category=category))

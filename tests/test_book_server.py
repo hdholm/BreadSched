@@ -943,8 +943,17 @@ def test_savings_goals_alike(target, book):
         db.add_scenario(lean, txn)
     start, by = date(2026, 1, 1), date(2026, 12, 31)
     goal = api.save_savings_goal(
-        SaveSavingsGoal("Holiday", book.savings, Money("1200"), by, start, "Trip")
+        SaveSavingsGoal(
+            "Holiday",
+            book.savings,
+            Money("1200"),
+            by,
+            start,
+            "Trip",
+            purchase_account=book.groceries,
+        )
     )
+    assert goal.purchase_account == book.groceries
     assert api.find_savings_goal("holiday").handle == goal.handle
     assert api.find_savings_goal(goal.handle[:6]).serialize() == goal.serialize()
     funded = api.allocate_to_goal(AllocateToGoal(goal.handle, Money("300.25"), start, "Gift"))
@@ -968,6 +977,20 @@ def test_savings_goals_alike(target, book):
     assert "Assets:Savings" in [choice.name for choice in view.accounts]
     assert "Expenses:Groceries" in [choice.name for choice in view.purchase_accounts]
     assert [choice.name for choice in view.scenarios] == ["Lean"]
+
+    from breadsched.gen.lib import Transaction
+    from breadsched.gen.lib.savings_goal import goal_key
+    from breadsched.gen.services.plan_matching import AllocateSplit
+
+    paid = Transaction.simple(date(2026, 6, 1), "Trip", book.groceries, book.checking, "100")
+    with db.transaction("Trip") as txn:
+        db.add_transaction(paid, txn)
+    key = goal_key(goal.handle)
+    matched = api.allocate(AllocateSplit(paid.handle, paid.splits[0].handle, key))
+    assert [offer.goal for offer in matched.legs[0].candidates if offer.key == key] == [True]
+    [item] = api.savings_goals(date(2026, 6, 30)).report.goals
+    assert (item.spent, item.payments) == (Money(100), 1)
+    assert api.occurrence_matching(key).jar == api.savings_goals(date.today()).report.set_aside
 
     closed = api.close_savings_goal(goal.handle, date(2026, 7, 1))
     assert closed.closed_on == date(2026, 7, 1)
@@ -3545,7 +3568,7 @@ def test_v1_refuses_what_it_does_not_serve(remote):
         ("GET", "/api/v1/receivables/costs?start=2026-01-01", None, 400, "query.missing"),
         (
             "GET",
-            "/api/v1/activity?start=2026-01-01&end=2026-02-01&period=week",
+            "/api/v1/activity?start=2026-01-01&end=2026-02-01&period=fortnight",
             None,
             400,
             "query.invalid",
@@ -3573,7 +3596,7 @@ def test_v1_refuses_what_it_does_not_serve(remote):
         ("POST", "/api/v1/expense-explorer", {"rollover": "yes"}, 400, "request.invalid"),
         (
             "GET",
-            "/api/v1/net-worth?start=2026-01-01&end=2026-02-01&period=week",
+            "/api/v1/net-worth?start=2026-01-01&end=2026-02-01&period=fortnight",
             None,
             400,
             "query.invalid",

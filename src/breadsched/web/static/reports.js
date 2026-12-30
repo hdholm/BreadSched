@@ -256,7 +256,7 @@ async function showReports() {
         el("label", {}, "From ", el("input", { type: "month", name: "from", value: range.from })),
         el("label", {}, "Through ", el("input", { type: "month", name: "through", value: range.through })),
         el("label", {}, "Group by ", el("select", { name: "period" },
-          ...[["month", "Month"], ["quarter", "Quarter"], ["year", "Year"]].map(([value, label]) =>
+          ...GROUPINGS.map(([value, label]) =>
             el("option", { value, selected: value === range.period ? "selected" : null }, label)))),
       ] : [];
       const form = () => {

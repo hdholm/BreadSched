@@ -11,9 +11,41 @@ the actual transaction currency to agree before comparing gross numeric amounts.
 For an already linked actual with a different currency, occurrence variance is
 unavailable; this does not convert Plan period totals or scenario estimates.
 A month is a reporting window, not a stored planning cell. This is important for
-cash flow: an annual insurance premium, weekly groceries, and a twice-monthly pay
-schedule retain their real timing instead of being converted into fictional monthly
-transactions.
+cash flow: an annual insurance premium and a twice-monthly pay schedule retain their
+real timing instead of being converted into fictional monthly transactions. An estimate
+has no real timing within its period, so the Plan's table spreads it (next section);
+nothing stored changes.
+
+### Spreading estimates over the Plan's periods
+
+`engine/periods.ReportingPeriod` names the groupings (week, two weeks, month, quarter,
+year) with their labels and calendar arithmetic; every picker lists the enum. Weeks run
+Monday through Sunday, and two-week periods are counted from one fixed Monday so that a
+column does not move when the range does.
+
+`engine/estimate_spread.spread_estimates` places the Plan's events in periods.
+Commitments, transfers, one-time estimates, and estimates repeating at least as often as
+the period stay whole on their dates. Any other income or expense estimate is shared
+equally over its window, from the period of its nominal date to the one before the
+period of its next, in whole cents that add up exactly. `still_expected` then answers
+**Expected**: a finished period expects nothing more; within a window, each open period
+gets an equal part of what is left, never less than it already spent (a water-fill).
+Spending is what is posted to the category or below it and not matched to a commitment;
+overlapping estimates divide a period's spending, those covering the fewest periods
+first, and an amount allocated to an estimate counts for it.
+
+`build_activity_report(spread=True)` turns this on, for the Plan and what reads its
+report (Expense Explorer, print). `/activity`, Budget jars, the Dashboard, and the
+Projection keep dated events. The cash position line and every through-as-of figure use
+the dated events too (`ActivityReport.dated_cash_change`): a cash minimum needs a day,
+and an equal share has none. So planned and expected column totals reconcile with the
+bridge, not with the dated change, and `PLAN_SPREAD_NOTE` says so on each interface.
+Every `plan_detail.explain_*` takes the period, so a drill-down shows the same share
+(`PlannedEvent.share`) as its cell.
+
+`plan.MAX_WEEK_PERIODS` bounds the columns of a plan by weeks, which are drawn as
+widgets. **Apply** calculates in the background from a snapshot, like any other redraw
+of the Plan.
 
 Plan presentation state is per-book metadata because its selected horizon and saved
 scenario refer to that book. GTK and web share the same From, Through, reporting
@@ -799,6 +831,16 @@ the target date on, a closed goal sets nothing aside, and amounts stay exact unt
 they are quantized once to the reporting fraction. Goals are limited to
 reporting-currency asset accounts, so no conversion is implied.
 
+Payments are the splits allocated to the goal's key
+(`goal_spending.goal_payments`; [matching](matching.md#spending-a-goal)). `set_aside` is
+what was saved less what was spent, floored at zero; a payment larger than the jar
+advances the rest from other money (`advanced`), which counts as funded, so the timeline
+is also cut at each such payment and later income funds only what is still open.
+`remaining` is what is still to save and `over` what was spent beyond the target.
+`planning.goal_payment_events` puts the payments in the Plan as planned up to the
+target; the Projection does not read them, since they are past and in its opening
+balances, and `goal_purchase_events` models only what is not yet spent.
+
 The liquidity requirement (`Dashboard.required_liquid`, *Needed within N days*)
 keeps every jar's money back: each overdue bill's unpaid amount, every bill's and
 estimate's `held` (`Dashboard.jar_rows`, `jars_held`; an overdue row's `held` fills
@@ -862,12 +904,16 @@ its planned date, and the actual draw is the matched transaction's legs in that
 account on its posting date (`planning.scheduled_events`). Every other posting to a
 jar account in the jar's currency, from the account's first cycle start, is an
 actual draw too (`_unmatched_draws`), so a bundle's actual equals the Plan's
-category actual for that account: it joins the account's only jar, or its only
+category actual for that account less what a goal paid for: it joins the account's only jar, or its only
 estimate, and otherwise a `JarKind.UNMATCHED` "Unmatched spending" jar with no fills.
 A matched transaction's leg is drawn once, by its occurrence. Occurrences up to
 `_HORIZON_DAYS` after the range are read so a later-due occurrence still fills inside
-it. A goal's fills are the changes in `savings_goals.goal_progress(...).set_aside` on
-income, allocation, target, and period-end dates; closing it draws the whole earmark.
+it. A goal's fills are the changes in what it has ever saved
+(`target − goal_progress(...).remaining`) on
+income, allocation, payment, target, and period-end dates. Its payments are its actual
+draws, and no other jar's; one beyond the target is brought back to zero with a
+`lapsed` event. Closing it lapses what is left, or, when no payment was ever matched,
+draws it as the purchase.
 `reporting_periods` only groups those dated events. A scheduled jar's level carries
 in every earlier event: occurrences are read from the earliest schedule's start, and
 the opening level is every fill less every actual draw and lapse dated before the
@@ -878,7 +924,8 @@ when it is the last), and `_lapses` adds a `lapsed` event the day after it ends:
 the jar's level then less the fills already made for later occurrences, so a
 leftover or an overspend never carries forward. Periods ending
 after today lapse what they would hold with no more spending, as later levels
-assume; `JarPeriod.lapsed` totals them. A goal's level is its earmark. Jars bundle by account and currency, and totals never add
+assume; `JarPeriod.lapsed` totals them. A goal's level is its earmark. Jars
+bundle by account and currency, and totals never add
 currencies together. `report_layout.budget_jars_layout` prints the report; the GTK
 `BudgetJarsDialog` (Plan → Budget Jars) and the browser (`/api/budget-jars`) show
 it.

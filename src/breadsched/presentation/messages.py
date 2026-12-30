@@ -58,6 +58,14 @@ _SERVICE_MESSAGES = {
         "Make each Dashboard item 1 to 4 columns wide and 1 to 8 rows tall"
     ),
     "account.not_found": "The account no longer exists",
+    "account.depreciation.rate.invalid": (
+        "The yearly loss of value must be more than 0% and less than 100%"
+    ),
+    "account.depreciation.value.incomplete": (
+        "Give both the value and the date it was worth that, or neither"
+    ),
+    "account.depreciation.value.invalid": "The known value cannot be negative",
+    "account.depreciation.value.future": "The date of the known value cannot be in the future",
     "account.cost_basis_method.invalid": "Choose first in, first out or average cost",
     "account.name.required": "Give the account a name",
     "account.name.duplicate": "An account with that name already exists under this parent",
@@ -400,6 +408,7 @@ _SERVICE_MESSAGES = {
         "Allocations cannot add up to more than the goal's target"
     ),
     "savings_goal.close.before_start": "A goal cannot close before it starts",
+    "savings_goal.close.before_payment": "A payment matched to the goal is dated after that",
     "receivable.payer.required": "Enter who owes this reimbursement",
     "receivable.not_found": "That reimbursable expense no longer exists",
     "inference.confidence.invalid": "The confidence must be between 0 and 1",
@@ -508,6 +517,10 @@ _SERVICE_MESSAGES = {
     "matching.occurrence.not_found": "The planned occurrence no longer exists",
     "matching.occurrence.closed": "The planned occurrence is closed; reopen it first",
     "matching.currency.mismatch": "The transaction and the planned item use different currencies",
+    "matching.goal.not_spending": (
+        "A savings goal is spent on an expense, an asset, or a loan, not by moving money "
+        "between cash accounts or paying a card"
+    ),
     "matching.amount.sign": "Match an amount of the split's own sign",
     "matching.amount.too_large": "A split cannot count for more than its amount",
     "claim.attachment.split.ineligible": "Choose one eligible transaction split",
@@ -524,17 +537,19 @@ _SERVICE_MESSAGES = {
     "scenario.schedule.not_found": "The baseline schedule no longer exists",
     "plan.start.before_book_data": "The plan starts before the book's available history",
     "plan.end.before_start": "The plan end must not precede its start",
+    "plan.period.too_many": "Grouping by weeks shows at most about three years, and by "
+    "two weeks about six: choose a shorter range or a longer Group by",
     "plan.end.after_maximum": "The plan extends beyond the supported horizon",
     "plan.scenario.not_found": "The selected scenario no longer exists",
     "plan.comparison.not_found": "The comparison scenario no longer exists",
     "plan.comparison.same": "Choose two different scenarios to compare",
     "net_worth.range.invalid": "The net worth history must not end before it starts",
     "net_worth.range.future": "A net worth change cannot start after today",
-    "net_worth.period.invalid": "Group net worth history by month, quarter, or year",
+    "net_worth.period.invalid": "Group net worth by week, two weeks, month, quarter, or year",
     "jars.range.invalid": "The jars must not end before they start",
     "activity.range.invalid": "The activity report must not end before it starts",
-    "activity.period.invalid": "Group activity by month, quarter, or year",
-    "jars.period.invalid": "Group the jars by month, quarter, or year",
+    "activity.period.invalid": "Group activity by week, two weeks, month, quarter, or year",
+    "jars.period.invalid": "Group the jars by week, two weeks, month, quarter, or year",
     "schedule.name.required": "Give the scheduled transaction a name",
     "schedule.not_found": "The scheduled transaction no longer exists",
     "schedule.horizon.invalid": "The number of days ahead cannot be negative",

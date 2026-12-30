@@ -10,7 +10,7 @@ the grid.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -37,6 +37,7 @@ from .conversion import (
 from .escrow import recognition as escrow_recognition
 from .plan_allocations import OccurrenceActual
 from .planning import (
+    EventSource,
     EventStatus,
     PlannedEvent,
     PlannedSplit,
@@ -74,6 +75,8 @@ class CategoryPlannedDetail:
     actual_transaction: str | None
     actual_date: date | None
     explanation: tuple[str, ...] = ()
+    #: What the plan still expects of it in this period (Expected).
+    still_expected: Money = field(default_factory=lambda: Money(0))
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,13 +97,19 @@ class CategoryActualDetail:
 
 
 class _PeriodVariance:
-    """A Plan cell's variance: actual less planned, none for a period not begun."""
+    """A Plan cell's variance (actual less planned, none for a period not begun) and
+    expected value (actual plus what the plan still expects)."""
 
     __slots__ = ()
     start: date
     as_of: date
     planned: Money
     actual: Money
+    still_expected: Money
+
+    @property
+    def expected(self) -> Money:
+        return self.actual + self.still_expected
 
     @property
     def variance(self) -> Money | None:
@@ -128,6 +137,7 @@ class CategoryPeriodDetail(_PeriodVariance):
     #: category's cost in the period, less write-offs; ``actual`` is the net
     #: household cost.
     reimbursable: Money = field(default_factory=lambda: Money(0))
+    still_expected: Money = field(default_factory=lambda: Money(0))
 
     @property
     def gross(self) -> Money:
@@ -150,6 +160,7 @@ class PlanningFlowPeriodDetail(_PeriodVariance):
     planned_events: tuple[CategoryPlannedDetail, ...]
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
+    still_expected: Money = field(default_factory=lambda: Money(0))
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +178,7 @@ class CashBridgePeriodDetail(_PeriodVariance):
     planned_events: tuple[CategoryPlannedDetail, ...]
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
+    still_expected: Money = field(default_factory=lambda: Money(0))
 
     @property
     def full_name(self) -> str:
@@ -188,6 +200,38 @@ class MortgagePaymentPeriodDetail(_PeriodVariance):
     planned_events: tuple[CategoryPlannedDetail, ...]
     actual_transactions: tuple[CategoryActualDetail, ...]
     as_of: date
+    still_expected: Money = field(default_factory=lambda: Money(0))
+
+
+def _cell_activity(
+    db: DbSQLite,
+    start: date,
+    end: date,
+    scenario: Scenario | None,
+    as_of: date | None,
+    period: ReportingPeriod | None,
+) -> list[PeriodActivity]:
+    """The activity of one Plan cell, with estimates spread as a Plan grouped by
+    ``period`` spreads them; without one, each occurrence whole on its date."""
+    return build_activity_report(
+        db,
+        start,
+        end,
+        period=period or ReportingPeriod.MONTH,
+        scenario=scenario,
+        as_of=as_of,
+        spread=period is not None,
+    ).periods
+
+
+def _still_expected(
+    bucket: PeriodActivity, amount: Callable[[PlannedEvent], Money]
+) -> dict[str, Money]:
+    """What a cell still expects of each occurrence, by its key."""
+    found: dict[str, Money] = {}
+    for event in bucket.upcoming_events:
+        found[event.key] = found.get(event.key, Money(0)) + amount(event)
+    return found
 
 
 def explain_category_period(
@@ -198,14 +242,13 @@ def explain_category_period(
     *,
     scenario: Scenario | None = None,
     as_of: date | None = None,
+    period: ReportingPeriod | None = None,
 ) -> CategoryPeriodDetail:
     """Explain one category-period value from the same exact-dated activity stream."""
     if end < start:
         raise ValueError("Plan detail end date precedes its start date.")
-    report = build_activity_report(
-        db, start, end, period=ReportingPeriod.MONTH, scenario=scenario, as_of=as_of
-    )
-    return category_period_detail(db, account_handle, start, end, report.periods, as_of=as_of)
+    periods = _cell_activity(db, start, end, scenario, as_of, period)
+    return category_period_detail(db, account_handle, start, end, periods, as_of=as_of)
 
 
 def category_period_detail(
@@ -288,10 +331,13 @@ def category_period_detail(
     planned_rows: list[CategoryPlannedDetail] = []
     actual_rows: list[CategoryActualDetail] = []
     planned_total = Money(0)
+    still_total = Money(0)
     actual_total = Money(0)
     reimbursable_total = Money(0)
 
     for bucket in periods:
+        still = _still_expected(bucket, lambda event: category_amount(event.expected_splits))
+        still_total = still_total + money_sum(still.values())
         for event in bucket.planned_events:
             expected = category_amount(event.expected_splits)
             if expected == Money(0):
@@ -312,7 +358,9 @@ def category_period_detail(
                     variance=actual_value - expected if actual_value is not None else None,
                     actual_transaction=event.actual_transaction,
                     actual_date=event.actual_date,
+                    still_expected=still.get(event.key, Money(0)),
                     explanation=_unique_explanations(
+                        _share_explanation(event),
                         _planned_resolution_explanation(event),
                         _category_explanations(
                             event.expected_splits,
@@ -331,6 +379,7 @@ def category_period_detail(
                 )
             )
 
+        goals = _goal_explanations(bucket)
         for actual in bucket.actual_transactions:
             if account.account_class is AccountClass.EXPENSE:
                 reimbursable_total = reimbursable_total - money_sum(
@@ -361,6 +410,7 @@ def category_period_detail(
                     variance=value - matched_expected if matched_expected is not None else None,
                     date_variance_days=actual.date_variance_days,
                     explanation=_unique_explanations(
+                        goals.get(actual.transaction, ()),
                         _actual_resolution_explanation(actual, as_of or date.today()),
                         _category_explanations(
                             splits,
@@ -389,6 +439,7 @@ def category_period_detail(
         actual_transactions=tuple(actual_rows),
         as_of=as_of or date.today(),
         reimbursable=reimbursable_total,
+        still_expected=still_total,
     )
 
 
@@ -401,6 +452,7 @@ def explain_planning_flow_period(
     *,
     scenario: Scenario | None = None,
     as_of: date | None = None,
+    period: ReportingPeriod | None = None,
 ) -> PlanningFlowPeriodDetail:
     """Explain one classified balance-sheet Plan cell from exact-dated activity."""
     if end < start:
@@ -449,16 +501,17 @@ def explain_planning_flow_period(
                 found.append(explanation)
         return _unique_explanations(found)
 
-    report = build_activity_report(
-        db, start, end, period=ReportingPeriod.MONTH, scenario=scenario, as_of=as_of
-    )
+    periods = _cell_activity(db, start, end, scenario, as_of, period)
     converter = ReportingConverter(db, as_of or date.today())
     planned_rows: list[CategoryPlannedDetail] = []
     actual_rows: list[CategoryActualDetail] = []
     planned_total = Money(0)
+    still_total = Money(0)
     actual_total = Money(0)
 
-    for bucket in report.periods:
+    for bucket in periods:
+        still = _still_expected(bucket, lambda event: flow_amount(event.expected_splits))
+        still_total = still_total + money_sum(still.values())
         for event in bucket.planned_events:
             expected = flow_amount(event.expected_splits)
             if expected == Money(0):
@@ -479,7 +532,9 @@ def explain_planning_flow_period(
                     variance=actual_value - expected if actual_value is not None else None,
                     actual_transaction=event.actual_transaction,
                     actual_date=event.actual_date,
+                    still_expected=still.get(event.key, Money(0)),
                     explanation=_unique_explanations(
+                        _share_explanation(event),
                         _planned_resolution_explanation(event),
                         flow_explanations(event.expected_splits),
                         _amount_source_explanations(
@@ -541,6 +596,7 @@ def explain_planning_flow_period(
         planned_events=tuple(planned_rows),
         actual_transactions=tuple(actual_rows),
         as_of=as_of or date.today(),
+        still_expected=still_total,
     )
 
 
@@ -552,6 +608,7 @@ def explain_cash_bridge_period(
     *,
     scenario: Scenario | None = None,
     as_of: date | None = None,
+    period: ReportingPeriod | None = None,
 ) -> CashBridgePeriodDetail:
     """Explain one spendable cash bridge cell from exact-dated activity.
 
@@ -595,15 +652,18 @@ def explain_cash_bridge_period(
         )
         return (f"Accounts: {', '.join(names)}.",) if names else ()
 
-    report = build_activity_report(
-        db, start, end, period=ReportingPeriod.MONTH, scenario=scenario, as_of=as_of
-    )
+    periods = _cell_activity(db, start, end, scenario, as_of, period)
     converter = ReportingConverter(db, as_of or date.today())
     planned_rows: list[CategoryPlannedDetail] = []
     actual_rows: list[CategoryActualDetail] = []
     planned_total = Money(0)
+    still_total = Money(0)
     actual_total = Money(0)
-    for bucket in report.periods:
+    for bucket in periods:
+        still = _still_expected(
+            bucket, lambda event: share(event.expected_splits, event.funded_from_cash)
+        )
+        still_total = still_total + money_sum(still.values())
         for event in bucket.planned_events:
             expected = share(event.expected_splits, event.funded_from_cash)
             if expected == Money(0):
@@ -622,8 +682,11 @@ def explain_cash_bridge_period(
                     variance=actual_value - expected if actual_value is not None else None,
                     actual_transaction=event.actual_transaction,
                     actual_date=event.actual_date,
+                    still_expected=still.get(event.key, Money(0)),
                     explanation=_unique_explanations(
-                        legs(event.expected_splits), _planned_resolution_explanation(event)
+                        _share_explanation(event),
+                        legs(event.expected_splits),
+                        _planned_resolution_explanation(event),
                     ),
                 )
             )
@@ -665,6 +728,7 @@ def explain_cash_bridge_period(
         planned_events=tuple(planned_rows),
         actual_transactions=tuple(actual_rows),
         as_of=as_of or date.today(),
+        still_expected=still_total,
     )
 
 
@@ -676,6 +740,7 @@ def explain_mortgage_payment_period(
     *,
     scenario: Scenario | None = None,
     as_of: date | None = None,
+    period: ReportingPeriod | None = None,
 ) -> MortgagePaymentPeriodDetail:
     """Explain one whole-payment row without adding it to component totals."""
     if end < start:
@@ -693,16 +758,17 @@ def explain_mortgage_payment_period(
             return Money(0)
         return payment[1]
 
-    report = build_activity_report(
-        db, start, end, period=ReportingPeriod.MONTH, scenario=scenario, as_of=as_of
-    )
+    periods = _cell_activity(db, start, end, scenario, as_of, period)
     converter = ReportingConverter(db, as_of or date.today())
     planned_rows: list[CategoryPlannedDetail] = []
     actual_rows: list[CategoryActualDetail] = []
     planned_total = Money(0)
+    still_total = Money(0)
     actual_total = Money(0)
 
-    for bucket in report.periods:
+    for bucket in periods:
+        still = _still_expected(bucket, lambda event: payment_amount(event.expected_splits))
+        still_total = still_total + money_sum(still.values())
         for event in bucket.planned_events:
             expected = payment_amount(event.expected_splits)
             if expected == Money(0):
@@ -723,7 +789,9 @@ def explain_mortgage_payment_period(
                     variance=actual_value - expected if actual_value is not None else None,
                     actual_transaction=event.actual_transaction,
                     actual_date=event.actual_date,
+                    still_expected=still.get(event.key, Money(0)),
                     explanation=_unique_explanations(
+                        _share_explanation(event),
                         _planned_resolution_explanation(event),
                         _mortgage_payment_explanations(event.expected_splits, accounts),
                         _amount_source_explanations(event.expected_splits, accounts),
@@ -773,6 +841,7 @@ def explain_mortgage_payment_period(
         planned_events=tuple(planned_rows),
         actual_transactions=tuple(actual_rows),
         as_of=as_of or date.today(),
+        still_expected=still_total,
     )
 
 
@@ -826,13 +895,30 @@ def _category_explanations(
     return _unique_explanations(found)
 
 
+def _share_explanation(event: PlannedEvent) -> tuple[str, ...]:
+    share = event.share
+    if share is None:
+        return ()
+    return (
+        f"Estimate of {share.whole.format()} for {share.begins.isoformat()} through "
+        f"{share.ends.isoformat()}, spread evenly: {share.adjective} share {share.part} of "
+        f"{share.parts}.",
+    )
+
+
 def _planned_resolution_explanation(event: PlannedEvent) -> tuple[str, ...]:
+    if event.status is EventStatus.EXPECTED and event.share is not None and event.share.matched:
+        return ("Resolution: matched to actual transactions posted in other periods.",)
     if event.status is EventStatus.EXPECTED:
         return (
             "Resolution: no actual transaction is linked, so this expected occurrence "
             "remains pending.",
         )
     posted = event.actual_date.isoformat() if event.actual_date is not None else "an unknown date"
+    if event.source is EventSource.GOAL:
+        over = event.variance or Money(0)
+        beyond = f" The {over.format('$')} beyond its target is over plan." if over > 0 else ""
+        return (f"Paid on {posted} from this savings goal, which was the plan for it.{beyond}",)
     return (f"Resolution: linked to an actual transaction posted {posted}.",)
 
 
@@ -848,6 +934,17 @@ def _future_dated_explanation(actual: ActualActivity, as_of: date) -> tuple[str,
         f"Dated after the as-of date ({as_of.isoformat()}): counted in the period "
         "actual and period variance, but not in actual through as-of or Remaining.",
     )
+
+
+def _goal_explanations(bucket: PeriodActivity) -> dict[str, tuple[str, ...]]:
+    """Which savings goals paid for each transaction, by its handle."""
+    found: dict[str, tuple[str, ...]] = {}
+    for event in bucket.planned_events:
+        if event.source is EventSource.GOAL and event.actual_transaction and event.actual_amount:
+            amount = event.actual_amount.format("$", parens_negative=True)
+            line = f"Savings goal {event.description}: {amount} of this was spent from it."
+            found[event.actual_transaction] = (*found.get(event.actual_transaction, ()), line)
+    return found
 
 
 def _resolution_explanation(actual: ActualActivity) -> tuple[str, ...]:
@@ -866,8 +963,11 @@ def _resolution_explanation(actual: ActualActivity) -> tuple[str, ...]:
             "Resolution: historical actual. It is reported as actual activity and does "
             "not enter the unresolved review queue.",
         )
-    planned = actual.planned_for.isoformat() if actual.planned_for is not None else "unknown"
-    return (f"Resolution: matched to the planned occurrence dated {planned}.",)
+    if actual.planned_for is None:
+        return ("Resolution: matched to the plan by split.",)
+    return (
+        f"Resolution: matched to the planned occurrence dated {actual.planned_for.isoformat()}.",
+    )
 
 
 def _mortgage_payment_explanations(

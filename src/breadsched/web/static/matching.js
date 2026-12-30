@@ -58,6 +58,7 @@ async function openOccurrenceMatch(key, onClose) {
     try {
       view = await get(`/api/v1/plan/matching?${new URLSearchParams({ occurrence: key })}`);
     } catch (error) { dialog.replaceChildren(el("p", { class: "error" }, error.message)); return; }
+    const goal = view.jar != null;
     const period = view.period_end ? `${view.planned_date} to ${view.period_end}` : view.planned_date;
     const allocate = async (candidate, amount) => {
       try {
@@ -107,21 +108,29 @@ async function openOccurrenceMatch(key, onClose) {
     dialog.replaceChildren(...[
       el("div", { class: "detail-heading" },
         el("div", {},
-          el("h2", {}, `${view.estimate ? "Estimate" : "Scheduled"}: ${view.description}`),
-          el("div", { class: "note" }, period)),
+          el("h2", {}, `${goal ? "Savings goal" : view.estimate ? "Estimate" : "Scheduled"}: `
+            + view.description),
+          el("div", { class: "note" }, goal ? `by ${period}` : period)),
         el("button", { class: "action", type: "button", onclick: close }, "Done")),
       el("div", { class: "cards detail-summary match-totals" },
-        [["Expected", view.expected], ["Applied", view.applied], ["Remaining", view.remaining]]
+        (goal
+          ? [["Target", view.expected], ["Spent", view.applied], ["In the jar", view.jar]]
+          : [["Expected", view.expected], ["Applied", view.applied],
+            ["Remaining", view.remaining]])
           .map(([label, value]) => el("div", { class: "card" },
             el("div", { class: "label" }, label),
             el("div", { class: "value" }, money(value))))),
-      view.closed ? el("p", { class: "note" }, "Closed: what remains no longer counts.") : null,
+      view.closed ? el("p", { class: "note" }, goal ? "Closed."
+        : "Closed: what remains no longer counts.") : null,
       rows.length
         ? table(["", "Date", "Description", { label: "Split", num: true },
           { label: "Counts", num: true }], rows)
-        : el("p", { class: "note" }, "No splits in its period could count toward it."),
+        : el("p", { class: "note" }, goal
+          ? "No payments to offer. Say what the goal is For, or choose Match to plan… on a "
+            + "payment in its register."
+          : "No splits in its period could count toward it."),
       message ? el("p", { class: "error" }, message) : null,
-      el("div", { class: "toolbar" }, toggle)].filter(Boolean));
+      goal ? null : el("div", { class: "toolbar" }, toggle)].filter(Boolean));
   };
   await draw();
 }
@@ -140,12 +149,19 @@ async function openTransactionMatch(handle, onClose) {
     };
     const legs = view.legs.map((leg) => {
       const where = `${base}/splits/${encodeURIComponent(leg.split)}`;
+      const planned = leg.candidates.filter((item) => !item.goal);
+      const goals = leg.candidates.filter((item) => item.goal);
+      // A goal is never the choice already made: with nothing planned, choose it.
       const choose = el("select", { "aria-label": `Planned item for ${leg.account_name}`,
         disabled: leg.not_planned || !leg.candidates.length ? "disabled" : null },
-      ...(leg.candidates.length
-        ? leg.candidates.map((item) => el("option", { value: item.key },
-          `${item.planned_date} ${item.description} (${money(item.remaining)} remains)`))
-        : [el("option", { value: "" }, "No open planned item")]));
+      ...(planned.length ? [] : [el("option", { value: "" },
+        goals.length ? "Choose a savings goal" : "No open planned item")]),
+      ...planned.map((item) => el("option", { value: item.key },
+        `${item.planned_date} ${item.description} (${money(item.remaining)} remains)`)),
+      goals.length ? el("optgroup", { label: "Savings goals" },
+        ...goals.map((item) => el("option", { value: item.key },
+          `${item.description} (${money(item.remaining)} in the jar)`
+          + (item.reasons.length ? " – for this account" : "")))) : null);
       const amount = el("input", { class: "match-amount", inputmode: "decimal",
         "aria-label": `Amount of ${leg.account_name}`, value: money(leg.unallocated) });
       const notPlanned = el("input", { type: "checkbox", "aria-label": "Not planned" });
@@ -167,6 +183,7 @@ async function openTransactionMatch(handle, onClose) {
             disabled: leg.not_planned || !leg.candidates.length || !Number(leg.unallocated)
               ? "disabled" : null,
             onclick: () => {
+              if (!choose.value) { message = "Choose what to match it to."; draw(); return; }
               const typed = matchAmount(amount.value);
               if (typed == null) { message = "Type an amount to match."; draw(); return; }
               // Match counts this much more toward the item chosen.

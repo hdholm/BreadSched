@@ -2,7 +2,8 @@
 
 Every write is one undoable database transaction, and a rejected request leaves
 the stored goal unchanged. A goal never posts ledger transactions: contributions
-are ordinary transfers the household records, never expenses. See
+are ordinary transfers the household records, never expenses, and payments are matched
+to it in the Match windows (``plan_matching``). See
 ``lib.savings_goal`` and ``engine.savings_goals`` for the model.
 """
 
@@ -13,12 +14,14 @@ from datetime import date
 
 from ..db.sqlite import DbSQLite
 from ..engine.currency import reporting_currency_handle, reporting_currency_label
+from ..engine.goal_spending import goal_payments
 from ..engine.savings_goals import GoalProgress, goals_progress, spendable_hold
 from ..lib.account import AccountClass
 from ..lib.money import Money
-from ..lib.savings_goal import GoalAllocation, SavingsGoal
+from ..lib.savings_goal import GoalAllocation, SavingsGoal, goal_key
 from ..lib.scenario import GoalOverride, Scenario
 from .contracts import ServiceError, ServiceResult
+from .plan_matching import resolve_matching
 
 __all__ = [
     "AllocateToGoal",
@@ -54,6 +57,8 @@ class SaveSavingsGoal:
     description: str = ""
     #: The goal to update; ``None`` creates one.
     handle: str | None = None
+    #: What the money is for: an expense or asset account, or ``None`` if not said.
+    purchase_account: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +114,22 @@ def _validate(db: DbSQLite, request: SaveSavingsGoal) -> list[ServiceError]:
         errors.append(ServiceError("savings_goal.target.invalid", ("target_amount",)))
     if request.target_date <= request.start_date:
         errors.append(ServiceError("savings_goal.dates.invalid", ("start_date", "target_date")))
+    if request.purchase_account and not _can_buy_into(
+        db, request.purchase_account, request.account
+    ):
+        errors.append(ServiceError("savings_goal.purchase.account", ("purchase_account",)))
     return errors
+
+
+def _can_buy_into(db: DbSQLite, handle: str, held_in: str) -> bool:
+    account = db.get_account(handle)
+    return (
+        account is not None
+        and not account.placeholder
+        and not account.is_root
+        and account.handle != held_in
+        and account.account_class in (AccountClass.EXPENSE, AccountClass.ASSET)
+    )
 
 
 def save_savings_goal(db: DbSQLite, request: SaveSavingsGoal) -> ServiceResult[SavingsGoal]:
@@ -129,6 +149,7 @@ def save_savings_goal(db: DbSQLite, request: SaveSavingsGoal) -> ServiceResult[S
     goal.target_date = request.target_date
     goal.start_date = request.start_date
     goal.description = request.description.strip()
+    goal.purchase_account = request.purchase_account or None
     with db.transaction(f"Save savings goal {goal.name}") as txn:
         if existing is None:
             db.add_savings_goal(goal, txn)
@@ -170,6 +191,10 @@ def close_savings_goal(db: DbSQLite, handle: str, closed_on: date) -> ServiceRes
         return ServiceResult.failure(
             ServiceError("savings_goal.close.before_start", ("closed_on",))
         )
+    if any(item.when > closed_on for item in goal_payments(db).get(handle, ())):
+        return ServiceResult.failure(
+            ServiceError("savings_goal.close.before_payment", ("closed_on",))
+        )
     goal.closed_on = closed_on
     with db.transaction(f"Close savings goal {goal.name}") as txn:
         db.commit_savings_goal(goal, txn)
@@ -189,7 +214,8 @@ def reopen_savings_goal(db: DbSQLite, handle: str) -> ServiceResult[SavingsGoal]
 
 
 def delete_savings_goal(db: DbSQLite, handle: str) -> ServiceResult[str]:
-    """Delete a goal and its scenario overrides; no ledger transaction is touched."""
+    """Delete a goal, its scenario overrides, and the matches of payments to it. The
+    payments themselves stay, once more waiting to be matched."""
     goal = db.get_savings_goal(handle)
     if goal is None:
         return ServiceResult.failure(ServiceError("savings_goal.not_found", ("handle",)))
@@ -197,6 +223,14 @@ def delete_savings_goal(db: DbSQLite, handle: str) -> ServiceResult[str]:
         for scenario in list(db.iter_scenarios()):
             if scenario.goal_overrides.pop(handle, None) is not None:
                 db.commit_scenario(scenario, txn)
+        for payment in goal_payments(db).get(handle, ()):
+            transaction = payment.transaction
+            for split in transaction.splits:
+                split.plan_allocations = [
+                    item for item in split.plan_allocations if item.occurrence != goal_key(handle)
+                ]
+            resolve_matching(transaction, db)
+            db.commit_transaction(transaction, txn)
         db.remove_savings_goal(handle, txn)
     return ServiceResult.success(handle)
 
@@ -243,14 +277,7 @@ def _purchase_error(db: DbSQLite, goal, request: SetGoalOverride) -> ServiceErro
     target_date = request.target_date or goal.target_date
     if request.purchase_on < target_date:
         return ServiceError("savings_goal.purchase.before_target", ("purchase_on",))
-    account = db.get_account(request.purchase_account)
-    if (
-        account is None
-        or account.placeholder
-        or account.is_root
-        or account.handle == goal.account
-        or account.account_class not in (AccountClass.EXPENSE, AccountClass.ASSET)
-    ):
+    if not _can_buy_into(db, request.purchase_account, goal.account):
         return ServiceError("savings_goal.purchase.account", ("purchase_account",))
     return None
 

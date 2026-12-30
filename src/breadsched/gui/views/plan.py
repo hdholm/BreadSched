@@ -19,12 +19,15 @@ from ...gen.services import (
     PlanQuery,
     SuppressScenarioSchedule,
 )
-from ...gen.services.plan import PlanBounds
+from ...gen.services.contracts import ServiceError
+from ...gen.services.plan import PlanBounds, too_many_periods
 from ...gen.services.plan_cells import PlanCellQuery
 from ...presentation import (
     PLAN_REIMBURSABLE_HEADING,
+    PLAN_SPREAD_NOTE,
     plan_goal_text,
     plan_reimbursable_text,
+    service_error_message,
 )
 from ..gi_setup import Gtk
 from ..planning_context import (
@@ -61,6 +64,15 @@ def _signed_money(value: Money | None) -> str:
     return f"+{rendered}" if value > 0 else rendered
 
 
+#: What the table can show, as Show names it.
+_MEASURES = (
+    (PlanMeasure.PLANNED, "Plan"),
+    (PlanMeasure.ACTUAL, "Period actual"),
+    (PlanMeasure.VARIANCE, "Period variance"),
+    (PlanMeasure.EXPECTED, "Expected"),
+)
+
+
 class PlanView(BaseView):
     """Category-oriented plan versus actual view derived from transaction events."""
 
@@ -86,7 +98,7 @@ class PlanView(BaseView):
         today = date.today()
         self._start_date = date(today.year, 1, 1)
         self._end_date = date(today.year + 1, 12, 31)
-        self._period_index = 0
+        self._period_index = list(ReportingPeriod).index(ReportingPeriod.MONTH)
         self._measure_index = 0
         self._bounds_initialized = False
         self._bounds_cache: tuple[int, PlanBounds] | None = None
@@ -133,12 +145,12 @@ class PlanView(BaseView):
         self.end_year.connect("value-changed", self._on_controls_changed)
         bar.append(self.end_year)
         bar.append(Gtk.Label(label="Group by"))
-        self.period = bounded_dropdown(["Month", "Quarter", "Year"])
+        self.period = bounded_dropdown([item.label for item in ReportingPeriod])
         self.period.set_selected(self._period_index)
         self.period.connect("notify::selected", self._on_controls_changed)
         bar.append(self.period)
         bar.append(Gtk.Label(label="Show"))
-        self.measure = bounded_dropdown(["Plan", "Period actual", "Period variance"])
+        self.measure = bounded_dropdown([label for _measure, label in _MEASURES])
         self.measure.set_selected(self._measure_index)
         self.measure.connect("notify::selected", self._on_controls_changed)
         bar.append(self.measure)
@@ -197,6 +209,7 @@ class PlanView(BaseView):
 
         note = Gtk.Label(
             label=(
+                f"{PLAN_SPREAD_NOTE} "
                 "Income and expense values are derived from exact-dated scheduled/estimated "
                 "and actual transaction splits; reporting periods do not store planning values."
             ),
@@ -248,7 +261,7 @@ class PlanView(BaseView):
         self._start_date = settings.start
         self._end_date = settings.end
         self._period_index = list(ReportingPeriod).index(settings.period)
-        self._measure_index = list(PlanMeasure).index(settings.measure)
+        self._measure_index = [measure for measure, _label in _MEASURES].index(settings.measure)
         self._scenario_handle = settings.scenario
         self._compare_handle = settings.compare
         self._bounds_initialized = False
@@ -440,14 +453,10 @@ class PlanView(BaseView):
             pass
 
     def _grouping(self) -> ReportingPeriod:
-        return (
-            ReportingPeriod.MONTH,
-            ReportingPeriod.QUARTER,
-            ReportingPeriod.YEAR,
-        )[self._period_index]
+        return list(ReportingPeriod)[self._period_index]
 
     def _measure(self) -> PlanMeasure:
-        return (PlanMeasure.PLANNED, PlanMeasure.ACTUAL, PlanMeasure.VARIANCE)[self._measure_index]
+        return _MEASURES[self._measure_index][0]
 
     @staticmethod
     def _month_end(year: int, month: int) -> date:
@@ -525,6 +534,8 @@ class PlanView(BaseView):
             message = "Through must be the same month as From or later."
         elif end > maximum:
             message = f"Through cannot be later than {maximum_month:%b %Y}."
+        elif too_many_periods(start, end, list(ReportingPeriod)[self.period.get_selected()]):
+            message = f"{service_error_message(ServiceError('plan.period.too_many'))}."
         self.apply_button.set_sensitive(not message)
         if show_message:
             self.control_status.set_text(message)
@@ -565,7 +576,11 @@ class PlanView(BaseView):
             f"Showing {self._start_date:%b %Y} through {self._end_date:%b %Y}."
         )
         self.control_status.remove_css_class("negative")
-        self.refresh()
+        # A redraw already running answers the selection before this one: counting this
+        # as a change has it read again, with this one, when it ends.
+        self._changes += 1
+        if not self.refresh_in_background():
+            self.refresh()
 
     def _plan_query(self) -> PlanQuery:
         """The applied selection, read from the controls on GTK's loop."""
@@ -613,7 +628,7 @@ class PlanView(BaseView):
         return read, show
 
     def _show_plan_error(self, error: ApiError) -> None:
-        self.control_status.set_text(error.code)
+        self.control_status.set_text(str(error))
         self.control_status.add_css_class("negative")
 
     def _show_plan(self, plan) -> None:
@@ -631,7 +646,7 @@ class PlanView(BaseView):
             + f"Opening spendable cash {position.opening.format(parens_negative=True)}   ·   "
             f"Ending spendable cash {position.closing.format(parens_negative=True)}   ·   "
             f"Lowest {position.minimum.format(parens_negative=True)} on {minimum_date}   ·   "
-            f"Projected change {_signed_money(activity.planned_cash_change)}   ·   "
+            f"Projected change {_signed_money(activity.dated_cash_change)}   ·   "
             f"Through {as_of_date}: planned "
             f"{_signed_money(self._report.planned_cash_through_as_of)}, actual "
             f"{_signed_money(self._report.actual_cash_through_as_of)}, variance "
@@ -968,6 +983,7 @@ class PlanView(BaseView):
                     flow_kind=flow_kind,
                     requirement_kind=requirement_kind,
                     bridge_kind=bridge_kind,
+                    period=self._report.activity.period if self._report is not None else None,
                 )
             )
         except ApiError as error:

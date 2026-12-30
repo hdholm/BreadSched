@@ -132,6 +132,7 @@ def _account_errors(
     errors.extend(_card_errors(db, account, existing))
     errors.extend(_fsa_errors(account))
     errors.extend(_investment_errors(account))
+    errors.extend(_depreciation_errors(account))
     if existing is None or (account.name, account.parent) != (existing.name, existing.parent):
         duplicate = next(
             (
@@ -180,6 +181,23 @@ def _investment_errors(account: Account) -> list[ServiceError]:
     """``account.investment``: a known cost-basis method."""
     if account.investment.cost_basis_method not in COST_BASIS_METHODS:
         return [ServiceError("account.cost_basis_method.invalid", ("cost_basis_method",))]
+    return []
+
+
+def _depreciation_errors(account: Account) -> list[ServiceError]:
+    """``account.depreciation``: a share of its value less than all of it, and a known
+    value, if any, with the date it was known on."""
+    terms = account.depreciation
+    if not 0 <= terms.annual_rate < 1:
+        return [ServiceError("account.depreciation.rate.invalid", ("annual_rate",))]
+    if (terms.stated_value is None) != (terms.valued_on is None):
+        return [
+            ServiceError("account.depreciation.value.incomplete", ("stated_value", "valued_on"))
+        ]
+    if terms.stated_value is not None and terms.stated_value < 0:
+        return [ServiceError("account.depreciation.value.invalid", ("stated_value",))]
+    if terms.valued_on is not None and terms.valued_on > date.today():
+        return [ServiceError("account.depreciation.value.future", ("valued_on",))]
     return []
 
 

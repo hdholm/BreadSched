@@ -57,7 +57,7 @@ __all__ = ["income_and_spending", "register", "spending_by_category"]
 #: Slices named before the rest are folded into "Other".
 _NAMED_SLICES = 7
 
-_PERIODS = (("month", "Month"), ("quarter", "Quarter"), ("year", "Year"))
+_PERIODS = tuple((item.value, item.label) for item in ReportingPeriod)
 
 
 def _this_month(today: date) -> str:
@@ -311,7 +311,7 @@ def register(manager: PluginManager) -> None:
             "Income and spending",
             REPORT,
             _run_income,
-            "Income beside spending for each month, quarter or year, and what was left over",
+            "Income beside spending for each period, from a week to a year, and what was left over",
             options=_range(_year_ago, _end_of_month, period=True),
         ),
         Plugin(

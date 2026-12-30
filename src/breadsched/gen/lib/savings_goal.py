@@ -9,8 +9,9 @@ account: one savings account may hold money for several goals and for other
 purposes at once.
 
 A goal is a milestone only. Reaching the target date spends nothing; the money
-stays set aside until the goal is closed (for example after the purchase it was
-saved for), when the earmark is released.
+stays set aside until it is spent or the goal is closed. A payment matched to the goal
+(a split's plan allocation naming :func:`goal_key`) spends that much of what was set
+aside; closing the goal releases what is left.
 """
 
 from __future__ import annotations
@@ -22,7 +23,19 @@ from typing import Any
 from .base import PrimaryObject
 from .money import Money
 
-__all__ = ["GoalAllocation", "SavingsGoal"]
+__all__ = ["GoalAllocation", "SavingsGoal", "goal_handle", "goal_key"]
+
+_KEY = "goal:"
+
+
+def goal_key(handle: str) -> str:
+    """What a split's plan allocation names to count toward a goal."""
+    return _KEY + handle
+
+
+def goal_handle(key: str) -> str | None:
+    """The goal an allocation's key names, or None for a planned occurrence's."""
+    return key[len(_KEY) :] if key.startswith(_KEY) else None
 
 
 @dataclass(frozen=True)
@@ -65,6 +78,7 @@ class SavingsGoal(PrimaryObject):
         closed_on: date | None = None,
         description: str = "",
         handle: str | None = None,
+        purchase_account: str | None = None,
     ) -> None:
         super().__init__(handle=handle)
         self.name = name
@@ -78,6 +92,9 @@ class SavingsGoal(PrimaryObject):
         #: Closing releases the earmark, e.g. once the money has been spent.
         self.closed_on = closed_on
         self.description = description
+        #: What the money is for: the expense or asset account it will be spent on,
+        #: if known. A payment there suggests the goal when matching.
+        self.purchase_account = purchase_account
 
     def allocated(self, as_of: date) -> Money:
         """Extra money allocated on or before ``as_of``."""
@@ -98,6 +115,7 @@ class SavingsGoal(PrimaryObject):
             "allocations": [item.serialize() for item in self.allocations],
             "closed_on": self.closed_on.isoformat() if self.closed_on is not None else None,
             "description": self.description,
+            **({"purchase_account": self.purchase_account} if self.purchase_account else {}),
         }
 
     def _unserialize(self, data: dict[str, Any]) -> None:
@@ -113,6 +131,7 @@ class SavingsGoal(PrimaryObject):
         )
         self.closed_on = date.fromisoformat(str(raw_closed)) if raw_closed else None
         self.description = str(data.get("description", ""))
+        self.purchase_account = str(data.get("purchase_account") or "") or None
 
     def __repr__(self) -> str:
         return f"<SavingsGoal {self.name!r} {self.target_amount} by {self.target_date}>"

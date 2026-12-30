@@ -19,7 +19,7 @@ from ..widgets.model_chart import ModelChartView
 
 __all__ = ["BudgetJarsDialog"]
 
-_PERIODS = (ReportingPeriod.MONTH, ReportingPeriod.QUARTER, ReportingPeriod.YEAR)
+_PERIODS = tuple(ReportingPeriod)
 _HEADINGS = ("Period", "Filled", "Planned", "Actual", "Variance", "Lapsed", "Level")
 
 
@@ -82,7 +82,7 @@ class BudgetJarsDialog(BoundedWindow):
         toolbar = Gtk.Box(spacing=8)
         toolbar.append(text_cell(f"{shown_date(self.start)} to {shown_date(self.end)}"))
         toolbar.append(Gtk.Label(label="Group by"))
-        self.period_choice = bounded_dropdown([item.value.title() for item in _PERIODS])
+        self.period_choice = bounded_dropdown([item.label for item in _PERIODS])
         self.period_choice.update_property([Gtk.AccessibleProperty.LABEL], ["Group by"])
         self.period_choice.set_selected(_PERIODS.index(period))
         self.period_choice.connect("notify::selected", lambda *_: self._choose_period())

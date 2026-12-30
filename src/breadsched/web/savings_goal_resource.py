@@ -45,6 +45,9 @@ def goal_json(item: GoalProgress) -> dict[str, object]:
         "from_income": item.from_income,
         "set_aside": item.set_aside,
         "remaining": item.remaining,
+        "spent": item.spent,
+        "payments": item.payments,
+        "purchase_account": goal.purchase_account,
         "status": item.status,
         "status_text": goal_status_text(item),
         "allocations": [
@@ -100,6 +103,7 @@ def savings_goal_save(api: Api, payload: Mapping[str, Any]) -> dict[str, object]
         start_date=optional_date(payload, "start_date") or date.today(),
         description=optional_text(payload, "description") or "",
         handle=optional_text(payload, "handle") or None,
+        purchase_account=optional_text(payload, "purchase_account") or None,
     )
     goal = api.book.save_savings_goal(request)
     return {"handle": goal.handle, "name": goal.name}

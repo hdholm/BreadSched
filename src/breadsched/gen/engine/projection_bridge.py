@@ -121,6 +121,14 @@ def _liability_movement(ledger: MonthLedger) -> Money:
     return total
 
 
+def _depreciation(lost: Money) -> tuple[BridgeTerm, ...]:
+    """The decline of assets that lose value over time, when any does."""
+    if not lost:
+        return ()
+    note = "From each account that loses value over time, at its own yearly rate"
+    return (BridgeTerm("depreciation", "Depreciation", EFFECT, lost, note),)
+
+
 def range_bridges(ledgers: Sequence[MonthLedger]) -> tuple[StockBridge, ...]:
     """Bridges from the first ledger's opening to the last ledger's closing."""
     if not ledgers:
@@ -130,6 +138,7 @@ def range_bridges(ledgers: Sequence[MonthLedger]) -> tuple[StockBridge, ...]:
     cash_interest = money_sum(item.cash_interest for item in ledgers)
     holding_flow = money_sum(money_sum(item.holding_movements.values()) for item in ledgers)
     growth = money_sum(money_sum(item.investment_growth.values()) for item in ledgers)
+    lost = money_sum(money_sum(item.depreciation.values()) for item in ledgers)
     contributions = money_sum(money_sum(item.holding_contributions.values()) for item in ledgers)
     withdrawals = money_sum(money_sum(item.holding_withdrawals.values()) for item in ledgers)
     debt_movement = money_sum(_liability_movement(item) for item in ledgers)
@@ -178,6 +187,7 @@ def range_bridges(ledgers: Sequence[MonthLedger]) -> tuple[StockBridge, ...]:
                 growth,
                 "From each account's return or the investment return assumption",
             ),
+            *_depreciation(lost),
             BridgeTerm("closing", "Closing investments", CLOSING, last.holdings_close),
         ),
     )
@@ -218,6 +228,7 @@ def range_bridges(ledgers: Sequence[MonthLedger]) -> tuple[StockBridge, ...]:
             ),
             BridgeTerm("cash_interest", "Cash interest", EFFECT, cash_interest),
             BridgeTerm("performance", "Investment performance", EFFECT, growth),
+            *_depreciation(lost),
             BridgeTerm("debt_interest", "Debt interest", EFFECT, -debt_interest),
             BridgeTerm("closing", "Closing net worth", CLOSING, close_worth),
         ),

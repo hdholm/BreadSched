@@ -383,7 +383,8 @@ dates, scenarios, savings goals, FSA claims, reimbursable expenses, tags, plan
 matches, splits' planning purposes and investment activity, lot choices, balancing
 splits, card payment settings, loan terms, documents beyond the one GnuCash links,
 BreadSched-only formulas, and inexact amounts, and, in every book, the plan, jars,
-the Dashboard, reconciliation statements, and each account's BreadSched settings.
+the Dashboard, reconciliation statements, and each account's BreadSched settings (such
+as how an asset loses value: GnuCash gets what was paid).
 The file is written beside a temporary name and moved into place; an existing file
 is replaced only when asked (a save dialog, `--replace`), and never the book itself.
 

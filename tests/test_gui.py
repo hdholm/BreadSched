@@ -57,6 +57,7 @@ pytestmark = [
 
 from breadsched import APP_ID  # noqa: E402
 from breadsched.gen.db.sqlite import DbSQLite  # noqa: E402
+from breadsched.gen.engine.periods import ReportingPeriod  # noqa: E402
 from breadsched.gen.lib import (  # noqa: E402
     Account,
     AccountType,
@@ -6103,7 +6104,7 @@ class TestDerivedPlanView:
             shown = dialog.change_table.get_child_at(4, rows).get_label()
             assert total[1] == "Change"
             assert shown == ("Missing quote" if change.change is None else Money(total[4]).format())
-            dialog.grouping.set_selected(2)
+            dialog.grouping.set_selected(list(ReportingPeriod).index(ReportingPeriod.YEAR))
             assert dialog.history.period.value == "year"
             assert dialog.change is None
         finally:
@@ -6424,8 +6425,9 @@ class TestDerivedPlanView:
         monthly_planned = monthly.activity.planned_cash_change
         monthly_actual = monthly.activity.actual_cash_change
 
-        view.period.set_selected(1)
+        view.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
         view.apply_button.emit("clicked")
+        assert window.wait_for_background()
         quarterly = view._report
         assert quarterly.activity.period.value == "quarter"
         assert quarterly.activity.planned_cash_change == monthly_planned
@@ -6441,7 +6443,7 @@ class TestDerivedPlanView:
         window.show_category("plan")
         view = window._views["plan"]
 
-        view.period.set_selected(1)
+        view.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
         view.measure.set_selected(2)
         view.apply_button.emit("clicked")
 
@@ -6925,7 +6927,7 @@ class TestDerivedPlanView:
             assert tip.startswith(f"{draws.model.categories[bar.category]}, Planned: ")
             assert value.format(parens_negative=True) in tip
             assert draws.tooltip_at(1, 1) is None
-            dialog.period_choice.set_selected(1)
+            dialog.period_choice.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
             assert dialog.period is ReportingPeriod.QUARTER and len(dialog.report.labels) == 1
             dialog.print_report()
             [document] = printed
@@ -9448,11 +9450,11 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert stored.target_amount == Money(1500) and not stored.excluded
-            assert dialog.goal_rows.get_child_at(7, 1).get_label() == "Lean: target 1,500.00"
+            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: target 1,500.00"
             dialog.override_target.set_text("")
             dialog.override_excluded.set_active(True)
             assert dialog.apply_override()
-            assert dialog.goal_rows.get_child_at(7, 1).get_label() == "Lean: left out"
+            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: left out"
             dialog.override_excluded.set_active(False)
             assert dialog.apply_override()
             assert app.db.get_scenario(scenario.handle).goal_overrides == {}
@@ -9494,7 +9496,7 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert (stored.purchase_on, stored.purchase_account) == (target_date, into)
-            assert "bought on" in dialog.goal_rows.get_child_at(7, 1).get_label()
+            assert "bought on" in dialog.goal_rows.get_child_at(8, 1).get_label()
             # A purchase before the target date is refused and keeps the stored change.
             dialog.purchase_on.set_text(today.isoformat())
             assert not dialog.apply_override()
@@ -10047,6 +10049,49 @@ class TestAccountDialogConstruction:
         finally:
             reopened.destroy()
 
+    def test_an_asset_account_can_lose_value_over_time(self, app, window, populated_book):
+        from datetime import date
+        from decimal import Decimal
+
+        from breadsched.gen.lib import AccountType, Money
+        from breadsched.gen.lib.account import Depreciation
+        from breadsched.gui.dialogs.account_dialog import AccountDialog
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        app.open_book(populated_book)
+        account = app.db.get_account_by_name("Assets:Checking Account")
+        bank = AccountDialog(window, app.db, account)
+        try:
+            assert not bank.depreciation_box.get_visible()
+        finally:
+            bank.destroy()
+        account.atype = AccountType.ASSET
+        dialog = AccountDialog(window, app.db, account)
+        try:
+            assert dialog.depreciation_box.get_visible()
+            assert not dialog.depreciates_check.get_active()
+            assert dialog.build().depreciation == Depreciation()
+            dialog.depreciates_check.set_active(True)
+            assert dialog.build().depreciation == Depreciation(Decimal("0.15"))
+            dialog.depreciation_rate.set_text("100")
+            assert "less than 100%" in dialog.status.get_text()
+            dialog.depreciation_rate.set_text("12.5")
+            dialog.stated_value.set_text("14,000")
+            assert "or neither" in dialog.status.get_text()
+            dialog.valued_on.set_text(shown_date(date(2026, 6, 1)))
+            account = dialog.build()
+        finally:
+            dialog.destroy()
+        known = Depreciation(Decimal("0.125"), Money(14000), date(2026, 6, 1))
+        assert account.depreciation == known
+        reopened = AccountDialog(window, app.db, account)
+        try:
+            assert reopened.build().depreciation == known
+            reopened.depreciates_check.set_active(False)
+            assert reopened.build().depreciation == Depreciation()
+        finally:
+            reopened.destroy()
+
     def test_security_price_dialog_creates_an_exact_dated_quote(self, app, window, populated_book):
         from breadsched.gui.dialogs.security_price_dialog import SecurityPriceDialog
 
@@ -10241,7 +10286,7 @@ class TestNoGtkCriticals:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
-        view.period.set_selected(1)
+        view.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
         assert criticals == []
 
     def test_changing_the_dashboard_horizons_is_quiet(self, app, window, populated_book, criticals):
@@ -13165,6 +13210,63 @@ class TestReceivablesDialog:
         finally:
             occurrence.destroy()
 
+    def test_a_payment_is_matched_to_a_savings_goal_from_either_side(
+        self, app, window, populated_book
+    ):
+        """The register's window offers the goal without choosing it; Payments… beside the
+        goal opens the same match, and spending the target offers to close it."""
+        from breadsched.gen.lib import Money, SavingsGoal, Transaction
+        from breadsched.gen.lib.savings_goal import goal_key
+        from breadsched.gui.dialogs.match_dialog import TransactionMatchWindow
+
+        db, rent_txn, rent_account, _cost = self._book(app, populated_book)
+        rent = getattr(rent_account, "handle", rent_account)
+        bank = next(split.account for split in rent_txn.splits if split.account != rent)
+        today = date.today()
+        payment = Transaction.simple(today, "Roofer", rent, bank, "600")
+        goal = SavingsGoal("Roof", bank, Money(600), today, today - timedelta(days=30))
+        with db.transaction("Goal") as txn:
+            db.add_transaction(payment, txn)
+            db.add_savings_goal(goal, txn)
+        matcher = TransactionMatchWindow(window, db, payment.handle)
+        try:
+            [leg] = matcher.view.legs
+            [offer] = [item for item in leg.candidates if item.goal]
+            assert offer.key == goal_key(goal.handle)
+            row = matcher.rows.get_row_at_index(0)
+            if leg.candidates[0].goal:
+                # Nothing planned: the goal has to be chosen.
+                row.match.emit("clicked")
+                assert "Choose what to match it to" in matcher.status.get_text()
+                assert matcher.view.legs[0].unallocated == Money(600)
+        finally:
+            matcher.destroy()
+
+        dialog = app.on_savings_goals()
+        try:
+            dialog.edit(goal.handle)
+            assert dialog.for_picker.get_selected() == 0
+            dialog.for_picker.set_selected(dialog._purchase_accounts.index(rent) + 1)
+            assert dialog.save().purchase_account == rent
+            occurrence = dialog.match_payments(goal.handle)
+            assert "Spent 0.00 · In the jar 600.00" in occurrence.totals.get_text()
+            assert not occurrence.close_button.get_visible()
+            index = next(
+                position
+                for position, item in enumerate(occurrence.view.candidates)
+                if item.transaction == payment.handle
+            )
+            occurrence.rows.get_row_at_index(index).check.set_active(True)
+            assert "Spent 600.00 · In the jar 0.00" in occurrence.totals.get_text()
+            occurrence.close()
+            assert dialog._status_of(goal.handle) == "spent"
+            alert = dialog.after_matching(goal.handle, "reached")
+            assert alert is not None and "Close Roof" in alert.get_message()
+            assert dialog.after_matching(goal.handle, "spent") is None
+            assert db.get_savings_goal(goal.handle).closed_on is None
+        finally:
+            dialog.destroy()
+
     def test_the_menu_and_register_actions_exist(self, app, window, populated_book):
         app.open_book(populated_book)
         assert app.lookup_action("receivables").get_enabled() is True
@@ -14284,6 +14386,47 @@ class TestBackgroundRedraw:
         window.show_category("plan")
         assert drawn == []
         assert not plan.updating_label.get_visible()
+
+    def test_apply_calculates_the_plan_in_the_background(self, app, window, populated_book):
+        """Apply calculated the Plan in place, freezing the window until it was done. A
+        second Apply while the first is read is shown too, not dropped."""
+        app.open_book(populated_book)
+        window.present()
+        assert _spin(window.get_mapped)
+        window.show_category("plan")
+        plan = window._views["plan"]
+        assert _spin(plan.get_mapped)
+        assert _spin(lambda: window._prefill_source is None and not window.snapshot_reader.busy)
+        assert window.wait_for_background()
+        drawn: list[str] = []
+        plan.refresh = lambda: drawn.append("in place")
+        before = plan._report
+        groupings = list(ReportingPeriod)
+        plan.period.set_selected(groupings.index(ReportingPeriod.QUARTER))
+        plan.apply_button.emit("clicked")
+        assert plan.refreshing_in_background and plan._report is before
+        plan.period.set_selected(groupings.index(ReportingPeriod.BIWEEK))
+        plan.measure.set_selected(3)
+        plan.apply_button.emit("clicked")
+        assert _spin(lambda: plan._report.activity.period is ReportingPeriod.BIWEEK)
+        assert window.wait_for_background()
+        assert plan._report.activity.period is ReportingPeriod.BIWEEK
+        assert plan._measure().value == "expected"
+        assert drawn == [] and plan.is_current()
+
+    def test_a_long_plan_by_weeks_is_refused_before_it_is_applied(
+        self, app, window, populated_book
+    ):
+        app.open_book(populated_book)
+        window.show_category("plan")
+        plan = window._views["plan"]
+        plan.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.WEEK))
+        assert plan.apply_button.get_sensitive()
+        plan.end_year.set_value(date.today().year + 6)
+        assert not plan.apply_button.get_sensitive()
+        assert "about three years" in plan.control_status.get_text()
+        plan.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.MONTH))
+        assert plan.apply_button.get_sensitive()
 
     def test_the_shown_plan_keeps_its_report_while_it_updates(self, app, window, populated_book):
         from breadsched.gen.lib import Transaction

@@ -357,7 +357,7 @@ class TestSchema16:
         db = DbSQLite()
         db.load(str(path))
         try:
-            assert db.get_metadata("schema_version") == SCHEMA_VERSION == 16
+            assert db.get_metadata("schema_version") == SCHEMA_VERSION == 17
             [migrated] = db.iter_scheduled()
             [override] = db.get_scenario(scenario.handle).schedule_overrides
             for schedule in (migrated, override):
