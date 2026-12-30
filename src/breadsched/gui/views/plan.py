@@ -29,7 +29,7 @@ from ...presentation import (
     plan_reimbursable_text,
     service_error_message,
 )
-from ..gi_setup import GLib, Gtk
+from ..gi_setup import GLib, Gtk, Pango
 from ..planning_context import (
     baseline_scenario,
     select_scenario,
@@ -226,10 +226,11 @@ class PlanView(BaseView):
             wrap=True,
         )
         note.add_css_class("dim")
-        note.set_margin_start(12)
-        note.set_margin_end(12)
-        note.set_margin_bottom(8)
-        self.append(note)
+        counted = Gtk.Expander(label="How these figures are counted")
+        counted.set_child(note)
+        for side in ("start", "end", "bottom"):
+            getattr(counted, f"set_margin_{side}")(12)
+        self.append(counted)
 
         self.grid = Gtk.Grid(column_spacing=12, row_spacing=3)
         self.grid.set_margin_bottom(12)
@@ -782,6 +783,12 @@ class PlanView(BaseView):
             while len(self._rows) <= row:
                 self._rows.append(Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL))
         if column == 0:
+            if isinstance(widget, Gtk.Label):
+                # A long name is cut short, whole in its tooltip, to leave the amounts room.
+                widget.set_ellipsize(Pango.EllipsizeMode.END)
+                widget.set_max_width_chars(44)
+                if not widget.get_tooltip_text():
+                    widget.set_tooltip_text(widget.get_text().strip())
             self._rows[row].add_widget(widget)
             self.name_grid.attach(widget, 0, row, 1, 1)
             return

@@ -518,8 +518,10 @@ async function showPlan() {
     el("p", { class: "note plan-method-note" },
       `Showing ${data.controls.from} through ${data.controls.through}. `
       + "Changes to the controls take effect only when Apply is pressed."),
-    el("p", { class: "note plan-method-note" }, data.spread_note),
-    el("p", { class: "note plan-method-note" },
+    el("details", { class: "plan-method-note" },
+      el("summary", {}, "How these figures are counted"),
+      el("p", { class: "note" }, data.spread_note),
+      el("p", { class: "note" },
       "Income and expense values are derived from exact-dated scheduled/estimated "
       + "and actual transaction splits; reporting periods do not store planning values. "
       + "Mortgage cash requirements are informational and are not added to their "
@@ -528,7 +530,7 @@ async function showPlan() {
       + "expense details remain positive budget magnitudes; Income less expenses exposes "
       + "their signed operating result. Balance-sheet classifications are informational "
       + "and have no mixed grand total. Period variance totals include only periods that "
-      + "have started; the through-as-of cards stop both plan and actual at the as-of date."),
+      + "have started; the through-as-of cards stop both plan and actual at the as-of date.")),
     inheritedAssumptions ? el("p", { class: "note plan-method-note" },
       `${inheritedAssumptions} annual assumption(s) inherited through the parent chain.`) : null,
     comparedInheritedAssumptions ? el("p", { class: "note plan-method-note" },

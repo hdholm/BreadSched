@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -237,11 +238,13 @@ class TestExpected:
 
     def test_the_cash_position_does_not_depend_on_the_grouping(self, db, book, quarterly):
         spend(db, book, date(2027, 1, 12), "160")
-        found = {
+        found = [
             report(db, date(2027, 2, 14), period=period, dates=QUARTER).cash_position
             for period in ("week", "month", "quarter", "year")
-        }
-        assert len(found) == 1
+        ]
+        # Only the chart's figures for each period follow the grouping.
+        assert len({replace(item, period_closes=(), period_lows=()) for item in found}) == 1
+        assert {item.period_closes[-1] for item in found} == {found[0].closing}
 
     def test_the_cash_position_keeps_a_coming_estimate_whole_on_its_date(self, db, book, quarterly):
         position = report(db, date(2027, 1, 20), dates=YEAR).cash_position

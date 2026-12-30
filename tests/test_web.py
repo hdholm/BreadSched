@@ -2504,8 +2504,14 @@ class TestPlanApi:
             Money(0),
         )
         assert grouped == Money(january["assets"])
-        lines, composition = report["charts"]
+        lines, movement, composition = report["charts"]
         assert [lines["key"], composition["key"]] == ["net_worth", "net_worth_composition"]
+        assert movement["key"] == "net_worth_movement"
+        changed = report["points"][1]
+        assert Money(movement["totals"][0]) == Money(changed["change"])
+        assert Money(changed["money_in"]) + Money(changed["money_out"]) + Money(
+            changed["value_change"]
+        ) == Money(changed["change"])
         assert Money(lines["series"][2]["values"][0]) == Money(january["net_worth"])
         assert Money(composition["totals"][0]) == Money(january["net_worth"])
         assert sum(
