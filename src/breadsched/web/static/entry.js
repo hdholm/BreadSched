@@ -197,51 +197,81 @@ function chooseTradeField(changed, choices) {
   });
 }
 
-function registerEntry(data, usable, row) {
-  const key = row ? row.split : "blank";
-  const editing = Boolean(row);
-  const selected = usable.find((item) => item.handle === state.account);
-  const referenced = new Set(editing ? row.splits.map((split) => split.account) : []);
-  const accounts = usable.filter((item) => !item.hidden || referenced.has(item.handle));
-  const transfers = accounts.filter((item) => item.handle !== state.account);
-  // An account holding a security takes shares and a price as well (#323).
-  const security = Boolean(data.security);
-  // A cash register with Shares and Price columns: its split lines in a security
-  // take shares there (#407).
-  const trades = security || Boolean(data.trades);
-  const holdsShares = new Set(data.security_accounts || []);
-  const span = trades ? "11" : "9";
-  if (!editing && (!selected || selected.hidden)) {
-    return [el("tr", { class:"entry-row" }, el("td", { colspan:span, class:"note" },
-      "Hidden accounts remain readable but take no new transactions."))];
-  }
-  if (!editing && !transfers.length) {
-    return [el("tr", { class:"entry-row" }, el("td", { colspan:span, class:"note" },
-      "No other visible account to transfer to."))];
+// One entry row of the register, the blank one or a stored transaction being edited:
+// its draft, its fields, and what typing, Split, and Save do.
+class RegisterEntry {
+  constructor(data, usable, row) {
+    this.data = data;
+    this.usable = usable;
+    this.row = row;
+    this.key = this.row ? this.row.split : "blank";
+    this.editing = Boolean(this.row);
+    this.stored = this.editing ? this.row.handle : null;
+    this.selected = this.usable.find((item) => item.handle === state.account);
+    const referenced = new Set(this.editing ? this.row.splits.map((split) => split.account) : []);
+    this.accounts = this.usable.filter((item) => !item.hidden || referenced.has(item.handle));
+    this.transfers = this.accounts.filter((item) => item.handle !== state.account);
+    // An account holding a security takes shares and a price as well (#323).
+    this.security = Boolean(this.data.security);
+    // A cash register with Shares and Price columns: its split lines in a security
+    // take shares there (#407).
+    this.trades = this.security || Boolean(this.data.trades);
+    this.holdsShares = new Set(this.data.security_accounts || []);
+    this.span = this.trades ? "11" : "9";
+    this.noun = this.editing ? "Edited transaction" : "New transaction";
   }
 
-  let draft = entryDraft(key);
-  if (!draft) {
-    const mine = editing ? row.splits.find((split) => split.handle === row.split) : null;
-    const others = editing ? row.splits.filter((split) => split !== mine) : [];
-    const simple = !editing || (others.length === 1 && others[0].account !== mine.account);
+  rows() {
+    // The table rows to show: one, and one per split line once split.
+    if (!this.editing && (!this.selected || this.selected.hidden)) {
+      return [el("tr", { class:"entry-row" }, el("td", { colspan:this.span, class:"note" },
+        "Hidden accounts remain readable but take no new transactions."))];
+    }
+    if (!this.editing && !this.transfers.length) {
+      return [el("tr", { class:"entry-row" }, el("td", { colspan:this.span, class:"note" },
+        "No other visible account to transfer to."))];
+    }
+    this.draft = entryDraft(this.key) || this.startDraft();
+    this.makeFields();
+    state.entryCommits ??= {};
+    state.entryCommits[this.key] = () => this.commit();
+    const result = [this.mainRow()];
+    this.focusable = { description:this.description, date:this.dateInput };
+    if (this.draft.split) {
+      this.imbalanceRow = this.makeImbalanceRow();
+      this.draft.lines.forEach((line, index) => result.push(this.lineRow(line, index)));
+      result.push(this.imbalanceRow);
+      this.updateImbalance();
+    }
+    this.takeFocus();
+    return result;
+  }
+
+  // ------------------------------------------------------------------ the draft
+
+  startDraft() {
+    // Blank, or the stored transaction: two accounts, or a line for each split.
+    const mine = this.editing
+      ? this.row.splits.find((split) => split.handle === this.row.split) : null;
+    const others = this.editing ? this.row.splits.filter((split) => split !== mine) : [];
+    const simple = !this.editing || (others.length === 1 && others[0].account !== mine.account);
     const mineUnits = mine ? entryUnits(mine.value, "dot") : null;
-    draft = {
+    const draft = {
       dirty:false,
-      date: editing ? row.date : (state.entryLastDate || new Date().toISOString().slice(0, 10)),
-      num: editing ? row.num : "",
-      description: editing ? row.description : "",
-      transfer: editing && simple ? others[0].account : "",
-      transferTouched: editing,
-      increase: editing && simple && mineUnits > 0n ? entryText(mineUnits) : "",
-      decrease: editing && simple && mineUnits < 0n ? entryText(-mineUnits) : "",
-      handles: editing && simple ? [mine.handle, others[0].handle] : [null, null],
+      date: this.lastDate(),
+      num: this.editing ? this.row.num : "",
+      description: this.editing ? this.row.description : "",
+      transfer: this.editing && simple ? others[0].account : "",
+      transferTouched: this.editing,
+      increase: this.editing && simple && mineUnits > 0n ? entryText(mineUnits) : "",
+      decrease: this.editing && simple && mineUnits < 0n ? entryText(-mineUnits) : "",
+      handles: this.editing && simple ? [mine.handle, others[0].handle] : [null, null],
       // Shares as a size beside an amount; signed only without one (a share split).
-      shares: editing && simple && mine.quantity
+      shares: this.editing && simple && mine.quantity
         ? shownDecimal(mineUnits ? sizeText(mine.quantity) : mine.quantity) : "",
-      price: editing && simple ? shownDecimal(row.price || "") : "",
-      split: editing && !simple,
-      lines: editing && !simple ? [mine, ...others].filter(Boolean).map((split) => {
+      price: this.editing && simple ? shownDecimal(this.row.price || "") : "",
+      split: this.editing && !simple,
+      lines: this.editing && !simple ? [mine, ...others].filter(Boolean).map((split) => {
         const units = entryUnits(split.value, "dot");
         return { handle:split.handle, account:split.account, memo:split.memo || "",
           increase: units > 0n ? entryText(units) : "",
@@ -254,18 +284,111 @@ function registerEntry(data, usable, row) {
     if (draft.split) draft.lines.push(blankLine());
     draft.settled = tradeCells(draft);
     for (const line of draft.lines) line.settled = tradeCells(line);
-    state.entryDrafts[key] = draft;
+    state.entryDrafts[this.key] = draft;
+    return draft;
   }
-  const touch = () => { draft.dirty = true; };
-  const noun = editing ? "Edited transaction" : "New transaction";
 
-  const input = (field, attrs = {}) => {
-    const node = el("input", { value:draft[field], "aria-label":`${noun} ${attrs.label || field}`,
-      ...attrs, label:null });
-    node.addEventListener("input", () => { draft[field] = node.value; touch(); });
+  touch() {
+    this.draft.dirty = true;
+  }
+
+  lastDate() {
+    return this.editing ? this.row.date
+      : (state.entryLastDate || new Date().toISOString().slice(0, 10));
+  }
+
+  // ----------------------------------------------------------------- the fields
+
+  makeFields() {
+    this.dateInput = this.input("date", { placeholder:"YYYY-MM-DD", label:"date", size:"10",
+      title:"A date such as 2026-03-15, 3/15, or 15; + and - move a day, ] and [ a month, t is today" });
+    this.numInput = this.input("num", { placeholder:"Num", label:"number", size:"5",
+      title:"+ and - step the number; in an empty field, from the last one" });
+    this.stepWithKeys();
+    this.description = this.input("description",
+      { placeholder:"Description", label:"description" });
+    this.transfer = this.accountSelect(this.draft.transfer, this.transfers,
+      `${this.noun} transfer account`,
+      (value) => { this.draft.transfer = value; this.draft.transferTouched = true; });
+    if (!this.draft.transfer) this.draft.transfer = this.transfer.value;
+    [this.increase, this.decrease] = this.amountPair(this.draft, this.noun);
+    // An expense takes money out of this account, so Tab from an expense transfer
+    // goes to the Withdrawal or Charge column, once (#369).
+    this.transfer.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab" || event.shiftKey || this.security || this.draft.split) return;
+      const chosen = this.transfers.find((item) => item.handle === this.transfer.value);
+      if (chosen?.class !== "expense") return;
+      event.preventDefault();
+      this.decrease.focus();
+    });
+    [this.sharesInput, this.priceInput] = this.security
+      ? this.tradeInputs(this.draft, this.noun, this.increase, this.decrease, () => state.account)
+      : [null, null];
+    this.imbalance = el("td", { class:"num" });
+    this.splitButton = el("button", { class: this.draft.split ? "action primary" : "action",
+      type:"button", "aria-pressed":String(this.draft.split),
+      title:"Enter this transaction as several splits, in place" }, "Split");
+    this.saveButton = el("button", { class:"action primary", type:"button" },
+      this.editing ? "Save" : "Enter");
+    this.cancelButton = this.editing
+      ? el("button", { class:"action", type:"button" }, "Cancel") : null;
+    this.splitButton.addEventListener("click", () => {
+      if (this.draft.split) this.joinSplits(); else this.openSplits("line-0");
+    });
+    this.saveButton.addEventListener("click", () => { this.commit(); });
+    this.cancelButton?.addEventListener("click", () => this.cancel());
+    this.description.addEventListener("change", () => { this.propose(); });
+    // Typing lists the earlier descriptions in this account that match; picking one
+    // proposes from its latest use, as leaving the field does.
+    this.descriptionField = earlierEntries(this.description,
+      entryChoices("description", () => ({ account:state.account, exclude:this.stored })),
+      () => this.propose());
+  }
+
+  stepWithKeys() {
+    // Keys that move the date by a day or a month, and the number by one.
+    this.dateInput.addEventListener("keydown", async (event) => {
+      // A shortcut applies to a whole date; while one is being typed, keys type.
+      if (!plainKey(event) || !ENTRY_DATE_KEYS.has(event.key)
+        || !ISO_DATE.test(this.draft.date)) return;
+      event.preventDefault();
+      try {
+        this.draft.date = await entryDate(event.key, this.draft.date);
+        this.dateInput.value = this.draft.date; this.touch();
+      } catch (error) { say(error.message, "error"); }
+    });
+    this.dateInput.addEventListener("change", () => { this.settleDate(); });
+    this.numInput.addEventListener("keydown", async (event) => {
+      if (!plainKey(event) || !"+=-_".includes(event.key)) return;
+      if (this.draft.num.trim() && !/\d$/.test(this.draft.num.trim())) return;
+      event.preventDefault();
+      try {
+        const query = new URLSearchParams({ account:state.account, text:this.draft.num,
+          step:"+=".includes(event.key) ? "1" : "-1" });
+        const { num } = await get(`/api/entry/num?${query}`);
+        if (num === this.draft.num) return;
+        this.draft.num = num; this.numInput.value = num; this.touch();
+      } catch (error) { say(error.message, "error"); }
+    });
+  }
+
+  async settleDate() {
+    if (ISO_DATE.test(this.draft.date)) return true;
+    try {
+      this.draft.date = await entryDate(this.draft.date, this.lastDate());
+      this.dateInput.value = this.draft.date;
+      return true;
+    } catch (error) { return false; }
+  }
+
+  input(field, attrs = {}) {
+    const node = el("input", { value:this.draft[field],
+      "aria-label":`${this.noun} ${attrs.label || field}`, ...attrs, label:null });
+    node.addEventListener("input", () => { this.draft[field] = node.value; this.touch(); });
     return node;
-  };
-  const settleAmount = async (holder, up, down) => {
+  }
+
+  async settleAmount(holder, up, down) {
     // Show a calculation's result; a negative one moves to the other column.
     for (const [field, other, node, otherNode] of [
       ["increase", "decrease", up, down], ["decrease", "increase", down, up]]) {
@@ -276,34 +399,36 @@ function registerEntry(data, usable, row) {
       holder[other] = units < 0n ? entryText(-units) : holder[other];
       if (node) node.value = holder[field];
       if (otherNode) otherNode.value = holder[other];
-      touch();
+      this.touch();
     }
-  };
-  const amountPair = (holder, label) => {
+  }
+
+  amountPair(holder, label) {
     // Typing in one amount clears the other, so the direction is never ambiguous.
     const up = el("input", { value:holder.increase, inputmode:"decimal", class:"num",
-      placeholder:"0.00", "aria-label":`${label} ${data.debit_label.toLowerCase()}` });
+      placeholder:"0.00", "aria-label":`${label} ${this.data.debit_label.toLowerCase()}` });
     const down = el("input", { value:holder.decrease, inputmode:"decimal", class:"num",
-      placeholder:"0.00", "aria-label":`${label} ${data.credit_label.toLowerCase()}` });
+      placeholder:"0.00", "aria-label":`${label} ${this.data.credit_label.toLowerCase()}` });
     up.addEventListener("input", () => {
-      rememberSide(holder, "increase"); holder.increase = up.value; touch();
+      rememberSide(holder, "increase"); holder.increase = up.value; this.touch();
       if (up.value) { holder.decrease = ""; down.value = ""; }
-      updateImbalance();
+      this.updateImbalance();
     });
     down.addEventListener("input", () => {
-      rememberSide(holder, "decrease"); holder.decrease = down.value; touch();
+      rememberSide(holder, "decrease"); holder.decrease = down.value; this.touch();
       if (down.value) { holder.increase = ""; up.value = ""; }
-      updateImbalance();
+      this.updateImbalance();
     });
     const settle = async () => {
-      try { await settleAmount(holder, up, down); updateImbalance(); }
+      try { await this.settleAmount(holder, up, down); this.updateImbalance(); }
       catch (error) { say(error.message, "error"); }
     };
     up.addEventListener("change", settle);
     down.addEventListener("change", settle);
     return [up, down];
-  };
-  const fillTrade = async (holder, changed, nodes, account) => {
+  }
+
+  async fillTrade(holder, changed, nodes, account) {
     // Any two of shares, price, and amount give the third, by the server's
     // shared rule (gen/services/entry_input.read_entry_trade).
     const field = changed === "amount"
@@ -323,8 +448,8 @@ function registerEntry(data, usable, row) {
           holder[key] = value;
           if (nodes[key]) nodes[key].value = value;
         }
-        touch();
-        updateImbalance();
+        this.touch();
+        this.updateImbalance();
         return;
       }
     }
@@ -344,7 +469,7 @@ function registerEntry(data, usable, row) {
     if (filled.price !== null) written.price = shownDecimal(filled.price);
     if (filled.amount !== null) {
       const target = amountText ? (sent.increase ? "increase" : "decrease")
-        : tradeSide(holder, selling);
+        : this.tradeSide(holder, selling);
       written[target] = entryText(entryUnits(filled.amount, "dot"));
       written[target === "increase" ? "decrease" : "increase"] = "";
     }
@@ -355,31 +480,33 @@ function registerEntry(data, usable, row) {
       sent[key] = value.trim();
     }
     holder.settled = sent;
-    touch();
-    updateImbalance();
-  };
-  function tradeSide(holder, selling) {
+    this.touch();
+    this.updateImbalance();
+  }
+
+  tradeSide(holder, selling) {
     // Where an amount worked out from shares and a price goes when neither column
     // holds one: Sell for negative shares, the column a cleared amount stood in, or
     // on a split line the one that balances the others; otherwise Buy.
     if (selling) return "decrease";
     if (holder.side) return holder.side;
-    const rest = draft.split ? othersTotal(holder) : undefined;
+    const rest = this.draft.split ? this.othersTotal(holder) : undefined;
     return rest !== undefined && rest > 0n ? "decrease" : "increase";
   }
-  const tradeInputs = (holder, label, up, down, accountOf) => {
+
+  tradeInputs(holder, label, up, down, accountOf) {
     // The Shares and Price cells of a security's row or split line.
     const shares = el("input", { value:holder.shares, inputmode:"decimal", class:"num",
       placeholder:"Shares", "aria-label":`${label} shares` });
     const price = el("input", { value:holder.price, inputmode:"decimal", class:"num",
       placeholder:"Price", "aria-label":`${label} price` });
-    shares.addEventListener("input", () => { holder.shares = shares.value; touch(); });
-    price.addEventListener("input", () => { holder.price = price.value; touch(); });
+    shares.addEventListener("input", () => { holder.shares = shares.value; this.touch(); });
+    price.addEventListener("input", () => { holder.price = price.value; this.touch(); });
     const nodes = { shares, price, increase:up, decrease:down };
     const settle = (changed) => () => {
       const account = accountOf();
-      if (!holdsShares.has(account)) return;
-      holder.filling = fillTrade(holder, changed, nodes, account)
+      if (!this.holdsShares.has(account)) return;
+      holder.filling = this.fillTrade(holder, changed, nodes, account)
         .catch((error) => say(error.message, "error"));
     };
     // Enter may save before a typed cell's change event: read what is unread first.
@@ -394,8 +521,9 @@ function registerEntry(data, usable, row) {
     up.addEventListener("change", settle("amount"));
     down.addEventListener("change", settle("amount"));
     return [shares, price];
-  };
-  const quantityOf = (holder, value) => {
+  }
+
+  quantityOf(holder, value) {
     // Signed shares as dot-decimal text, signed like the amount; undefined if unreadable.
     const text = entryDecimal(holder.shares);
     if (text === null || text === undefined) return text;
@@ -403,14 +531,15 @@ function registerEntry(data, usable, row) {
     if (value > 0n) return size;
     if (value < 0n) return `-${size}`;
     return text;
-  };
-  const accountSelect = (value, choices, label, onchange, blank) => {
+  }
+
+  accountSelect(value, choices, label, onchange, blank) {
     const node = el("select", { "aria-label":label },
       blank ? el("option", { value:"" }, blank) : null,
       ...choices.map((item) => el("option", { value:item.handle,
         selected:item.handle === value ? "selected" : null }, item.full_name)));
     if (!blank && !value && choices.length) node.value = choices[0].handle;
-    node.addEventListener("change", () => { onchange(node.value); touch(); });
+    node.addEventListener("change", () => { onchange(node.value); this.touch(); });
     // Typing completes account paths segment by segment: "Ex:Gr" picks
     // Expenses:Groceries, as in the desktop register.
     let typed = "";
@@ -425,7 +554,7 @@ function registerEntry(data, usable, row) {
         // mousedown would otherwise blur the choice and hide the list first.
         onmousedown:(event) => event.preventDefault(),
         onclick:() => {
-          node.value = item.handle; onchange(item.handle); touch();
+          node.value = item.handle; onchange(item.handle); this.touch();
           typed = ""; hideList(); node.focus();
         } }, item.full_name)));
       list.hidden = !found.length;
@@ -448,74 +577,64 @@ function registerEntry(data, usable, row) {
         const match = offered[0];
         if (!match) { say(`No account matches “${wanted}”.`, "error"); return; }
         node.value = match.handle;
-        onchange(match.handle); touch();
+        onchange(match.handle); this.touch();
         say(`“${wanted}” → ${match.full_name}`);
       } catch (error) { say(error.message, "error"); }
     });
     return node;
-  };
+  }
 
-  const dateInput = input("date", { placeholder:"YYYY-MM-DD", label:"date", size:"10",
-    title:"A date such as 2026-03-15, 3/15, or 15; + and - move a day, ] and [ a month, t is today" });
-  const numInput = input("num", { placeholder:"Num", label:"number", size:"5",
-    title:"+ and - step the number; in an empty field, from the last one" });
-  const lastDate = () => (editing ? row.date : (state.entryLastDate
-    || new Date().toISOString().slice(0, 10)));
-  const settleDate = async () => {
-    if (ISO_DATE.test(draft.date)) return true;
+  async propose() {
+    if (this.editing) return;  // a stored transaction is never proposed over
+    const amountsEmpty = !this.draft.increase.trim() && !this.draft.decrease.trim()
+      && !this.draft.lines.some((line) => line.increase.trim() || line.decrease.trim());
+    if (!this.draft.description.trim()) return;
     try {
-      draft.date = await entryDate(draft.date, lastDate());
-      dateInput.value = draft.date;
-      return true;
-    } catch (error) { return false; }
-  };
-  dateInput.addEventListener("keydown", async (event) => {
-    // A shortcut applies to a whole date; while one is being typed, keys type.
-    if (!plainKey(event) || !ENTRY_DATE_KEYS.has(event.key) || !ISO_DATE.test(draft.date)) return;
-    event.preventDefault();
-    try {
-      draft.date = await entryDate(event.key, draft.date);
-      dateInput.value = draft.date; touch();
+      const query = new URLSearchParams(
+        { account:state.account, description:this.draft.description });
+      const { suggestion } = await get(`/api/entry/suggest?${query}`);
+      if (!suggestion) return;
+      const filled = [];
+      if (amountsEmpty && !this.draft.transferTouched
+          && (this.draft.split || suggestion.splits.length > 2)) {
+        this.draft.split = true;
+        this.draft.lines = suggestion.splits.map((split) => {
+          const units = entryUnits(split.value, "dot");
+          return { ...blankLine(), account:split.account, memo:split.memo || "",
+            increase: units > 0n ? entryText(units) : "",
+            decrease: units < 0n ? entryText(-units) : "" };
+        });
+        this.draft.lines.push(blankLine());
+        filled.push(`${suggestion.splits.length} splits`);
+        state.entryFocus = { key:this.key, field:"line-0" };
+      } else if (!this.draft.split) {
+        // Fill the fields in place, so the cursor stays where the user moved it.
+        if (!this.draft.transferTouched && suggestion.transfer
+            && this.transfers.some((item) => item.handle === suggestion.transfer)) {
+          this.draft.transfer = suggestion.transfer;
+          this.transfer.value = suggestion.transfer;
+          filled.push(suggestion.transfer_name);
+        }
+        if (amountsEmpty && suggestion.amount) {
+          const units = entryUnits(suggestion.amount, "dot");
+          if (units > 0n) this.increase.value = this.draft.increase = entryText(units);
+          else if (units < 0n) this.decrease.value = this.draft.decrease = entryText(-units);
+          if (units) filled.push(entryText(units < 0n ? -units : units));
+        }
+      }
+      if (filled.length) {
+        this.draft.dirty = true;
+        say(`Proposed from ${suggestion.date} “${suggestion.description}”: `
+          + `${filled.join(", ")}. Edit anything, then press Enter.`);
+        if (this.draft.split) render();
+      }
     } catch (error) { say(error.message, "error"); }
-  });
-  dateInput.addEventListener("change", () => { settleDate(); });
-  numInput.addEventListener("keydown", async (event) => {
-    if (!plainKey(event) || !"+=-_".includes(event.key)) return;
-    if (draft.num.trim() && !/\d$/.test(draft.num.trim())) return;
-    event.preventDefault();
-    try {
-      const query = new URLSearchParams({ account:state.account, text:draft.num,
-        step:"+=".includes(event.key) ? "1" : "-1" });
-      const { num } = await get(`/api/entry/num?${query}`);
-      if (num !== draft.num) { draft.num = num; numInput.value = num; touch(); }
-    } catch (error) { say(error.message, "error"); }
-  });
-  const description = input("description", { placeholder:"Description", label:"description" });
-  const transfer = accountSelect(draft.transfer, transfers, `${noun} transfer account`,
-    (value) => { draft.transfer = value; draft.transferTouched = true; });
-  if (!draft.transfer) draft.transfer = transfer.value;
-  const [increase, decrease] = amountPair(draft, noun);
-  // An expense takes money out of this account, so Tab from an expense transfer
-  // goes to the Withdrawal or Charge column, once (#369).
-  transfer.addEventListener("keydown", (event) => {
-    if (event.key !== "Tab" || event.shiftKey || security || draft.split) return;
-    const chosen = transfers.find((item) => item.handle === transfer.value);
-    if (chosen?.class !== "expense") return;
-    event.preventDefault();
-    decrease.focus();
-  });
-  const [sharesInput, priceInput] = security
-    ? tradeInputs(draft, noun, increase, decrease, () => state.account) : [null, null];
-  const imbalance = el("td", { class:"num" });
-  const splitButton = el("button", { class: draft.split ? "action primary" : "action",
-    type:"button", "aria-pressed":String(draft.split),
-    title:"Enter this transaction as several splits, in place" }, "Split");
-  const saveButton = el("button", { class:"action primary", type:"button" },
-    editing ? "Save" : "Enter");
-  const cancelButton = editing ? el("button", { class:"action", type:"button" }, "Cancel") : null;
+  }
 
-  function lineUnits() {
-    return draft.lines.map((line) => {
+  // ------------------------------------------------------------ the split lines
+
+  lineUnits() {
+    return this.draft.lines.map((line) => {
       const up = entryUnits(line.increase);
       const down = entryUnits(line.decrease);
       if (up === undefined || down === undefined) return undefined;
@@ -524,21 +643,24 @@ function registerEntry(data, usable, row) {
       return null;
     });
   }
-  function lineIsEmpty(line) {
+
+  lineIsEmpty(line) {
     return !line.account && !line.memo.trim() && !line.increase.trim()
       && !line.decrease.trim() && !(line.shares || "").trim();
   }
-  function updateImbalance() {
-    if (!draft.split) return;
-    const values = lineUnits();
-    if (values.some((value) => value === undefined)) { imbalance.textContent = "—"; return; }
+
+  updateImbalance() {
+    if (!this.draft.split) return;
+    const values = this.lineUnits();
+    if (values.some((value) => value === undefined)) { this.imbalance.textContent = "—"; return; }
     const total = values.reduce((sum, value) => sum + (value ?? 0n), 0n);
-    imbalance.textContent = total === 0n ? "Balanced" : money(entryText(total).replace(",", "."));
-    imbalance.className = total === 0n ? "num" : "num neg";
+    this.imbalance.textContent = total === 0n ? "Balanced"
+      : money(entryText(total).replace(",", "."));
+    this.imbalance.className = total === 0n ? "num" : "num neg";
     // The empty last line shows the rest, in the column that balances it; choosing
     // its account takes it (#369).
-    const last = draft.lines[draft.lines.length - 1];
-    for (const line of draft.lines) {
+    const last = this.draft.lines[this.draft.lines.length - 1];
+    for (const line of this.draft.lines) {
       if (!line.nodes) continue;
       line.nodes.up.placeholder = "0.00";
       line.nodes.down.placeholder = "0.00";
@@ -546,27 +668,29 @@ function registerEntry(data, usable, row) {
       line.nodes.down.classList.remove("rest");
     }
     const rest = total === 0n ? null : -total;
-    if (last?.nodes && rest !== null && lineIsEmpty(last)) {
+    if (last?.nodes && rest !== null && this.lineIsEmpty(last)) {
       const node = rest > 0n ? last.nodes.up : last.nodes.down;
       node.placeholder = entryText(rest > 0n ? rest : -rest);
       node.classList.add("rest");
     }
   }
-  function takeRest(line) {
+
+  takeRest(line) {
     // A line given an account with no amount yet takes what balances the entry.
     if (line.increase.trim() || line.decrease.trim()) return;
-    const total = othersTotal(line);
+    const total = this.othersTotal(line);
     if (total === undefined || total === 0n) return;
     if (total < 0n) line.increase = entryText(-total); else line.decrease = entryText(total);
     if (line.nodes) {
       line.nodes.up.value = line.increase;
       line.nodes.down.value = line.decrease;
     }
-    touch();
+    this.touch();
   }
-  function othersTotal(line) {
+
+  othersTotal(line) {
     // What the other split lines add up to; undefined while one is unreadable.
-    const others = draft.lines.filter((item) => item !== line);
+    const others = this.draft.lines.filter((item) => item !== line);
     const units = others.map((item) => {
       const up = entryUnits(item.increase);
       const down = entryUnits(item.decrease);
@@ -576,124 +700,202 @@ function registerEntry(data, usable, row) {
     if (units.some((value) => value === undefined)) return undefined;
     return units.reduce((sum, value) => sum + value, 0n);
   }
-  function fail(message, node) {
+
+  openSplits(focus) {
+    const up = entryUnits(this.draft.increase);
+    const down = entryUnits(this.draft.decrease);
+    const value = up ? up : (down ? -down : null);
+    this.draft.lines = [
+      { ...blankLine(), handle:this.draft.handles[0], account:state.account,
+        increase:value > 0n ? entryText(value) : "", decrease:value < 0n ? entryText(-value) : "",
+        shares:this.draft.shares, price:this.draft.price, settled:{ ...this.draft.settled } },
+      { ...blankLine(), handle:this.draft.handles[1], account:this.draft.transfer,
+        increase:value < 0n ? entryText(-value) : "", decrease:value > 0n ? entryText(value) : "" },
+      blankLine(),
+    ];
+    const stored = this.editing
+      ? this.row.splits.find((split) => split.handle === this.draft.handles[1]) : null;
+    if (stored?.quantity && this.holdsShares.has(stored.account)
+        && stored.account === this.draft.transfer
+        && entryUnits(stored.value, "dot") === -(value ?? 0n)) {
+      // Unchanged, the other side keeps the shares it was saved with.
+      const line = this.draft.lines[1];
+      line.shares = shownDecimal(value ? sizeText(stored.quantity) : stored.quantity);
+      line.settled = tradeCells(line);
+    }
+    this.draft.split = true;
+    if (this.holdsShares.has(this.draft.transfer)) state.registerTrades = state.account;
+    state.entryFocus = { key:this.key, field:focus };
+    this.touch();
+    render();
+  }
+
+  joinSplits() {
+    // Back to one other account, when no more than two splits are filled in.
+    const filled = this.draft.lines.filter((line) => line.account || line.memo.trim()
+      || line.increase.trim() || line.decrease.trim());
+    const mine = filled.find((line) => line.account === state.account);
+    if (filled.length > 2 || (filled.length && !mine)) {
+      return this.fail("Remove splits until two remain, one in this account, or keep splitting.",
+        null);
+    }
+    const other = filled.find((line) => line !== mine);
+    this.draft.increase = mine ? mine.increase : "";
+    this.draft.decrease = mine ? mine.decrease : "";
+    this.draft.shares = mine ? mine.shares : "";
+    this.draft.price = mine ? mine.price : "";
+    this.draft.settled = mine ? { ...mine.settled } : {};
+    if (other?.account) { this.draft.transfer = other.account; this.draft.transferTouched = true; }
+    this.draft.handles = [mine?.handle ?? null, other?.handle ?? null];
+    this.draft.split = false;
+    this.draft.lines = [];
+    this.touch();
+    render();
+  }
+
+  // --------------------------------------------------------------------- saving
+
+  fail(message, node) {
     say(message, "error");
     node?.focus();
   }
 
-  async function commit() {
-    for (const holder of [draft, ...draft.lines]) {
+  async commit() {
+    for (const holder of [this.draft, ...this.draft.lines]) {
       await holder.filling;
       holder.refill?.();
       await holder.filling;
     }
-    if (!(await settleDate())) {
-      return fail("Enter a date such as 2026-03-15, 3/15, 15, or t.", dateInput);
+    if (!(await this.settleDate())) {
+      return this.fail("Enter a date such as 2026-03-15, 3/15, 15, or t.", this.dateInput);
     }
     try {
-      if (draft.split) for (const line of draft.lines) await settleAmount(line, null, null);
-      else await settleAmount(draft, increase, decrease);
+      if (this.draft.split) {
+        for (const line of this.draft.lines) await this.settleAmount(line, null, null);
+      } else await this.settleAmount(this.draft, this.increase, this.decrease);
     } catch (error) {
-      return fail("Enter an amount, or arithmetic such as 12.50+3.", draft.split ? null : increase);
+      return this.fail("Enter an amount, or arithmetic such as 12.50+3.",
+        this.draft.split ? null : this.increase);
     }
-    if (!draft.description.trim()) return fail("Enter a description.", description);
-    let splits;
-    if (draft.split) {
-      const values = lineUnits();
-      splits = [];
-      for (const [index, line] of draft.lines.entries()) {
-        const value = values[index];
-        if (value === undefined) return fail("Enter a valid amount.", null);
-        if (value === null && !line.account) {
-          if (line.memo.trim()) return fail("Choose an account for this split.", null);
-          continue;
-        }
-        if (!line.account) return fail("Choose an account for this split.", null);
-        let quantity = null;
-        if (holdsShares.has(line.account)) {
-          quantity = quantityOf(line, value ?? 0n);
-          if (quantity === undefined) return fail("Enter shares such as 12.345.", null);
-          if (quantity === null) return fail("Enter the shares for this split.", null);
-        }
-        if ((value === null || value === 0n) && quantity === null) {
-          return fail("Enter an amount for this split.", null);
-        }
-        splits.push({ account:line.account, value:entryValue(value ?? 0n), memo:line.memo,
-          handle:line.handle, quantity });
+    if (!this.draft.description.trim()) return this.fail("Enter a description.", this.description);
+    const splits = this.draft.split ? this.readLines() : this.readTwoAccounts();
+    if (!splits) return;
+    if (this.editing && !this.keepsReconciled(splits)) {
+      return this.fail("Not saved: a reconciled split would change.", null);
+    }
+    return this.save(splits);
+  }
+
+  readLines() {
+    // The splits typed one per line; undefined, once said why, if they cannot be saved.
+    const values = this.lineUnits();
+    const splits = [];
+    for (const [index, line] of this.draft.lines.entries()) {
+      const value = values[index];
+      if (value === undefined) return this.fail("Enter a valid amount.", null);
+      if (value === null && !line.account) {
+        if (line.memo.trim()) return this.fail("Choose an account for this split.", null);
+        continue;
       }
-      if (splits.length < 2) return fail("A transaction needs at least two splits.", null);
-      const total = values.reduce((sum, value) => sum + (value ?? 0n), 0n);
-      if (total !== 0n) {
-        return fail(`The splits are out of balance by ${entryText(total)}.`, null);
-      }
-      // An edited transaction may move out of this account entirely, such as a
-      // purchase entered on the wrong card (#364); a new one must belong here.
-      if (!editing && !splits.some((split) => split.account === state.account)) {
-        return fail("One split must be in this register's account.", null);
-      }
-    } else {
-      const up = entryUnits(draft.increase);
-      const down = entryUnits(draft.decrease);
-      if (up === undefined || down === undefined) return fail("Enter a valid amount.", increase);
-      let value = up ?? (down === null ? null : -down);
+      if (!line.account) return this.fail("Choose an account for this split.", null);
       let quantity = null;
-      if (security) {
-        quantity = quantityOf(draft, value ?? 0n);
-        if (quantity === undefined) return fail("Enter shares such as 12.345.", sharesInput);
-        if (quantity === null) {
-          return fail("Enter the shares bought or sold, or a price and an amount.", sharesInput);
-        }
-        // Shares with no amount: a share split, or shares moved in kind.
-        if (value === null) value = 0n;
+      if (this.holdsShares.has(line.account)) {
+        quantity = this.quantityOf(line, value ?? 0n);
+        if (quantity === undefined) return this.fail("Enter shares such as 12.345.", null);
+        if (quantity === null) return this.fail("Enter the shares for this split.", null);
       }
-      if (value === null) {
-        return fail(`Enter an amount under ${data.debit_label} or ${data.credit_label}.`,
-          increase);
+      if ((value === null || value === 0n) && quantity === null) {
+        return this.fail("Enter an amount for this split.", null);
       }
-      if ((up ?? down ?? 1n) <= 0n) return fail("Amount must be greater than zero.", increase);
-      if (!draft.transfer) return fail("Choose a visible transfer account.", transfer);
-      splits = [
-        { account:state.account, value:entryValue(value), handle:draft.handles[0], quantity },
-        { account:draft.transfer, value:entryValue(-value), handle:draft.handles[1] },
-      ];
+      splits.push({ account:line.account, value:entryValue(value ?? 0n), memo:line.memo,
+        handle:line.handle, quantity });
     }
-    if (editing) {
-      // A split reconciled against a statement that would change or go (#403).
-      const changed = row.splits.filter((old) => old.reconciled && !splits.some((split) =>
-        split.handle === old.handle && split.account === old.account
-        && BigInt(split.value[0]) === entryUnits(old.value, "dot")));
-      if (changed.length && !window.confirm(
-        `This changes a split already reconciled against a statement (${changed.map(
-          (split) => split.account_name).join(", ")}). Save anyway?`)) {
-        return fail("Not saved: a reconciled split would change.", null);
-      }
+    if (splits.length < 2) return this.fail("A transaction needs at least two splits.", null);
+    const total = values.reduce((sum, value) => sum + (value ?? 0n), 0n);
+    if (total !== 0n) {
+      return this.fail(`The splits are out of balance by ${entryText(total)}.`, null);
     }
+    // An edited transaction may move out of this account entirely, such as a
+    // purchase entered on the wrong card (#364); a new one must belong here.
+    if (!this.editing && !splits.some((split) => split.account === state.account)) {
+      return this.fail("One split must be in this register's account.", null);
+    }
+    return splits;
+  }
+
+  readTwoAccounts() {
+    // This account's split and the other account's; undefined, once said why, if
+    // they cannot be saved.
+    const up = entryUnits(this.draft.increase);
+    const down = entryUnits(this.draft.decrease);
+    if (up === undefined || down === undefined) {
+      return this.fail("Enter a valid amount.", this.increase);
+    }
+    let value = up ?? (down === null ? null : -down);
+    let quantity = null;
+    if (this.security) {
+      quantity = this.quantityOf(this.draft, value ?? 0n);
+      if (quantity === undefined) {
+        return this.fail("Enter shares such as 12.345.", this.sharesInput);
+      }
+      if (quantity === null) {
+        return this.fail("Enter the shares bought or sold, or a price and an amount.",
+          this.sharesInput);
+      }
+      // Shares with no amount: a share split, or shares moved in kind.
+      if (value === null) value = 0n;
+    }
+    if (value === null) {
+      return this.fail(`Enter an amount under ${this.data.debit_label} or ${this.data.credit_label}.`,
+        this.increase);
+    }
+    if ((up ?? down ?? 1n) <= 0n) {
+      return this.fail("Amount must be greater than zero.", this.increase);
+    }
+    if (!this.draft.transfer) return this.fail("Choose a visible transfer account.", this.transfer);
+    return [
+      { account:state.account, value:entryValue(value), handle:this.draft.handles[0], quantity },
+      { account:this.draft.transfer, value:entryValue(-value), handle:this.draft.handles[1] },
+    ];
+  }
+
+  keepsReconciled(splits) {
+    // A split reconciled against a statement that would change or go asks first (#403).
+    const changed = this.row.splits.filter((old) => old.reconciled && !splits.some((split) =>
+      split.handle === old.handle && split.account === old.account
+      && BigInt(split.value[0]) === entryUnits(old.value, "dot")));
+    return !changed.length || window.confirm(
+      `This changes a split already reconciled against a statement (${changed.map(
+        (split) => split.account_name).join(", ")}). Save anyway?`);
+  }
+
+  async save(splits) {
     try {
       await post("/api/register/entry", {
-        handle: editing ? row.handle : null, date:draft.date, num:draft.num,
-        description:draft.description.trim(), splits,
+        handle:this.stored, date:this.draft.date, num:this.draft.num,
+        description:this.draft.description.trim(), splits,
       });
-      delete state.entryDrafts[key];
-      if (editing && !splits.some((split) => split.account === state.account)) {
+      delete state.entryDrafts[this.key];
+      if (this.editing && !splits.some((split) => split.account === state.account)) {
         state.editing = null;
-        say(`Saved ${draft.description.trim()}; it moved out of this register.`);
-      } else if (editing) {
+        say(`Saved ${this.draft.description.trim()}; it moved out of this register.`);
+      } else if (this.editing) {
         state.editing = null;
-        say(`Saved changes to ${draft.description.trim()}.`);
+        say(`Saved changes to ${this.draft.description.trim()}.`);
       } else {
-        state.entryLastDate = draft.date;
-        say(`Posted ${draft.description.trim()}.`);
+        state.entryLastDate = this.draft.date;
+        say(`Posted ${this.draft.description.trim()}.`);
       }
       render();
       return true;
     } catch (error) {
-      if (!draft.split && holdsShares.has(draft.transfer)
+      if (!this.draft.split && this.holdsShares.has(this.draft.transfer)
           && ["transaction.quantity.required", "transaction.quantity.conversion"]
             .includes(error.code)) {
         // This row's Shares are its own account's; the other account's are typed on
         // that account's split line.
-        const other = accounts.find((item) => item.handle === draft.transfer);
-        openSplits("line-1-shares");
+        const other = this.accounts.find((item) => item.handle === this.draft.transfer);
+        this.openSplits("line-1-shares");
         say(`Enter the shares for ${other.full_name} on its split line.`, "error");
         return false;
       }
@@ -701,130 +903,25 @@ function registerEntry(data, usable, row) {
       return false;
     }
   }
-  state.entryCommits ??= {};
-  state.entryCommits[key] = commit;
-  async function move(step) {
+
+  async move(step) {
     // Up/Down: save this row if it changed, then edit the one above or below.
     // Below the last transaction is the blank row.
-    const order = data.rows.map((item) => item.split);
-    const index = editing ? order.indexOf(row.split) : order.length;
+    const order = this.data.rows.map((item) => item.split);
+    const index = this.editing ? order.indexOf(this.row.split) : order.length;
     const target = index + step;
-    if (target < 0 || (!editing && target >= order.length)) return;
-    if (!editing && draft.dirty && !(await commit())) return;
+    if (target < 0 || (!this.editing && target >= order.length)) return;
+    if (!this.editing && this.draft.dirty && !(await this.commit())) return;
     await editRow(target < order.length ? order[target] : null);
   }
-  function cancel() {
-    delete state.entryDrafts[key];
-    if (editing) state.editing = null;
-    render();
-  }
-  async function propose() {
-    if (editing) return;  // a stored transaction is never proposed over
-    const amountsEmpty = !draft.increase.trim() && !draft.decrease.trim()
-      && !draft.lines.some((line) => line.increase.trim() || line.decrease.trim());
-    if (!draft.description.trim()) return;
-    try {
-      const query = new URLSearchParams({ account:state.account, description:draft.description });
-      const { suggestion } = await get(`/api/entry/suggest?${query}`);
-      if (!suggestion) return;
-      const filled = [];
-      if (amountsEmpty && !draft.transferTouched
-          && (draft.split || suggestion.splits.length > 2)) {
-        draft.split = true;
-        draft.lines = suggestion.splits.map((split) => {
-          const units = entryUnits(split.value, "dot");
-          return { ...blankLine(), account:split.account, memo:split.memo || "",
-            increase: units > 0n ? entryText(units) : "",
-            decrease: units < 0n ? entryText(-units) : "" };
-        });
-        draft.lines.push(blankLine());
-        filled.push(`${suggestion.splits.length} splits`);
-        state.entryFocus = { key, field:"line-0" };
-      } else if (!draft.split) {
-        // Fill the fields in place, so the cursor stays where the user moved it.
-        if (!draft.transferTouched && suggestion.transfer
-            && transfers.some((item) => item.handle === suggestion.transfer)) {
-          draft.transfer = suggestion.transfer;
-          transfer.value = suggestion.transfer;
-          filled.push(suggestion.transfer_name);
-        }
-        if (amountsEmpty && suggestion.amount) {
-          const units = entryUnits(suggestion.amount, "dot");
-          if (units > 0n) { draft.increase = entryText(units); increase.value = draft.increase; }
-          else if (units < 0n) { draft.decrease = entryText(-units); decrease.value = draft.decrease; }
-          if (units) filled.push(entryText(units < 0n ? -units : units));
-        }
-      }
-      if (filled.length) {
-        draft.dirty = true;
-        say(`Proposed from ${suggestion.date} “${suggestion.description}”: `
-          + `${filled.join(", ")}. Edit anything, then press Enter.`);
-        if (draft.split) render();
-      }
-    } catch (error) { say(error.message, "error"); }
-  }
-  description.addEventListener("change", () => { propose(); });
-  // Typing lists the earlier descriptions in this account that match; picking one
-  // proposes from its latest use, as leaving the field does.
-  const descriptionField = earlierEntries(description,
-    entryChoices("description", () => ({ account:state.account, exclude:editing ? row.handle : null })),
-    () => propose());
 
-  function openSplits(focus) {
-    const up = entryUnits(draft.increase);
-    const down = entryUnits(draft.decrease);
-    const value = up ? up : (down ? -down : null);
-    draft.lines = [
-      { ...blankLine(), handle:draft.handles[0], account:state.account,
-        increase:value > 0n ? entryText(value) : "", decrease:value < 0n ? entryText(-value) : "",
-        shares:draft.shares, price:draft.price, settled:{ ...draft.settled } },
-      { ...blankLine(), handle:draft.handles[1], account:draft.transfer,
-        increase:value < 0n ? entryText(-value) : "", decrease:value > 0n ? entryText(value) : "" },
-      blankLine(),
-    ];
-    const stored = editing ? row.splits.find((split) => split.handle === draft.handles[1]) : null;
-    if (stored?.quantity && holdsShares.has(stored.account) && stored.account === draft.transfer
-        && entryUnits(stored.value, "dot") === -(value ?? 0n)) {
-      // Unchanged, the other side keeps the shares it was saved with.
-      const line = draft.lines[1];
-      line.shares = shownDecimal(value ? sizeText(stored.quantity) : stored.quantity);
-      line.settled = tradeCells(line);
-    }
-    draft.split = true;
-    if (holdsShares.has(draft.transfer)) state.registerTrades = state.account;
-    state.entryFocus = { key, field:focus };
-    touch();
+  cancel() {
+    delete state.entryDrafts[this.key];
+    if (this.editing) state.editing = null;
     render();
   }
-  splitButton.addEventListener("click", () => {
-    if (!draft.split) {
-      openSplits("line-0");
-      return;
-    }
-    const filled = draft.lines.filter((line) => line.account || line.memo.trim()
-      || line.increase.trim() || line.decrease.trim());
-    const mine = filled.find((line) => line.account === state.account);
-    if (filled.length > 2 || (filled.length && !mine)) {
-      return fail("Remove splits until two remain, one in this account, or keep splitting.",
-        null);
-    }
-    const other = filled.find((line) => line !== mine);
-    draft.increase = mine ? mine.increase : "";
-    draft.decrease = mine ? mine.decrease : "";
-    draft.shares = mine ? mine.shares : "";
-    draft.price = mine ? mine.price : "";
-    draft.settled = mine ? { ...mine.settled } : {};
-    if (other?.account) { draft.transfer = other.account; draft.transferTouched = true; }
-    draft.handles = [mine?.handle ?? null, other?.handle ?? null];
-    draft.split = false;
-    draft.lines = [];
-    touch();
-    render();
-  });
-  saveButton.addEventListener("click", () => { commit(); });
-  cancelButton?.addEventListener("click", cancel);
 
-  const keys = (event) => {
+  keys(event) {
     if ((event.ctrlKey && event.key === "End") || (event.shiftKey && event.key === "PageDown")) {
       // To the blank transaction, saving the row left if it changed (GnuCash's Blank).
       event.preventDefault();
@@ -832,86 +929,94 @@ function registerEntry(data, usable, row) {
     } else if ((event.key === "ArrowUp" || event.key === "ArrowDown")
         && event.target.tagName === "INPUT" && !event.altKey && !event.ctrlKey) {
       event.preventDefault();
-      move(event.key === "ArrowUp" ? -1 : 1);
+      this.move(event.key === "ArrowUp" ? -1 : 1);
     } else if (event.key === "Enter" && event.target.tagName !== "BUTTON") {
       event.preventDefault();
-      commit();
+      this.commit();
     } else if (event.key === "Escape") {
       event.preventDefault();
-      cancel();
+      this.cancel();
     }
-  };
+  }
 
-  const main = el("tr", { class:"entry-row", onkeydown:keys },
-    el("td", {}, dateInput), el("td", {}, numInput), el("td", {}, descriptionField),
-    el("td", {}, draft.split ? el("span", { class:"muted" }, "-- Split --") : transfer),
-    el("td", { class:"muted" }, editing ? row.reconcile : ""),
-    trades ? el("td", { class:"num" }, draft.split ? null : sharesInput) : null,
-    trades ? el("td", { class:"num" }, draft.split ? null : priceInput) : null,
-    el("td", { class:"num" }, draft.split ? null : increase),
-    el("td", { class:"num" }, draft.split ? null : decrease),
-    el("td", {}),
-    el("td", {}, el("div", { class:"row" }, splitButton, saveButton, cancelButton)));
-  const result = [main];
-  const focusable = { description, date:dateInput };
-  if (draft.split) {
-    const imbalanceRow = el("tr", { class:"entry-row entry-line" },
+  // ------------------------------------------------------------- the table rows
+
+  mainRow() {
+    return el("tr", { class:"entry-row", onkeydown:(event) => this.keys(event) },
+      el("td", {}, this.dateInput), el("td", {}, this.numInput), el("td", {}, this.descriptionField),
+      el("td", {}, this.draft.split ? el("span", { class:"muted" }, "-- Split --") : this.transfer),
+      el("td", { class:"muted" }, this.editing ? this.row.reconcile : ""),
+      this.trades ? el("td", { class:"num" }, this.draft.split ? null : this.sharesInput) : null,
+      this.trades ? el("td", { class:"num" }, this.draft.split ? null : this.priceInput) : null,
+      el("td", { class:"num" }, this.draft.split ? null : this.increase),
+      el("td", { class:"num" }, this.draft.split ? null : this.decrease),
+      el("td", {}),
+      el("td", {}, el("div", { class:"row" }, this.splitButton, this.saveButton, this.cancelButton)));
+  }
+
+  makeImbalanceRow() {
+    return el("tr", { class:"entry-row entry-line" },
       el("td", {}), el("td", {}), el("td", { class:"muted" }, "Imbalance"),
-      el("td", {}), el("td", {}), ...(trades ? [el("td", {}), el("td", {})] : []),
-      el("td", {}), el("td", {}), imbalance, el("td", {}));
-    const lineRow = (line, index) => {
-      const label = `${editing ? "Edited" : "New"} split ${index + 1}`;
-      const memo = el("input", { value:line.memo, placeholder:"Memo", "aria-label":`${label} memo` });
-      focusable[`line-${index}`] = memo;
-      const grow = () => {
-        // A trailing empty line is always ready for the next split; it is added
-        // in place, so the field being typed in keeps the cursor.
-        if (index !== draft.lines.length - 1) return;
-        const next = blankLine();
-        draft.lines.push(next);
-        imbalanceRow.before(lineRow(next, draft.lines.length - 1));
-      };
-      memo.addEventListener("input", () => { line.memo = memo.value; touch(); grow(); });
-      const account = accountSelect(line.account, accounts, `${label} account`, (value) => {
-        line.account = value;
-        if (value) takeRest(line);
-        grow();
-        updateImbalance();
-        if (!trades && holdsShares.has(value)) {
-          // The register gains its Shares and Price columns; the draft is kept.
-          state.registerTrades = state.account;
-          render();
-        }
-      }, "(choose account)");
-      const [up, down] = amountPair(line, label);
-      line.nodes = { up, down };
-      up.addEventListener("input", grow);
-      down.addEventListener("input", grow);
-      const [lineShares, linePrice] = trades
-        ? tradeInputs(line, label, up, down, () => line.account) : [null, null];
-      lineShares?.addEventListener("input", grow);
-      if (lineShares) focusable[`line-${index}-shares`] = lineShares;
-      return el("tr", { class:"entry-row entry-line", onkeydown:keys },
-        el("td", {}), el("td", {}), el("td", {}, earlierEntries(memo, entryChoices("memo",
-          () => ({ description:draft.description, exclude:editing ? row.handle : null })))),
-        el("td", {}, account), el("td", {}),
-        trades ? el("td", { class:"num" }, lineShares) : null,
-        trades ? el("td", { class:"num" }, linePrice) : null,
-        el("td", { class:"num" }, up),
-        el("td", { class:"num" }, down),
-        el("td", {}), el("td", {}));
+      el("td", {}), el("td", {}), ...(this.trades ? [el("td", {}), el("td", {})] : []),
+      el("td", {}), el("td", {}), this.imbalance, el("td", {}));
+  }
+
+  lineRow(line, index) {
+    const label = `${this.editing ? "Edited" : "New"} split ${index + 1}`;
+    const memo = el("input", { value:line.memo, placeholder:"Memo", "aria-label":`${label} memo` });
+    this.focusable[`line-${index}`] = memo;
+    const grow = () => {
+      // A trailing empty line is always ready for the next split; it is added
+      // in place, so the field being typed in keeps the cursor.
+      if (index !== this.draft.lines.length - 1) return;
+      const next = blankLine();
+      this.draft.lines.push(next);
+      this.imbalanceRow.before(this.lineRow(next, this.draft.lines.length - 1));
     };
-    draft.lines.forEach((line, index) => result.push(lineRow(line, index)));
-    result.push(imbalanceRow);
-    updateImbalance();
+    memo.addEventListener("input", () => { line.memo = memo.value; this.touch(); grow(); });
+    const account = this.accountSelect(line.account, this.accounts, `${label} account`, (value) => {
+      line.account = value;
+      if (value) this.takeRest(line);
+      grow();
+      this.updateImbalance();
+      if (!this.trades && this.holdsShares.has(value)) {
+        // The register gains its Shares and Price columns; the draft is kept.
+        state.registerTrades = state.account;
+        render();
+      }
+    }, "(choose account)");
+    const [up, down] = this.amountPair(line, label);
+    line.nodes = { up, down };
+    up.addEventListener("input", grow);
+    down.addEventListener("input", grow);
+    const [lineShares, linePrice] = this.trades
+      ? this.tradeInputs(line, label, up, down, () => line.account) : [null, null];
+    lineShares?.addEventListener("input", grow);
+    if (lineShares) this.focusable[`line-${index}-shares`] = lineShares;
+    return el("tr", { class:"entry-row entry-line", onkeydown:(event) => this.keys(event) },
+      el("td", {}), el("td", {}), el("td", {}, earlierEntries(memo, entryChoices("memo",
+        () => ({ description:this.draft.description, exclude:this.stored })))),
+      el("td", {}, account), el("td", {}),
+      this.trades ? el("td", { class:"num" }, lineShares) : null,
+      this.trades ? el("td", { class:"num" }, linePrice) : null,
+      el("td", { class:"num" }, up),
+      el("td", { class:"num" }, down),
+      el("td", {}), el("td", {}));
   }
-  const wanted = state.entryFocus?.key === key ? focusable[state.entryFocus.field] : null;
-  if (wanted || (editing && state.editing?.focus)) {
-    state.entryFocus = null;
-    if (state.editing) state.editing.focus = false;
-    setTimeout(() => (wanted || description).focus(), 0);
+
+  takeFocus() {
+    const wanted = state.entryFocus?.key === this.key
+      ? this.focusable[state.entryFocus.field] : null;
+    if (wanted || (this.editing && state.editing?.focus)) {
+      state.entryFocus = null;
+      if (state.editing) state.editing.focus = false;
+      setTimeout(() => (wanted || this.description).focus(), 0);
+    }
   }
-  return result;
+}
+
+function registerEntry(data, usable, row) {
+  return new RegisterEntry(data, usable, row).rows();
 }
 
 async function showEntry() {
