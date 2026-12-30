@@ -851,7 +851,7 @@ period, never below zero. Pay in the period funds only what the jars lack; it ne
 releases money already in a jar. The cash-flow chart steps down by the same bills
 and estimates.
 
-The Dashboard subtracts `goals_held` from Available alongside the liquidity
+The Dashboard subtracts `goals_held` from Free to spend (`available`) alongside the liquidity
 requirement: the whole earmark of a goal in a cash-like account, but only the part
 of a non-cash account's earmarks its balance does not yet cover. Liquid, months
 covered, and the emergency fund are unchanged. Transfers into a goal's account stay

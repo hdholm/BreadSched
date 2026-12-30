@@ -2266,7 +2266,7 @@ def test_configure_dashboard_sets_sections_groups_and_columns(page, served):
     income = page.locator("h2", has_text="Expected income").locator("xpath=following-sibling::*[1]")
     headers = income.locator("th").all_inner_texts()
     assert "Frequency" not in headers and "Item" in headers
-    assert page.locator("text=Needed in 45 days").count() == 1
+    assert page.locator(".split-chart text", has_text="Needed in 45 days").count() == 1
 
     from user_fixtures import own_preference
 
@@ -3140,9 +3140,15 @@ def test_the_dashboard_draws_its_cash_flow_chart(page, served):
     _nav(page, "Dashboard")
     heading = page.get_by_role("heading", name=re.compile(r"Cash flow over the next \d+ days"))
     expect(heading).to_be_visible()
-    chart = page.locator("svg[role=img]").first
+    chart = page.locator("figure[data-key=dashboard-cash-flow] svg")
     expect(chart).to_be_visible()
-    assert chart.locator("path").count() >= 1
+    # A balance holds until it moves, so the line has a corner at each change.
+    assert "H" in chart.locator("path").first.get_attribute("d")
+    # Above it, today's cash is one bar: what is free, and what the rest is for.
+    split = page.locator("figure[data-key=dashboard-cash-split]")
+    expect(split.locator("svg")).to_be_visible()
+    assert "Free to spend" in split.text_content()
+    expect(page.get_by_role("heading", name=re.compile("free to spend, of"))).to_be_visible()
 
 
 def test_reports_run_a_breadlet_with_its_options_and_draw_its_ring(page, served):

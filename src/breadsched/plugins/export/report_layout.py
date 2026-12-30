@@ -326,7 +326,7 @@ def _money_sort(value: Money | None) -> float | None:
     return float(value.to_decimal()) if value is not None else None
 
 
-def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
+def _summary_blocks(board: Dashboard, currency: str = "") -> tuple[Block, ...]:
     summary = board.summary()
     report = board.report_summary()
 
@@ -335,28 +335,30 @@ def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
             return board.unavailable_reason(field_name)
         return money_text(value)
 
-    cards = [
-        Card("Net worth", visible("net_worth", summary["net_worth"]), link="report:net-worth"),
-        Card("Liquid", visible("liquid", summary["liquid"])),
+    # Today's cash and what it is for is one sum, so it is one picture; without it
+    # (cash that cannot be valued, or none and nothing to pay) its terms are cards.
+    split = board.cash_split_chart(currency)
+    cards = [Card("Net worth", visible("net_worth", summary["net_worth"]), link="report:net-worth")]
+    if split.empty:
+        cards += [
+            Card("Cash", visible("liquid", summary["liquid"])),
+            Card(
+                f"Needed in {board.config.liquidity_days} days",
+                money_text(summary["required_liquid"]),
+            ),
+            Card(
+                "Free to spend",
+                visible("available", summary["available"]),
+                report["available"] is not None and summary["available"] < 0,
+            ),
+        ]
+    cards += [
         Card(
-            f"Needed in {board.config.liquidity_days} days",
-            money_text(summary["required_liquid"]),
-        ),
-        Card(
-            "Available",
-            visible("available", summary["available"]),
-            report["available"] is not None and summary["available"] < 0,
-        ),
-        Card(
-            f"Emergency fund ({board.config.emergency_months} mo)",
+            f"Emergency target ({board.config.emergency_months} mo)",
             visible("emergency_fund", summary["emergency_fund"]),
         ),
         Card(
-            "Committed emergency outgoings / mo",
-            money_text(summary["emergency_monthly_outgoings"]),
-        ),
-        Card(
-            "Including estimates / mo",
+            "Monthly needs",
             money_text(summary["emergency_monthly_outgoings_with_estimates"]),
         ),
         Card(
@@ -369,7 +371,7 @@ def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
         ),
     ]
     if report["emergency_shortfall"] is not None and summary["emergency_shortfall"] > 0:
-        cards.append(Card("Short of the fund", money_text(summary["emergency_shortfall"]), True))
+        cards.append(Card("Short of the target", money_text(summary["emergency_shortfall"]), True))
     if summary["receivables_owed"] > 0:
         owed = money_text(summary["receivables_owed"])
         if summary["receivables_attention"] > 0:
@@ -394,9 +396,10 @@ def _summary_blocks(board: Dashboard) -> tuple[Block, ...]:
     if summary["goals_set_aside"] > 0:
         goals_value = money_text(summary["goals_set_aside"])
         if summary["goals_held"] != summary["goals_set_aside"]:
-            goals_value += f" ({money_text(summary['goals_held'])} of it kept out of Available)"
+            goals_value += f" ({money_text(summary['goals_held'])} of it kept out of Free to spend)"
         cards.append(Card("In goal jars", goals_value, link="goals"))
     return (
+        *(() if split.empty else (Heading(split.title), ModelChart(split))),
         Cards(tuple(cards)),
         *_notes(board.coverage_notes),
         *_completeness(board.completeness, "Net worth"),
@@ -849,7 +852,9 @@ DASHBOARD_SECTION_BLOCKS: dict[str, Callable[[Dashboard], tuple[Block, ...]]] = 
 
 def dashboard_section_blocks(board: Dashboard, name: str, currency: str = "") -> tuple[Block, ...]:
     """One Dashboard section, as the screen and the printed Dashboard show it;
-    ``currency`` labels the cash-flow chart."""
+    ``currency`` labels its charts."""
+    if name == "summary":
+        return _summary_blocks(board, currency)
     if name == "cash_flow":
         return _cash_flow_blocks(board, currency)
     return DASHBOARD_SECTION_BLOCKS[name](board)
@@ -1880,6 +1885,7 @@ def chart_table(model: ChartModel) -> Table:
             "Category",
             *(f"#{series.name}" for series in model.series),
             *(("#Total",) if totals else ()),
+            *(("What changed",) if any(model.notes) else ()),
         ),
         tuple(
             TableRow(
@@ -1887,6 +1893,7 @@ def chart_table(model: ChartModel) -> Table:
                     Cell(category),
                     *(cell(series, index) for series in range(len(model.series))),
                     *((_amount(model.totals[index]),) if totals else ()),
+                    *((Cell(model.notes[index].replace("\n", "; ")),) if any(model.notes) else ()),
                 )
             )
             for index, category in enumerate(model.categories)

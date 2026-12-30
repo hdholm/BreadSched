@@ -37,6 +37,16 @@ it. Older versions cannot open the upgraded book.
   Income and spending report, on the desktop and in the browser.
 - **Applying the Plan's controls no longer holds up the desktop window** while the new
   figures are calculated.
+- **The Dashboard starts with what is free to spend.** One bar shows today's cash and what
+  it is for: free, needed soon, kept for goals, and the reserve. It replaces the Liquid,
+  Needed, and Available cards; Available is now called **Free to spend**.
+- **The cash-flow chart steps on the day money moves**, names the largest bills and the
+  next pay, says on hover what moved each day, and shows what is kept for goals.
+- **Months covered and the emergency target count everyday spending.** They left out
+  estimates, and anything charged to a card you pay in full, so cash seemed to last longer
+  than it would. Expect fewer months than before. Clear **Carry in emergency fund** on
+  an account you would stop spending on.
+
 - **A loan's payments end with its term.** The Projection and Plan went on taking the
   payment from the bank account after the loan was repaid, so later cash was too low by
   every payment after the last, with a warning that the payment did not balance. A new

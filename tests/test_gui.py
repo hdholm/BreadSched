@@ -3953,7 +3953,7 @@ class TestMenuBarAndToolbar:
             # ... and the browser route (macOS's menu item) renders the same layout.
             window.print_browser_action.activate(None)
             assert f"<h1>{heading}</h1>" in opened[-1]
-            cards = printed[-1].sections[0].blocks[0]
+            cards = next(b for b in printed[-1].sections[0].blocks if hasattr(b, "items"))
             for card in cards.items:
                 assert escape(card.label) in opened[-1] and escape(card.value) in opened[-1]
         assert len(printed) == len(opened) == 3

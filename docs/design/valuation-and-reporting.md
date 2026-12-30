@@ -302,7 +302,7 @@ evidence (see [Valuation completeness](#valuation-completeness)). Groups only ar
 accounts into rows; they never change totals, near-term needs, or the bill and income
 lists, and a group's kind (including "liquid") only labels its rows. Each unavailable
 field carries a reason that separates missing quotes from absent setup: without
-recognized committed outgoings, emergency fund, shortfall, and months covered are
+scheduled outgoings or estimates, emergency fund, shortfall, and months covered are
 unavailable rather than zero, because unscheduled spending is not estimated. Coverage
 notes (such as a card with a balance but no payment setup,
 `schedule.unconfigured_card_balances`) reach every presentation and print.
@@ -382,6 +382,14 @@ expense is suppressed; and a paid-in-full card payment affects liquidity without
 becoming a second expense. Actual history changes the run rate only after the user
 accepts it as a schedule or estimate. Future commitments and accepted estimates
 therefore remain the dated source of emergency outgoings.
+
+The target and months covered use commitments and estimates together
+(`emergency_monthly_outgoings_with_estimates`). Spending scheduled on a paid-in-full
+card is no bill, so it is not in `bills` or `estimates` and never touches liquidity; the
+builder keeps it apart in `Dashboard.card_purchases`, which only the emergency figures
+read. Without it, a household that puts groceries on a card seemed able to last months
+longer than it could. A carried card's purchases stay out, because its usual payment
+counts.
 
 ### Bills, income, and reserves
 
@@ -653,7 +661,7 @@ colours, never a series colour. Budget jars is the first report charted this way
 per account, planned against actual draws by period (slots 1 and 2) and each jar's
 level beside its target (slots 3 and 4).
 
-A model's `kind` is `BARS`, `LINE`, `STACKED`, `SHARE`, or `PIE` (a ring; see
+A model's `kind` is `BARS`, `LINE`, `STACKED`, `SHARE`, `SPLIT`, or `PIE` (a ring; see
 [Breadlets](breadlets.md#charts-drawn-as-a-ring)). A line chart may carry `ChartMarker`s (a
 labelled vertical rule at one category) and `partial_from`, the first category whose
 values leave something out, shaded with `partial_note` beside it.
@@ -661,7 +669,10 @@ values leave something out, shaded with `partial_note` beside it.
 axis to at most eight labels, always including the last, and the first and last
 labels of a line stay inside the plot. Hovering a line chart lists every series'
 exact value at the nearest category (GTK tooltip; a transparent hit area with a
-`<title>` per category in SVG). `projection_result.projection_chart` charts cash,
+`<title>` per category in SVG), and the category's `notes`, what happened there, if the
+model has any. A `stepped` line holds each value until the next category
+(`chart_step_points`), as a balance does. Marker labels that would overlap take rows of
+their own, at the foot of the plot when the first line runs near its top. `projection_result.projection_chart` charts cash,
 investments, and net worth by month (slots 1 to 3), marks the first cash shortfall
 and, when it comes first, the month goals' earmarks exceed cash, overlays a compared
 scenario's net worth (slot 4), and shades months whose values are partial. The GTK
@@ -680,6 +691,14 @@ GTK view shows it in a `Gtk.Stack` with the totals chart (a switcher chooses
 height), the browser page beside its own values
 toggle, and the printout after the totals chart with its table in the optional
 section.
+
+`SPLIT` is one bar across: each series is a part of its single category, in order, of
+`totals[0]`, with the parts named and their amounts below it (`chart_split_layout`; the
+legend wraps, so the chart's height follows its width). `Dashboard.cash_split_chart`
+uses it for today's cash: what is free, needed, kept for goals, and the reserve, the
+terms of `available`, so the parts sum to the cash exactly. When they come to more than
+the cash there is, the bar is what the cash is needed for and the title says how much is
+missing. Its title is the heading above it, so it carries no caption of its own.
 
 `savings_goals.goals_chart` stacks each open goal's `set_aside` under its
 `remaining` (slots 1 and 2) with its `target` as the column total (the two always

@@ -76,6 +76,100 @@ def test_each_bill_and_pay_moves_the_line_on_its_own_date(board):
     assert values[day] - values[day - 1] == income - others
 
 
+def test_the_line_steps_and_each_day_says_what_moved_it(board):
+    """Cash falls on the day a bill is due, not gradually over the days before it."""
+    chart = board.cash_flow_chart()
+    assert chart.stepped
+    assert len(chart.notes) == len(chart.categories)
+    due = next(bill for bill in board.bills if AS_OF < bill.next_due)
+    day = (due.next_due - AS_OF).days
+    assert f"{due.name}: -{due.amount.format()}" in chart.notes[day].split("\n")
+    quiet = next(i for i, note in enumerate(chart.notes) if i and not note)
+    values = chart.series[0].values
+    assert values[quiet] == values[quiet - 1]
+
+
+def test_money_kept_for_goals_is_a_line_the_cash_should_stay_above(board):
+    assert [series.key for series in board.cash_flow_chart().series] == ["cash"]
+    board.config.reserve = Money("500")
+    chart = board.cash_flow_chart()
+    kept = chart.series[1]
+    assert (kept.key, kept.name) == ("kept", "Kept for goals and reserve")
+    assert set(kept.values) == {Money("500")}
+
+
+def test_marker_labels_never_overlap():
+    """Labels close together go on rows of their own, in every interface."""
+    from breadsched.gen.engine.chart_model import ChartMarker, ChartModel, ChartSeries
+    from breadsched.presentation import chart_line_layout
+
+    model = ChartModel(
+        "m",
+        "M",
+        LINE,
+        tuple(str(i) for i in range(30)),
+        (ChartSeries("a", "A", (Money(1),) * 30, 1),),
+        markers=(
+            ChartMarker(3, "Lowest: 1,000.00"),
+            ChartMarker(4, "Mortgage -1,589.89"),
+            ChartMarker(25, "Pay"),
+        ),
+    )
+    assert chart_line_layout(model, 0, 0, 900, 200).marker_rows == (0, 1, 0)
+
+
+def test_marker_labels_keep_clear_of_a_line_near_the_top():
+    from breadsched.gen.engine.chart_model import ChartMarker, ChartModel, ChartSeries
+    from breadsched.presentation import chart_line_layout
+
+    def low(at_marker: int) -> bool:
+        values = (Money(at_marker), Money(100))
+        series = (ChartSeries("a", "A", values, 1),)
+        model = ChartModel("m", "M", LINE, ("x", "y"), series, markers=(ChartMarker(0, "Here"),))
+        return chart_line_layout(model, 0, 0, 900, 200).markers_low
+
+    assert low(95) and not low(5)
+
+
+def test_todays_cash_is_split_into_what_it_is_for(board):
+    from breadsched.gen.engine.chart_model import SPLIT
+
+    board.config.reserve = Money("500")
+    chart = board.cash_split_chart("USD")
+    parts = {series.key: series.values[0] for series in chart.series}
+    assert chart.kind == SPLIT and not chart.empty
+    assert parts["free"] == board.available
+    assert parts["reserve"] == Money("500")
+    # The parts are the whole of the cash, and nothing else.
+    assert sum(parts.values(), Money(0)) == board.liquid == chart.totals[0]
+    assert chart.title.startswith(f"{board.available.format()} free to spend")
+
+
+def test_cash_that_does_not_cover_what_it_is_for_says_how_much_is_missing(board):
+    board.config.reserve = board.liquid + Money("100")
+    chart = board.cash_split_chart()
+    assert "free" not in {series.key for series in chart.series}
+    assert chart.title.startswith(f"{(-board.available).format()} short")
+
+
+def test_cash_that_cannot_be_valued_is_not_drawn(board):
+    board.liquid_missing_quotes = ("EUR",)
+    assert board.cash_split_chart().empty
+    text = dashboard_layout(board).text()
+    assert "Free to spend" in text and "Missing reporting-currency quote" in text
+
+
+def test_a_split_charts_legend_wraps_when_narrow(board):
+    from breadsched.presentation import chart_split_height, chart_split_layout
+
+    board.config.reserve = Money("500")
+    chart = board.cash_split_chart()
+    assert chart_split_height(chart, 200) > chart_split_height(chart, 1200)
+    layout = chart_split_layout(chart, 1200)
+    end = layout.segments[-1]
+    assert round(end.x + end.width, 6) == 1200
+
+
 def test_an_overdue_bill_lowers_the_first_day_and_the_lowest_day_is_marked(board):
     first = board.bills[0]
     late = replace(first, next_due=AS_OF - timedelta(days=3), amount=Money("20000.00"))
@@ -90,7 +184,7 @@ def test_an_overdue_bill_lowers_the_first_day_and_the_lowest_day_is_marked(board
         assert chart.markers[0].index == lowest
         assert chart.markers[0].label.startswith("Lowest: ")
     else:
-        assert chart.markers == ()
+        assert not any(marker.label.startswith("Lowest") for marker in chart.markers)
 
 
 def test_a_long_period_is_drawn_by_the_week(board):
@@ -120,8 +214,11 @@ def test_the_printed_dashboard_carries_the_chart_unless_its_section_is_hidden(bo
         ]
 
     shown = dashboard_layout(board)
-    assert [item.model.key for item in charts(shown)] == ["dashboard-cash-flow"]
+    assert [item.model.key for item in charts(shown)] == [
+        "dashboard-cash-split",
+        "dashboard-cash-flow",
+    ]
     assert "Cash flow over the next 30 days" in shown.text()
 
     board.config.sections["cash_flow"] = False
-    assert charts(dashboard_layout(board)) == []
+    assert [item.model.key for item in charts(dashboard_layout(board))] == ["dashboard-cash-split"]

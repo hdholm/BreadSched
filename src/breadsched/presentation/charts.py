@@ -11,7 +11,8 @@ of its exact values beside it.
 **Geometry.** GTK (Cairo on screen), printing (Cairo on paper), and the HTML
 export lay a ``ChartModel`` out with the same scale, ticks, and bar rectangles, so
 the three cannot disagree. Values become floats only here, for placing marks; the
-amounts shown in labels, tooltips, and tables stay exact. Columns follow the mark
+amounts shown in labels, tooltips, and tables stay exact. A split chart is one bar
+across, its parts named with their amounts below it. Columns follow the mark
 spec: at most 24 units thick, a 2-unit gap between the columns of one group,
 growing from a zero baseline (negative values grow down). A stacked or share chart
 draws one column per category with its series stacked in order, positive values up
@@ -25,6 +26,7 @@ import math
 from dataclasses import dataclass
 
 from ..gen.engine.chart_model import BARS, SHARE, ChartModel
+from ..gen.lib.money import Money
 
 __all__ = [
     "CHART_CHROME_DARK",
@@ -35,7 +37,9 @@ __all__ = [
     "ChartBarLayout",
     "ChartLineLayout",
     "ChartPieLayout",
+    "ChartSegment",
     "ChartSlice",
+    "ChartSplitLayout",
     "chart_bar_layout",
     "chart_label_indices",
     "chart_line_layout",
@@ -43,6 +47,9 @@ __all__ = [
     "chart_nice_ticks",
     "chart_pie_layout",
     "chart_series_colour",
+    "chart_split_height",
+    "chart_split_layout",
+    "chart_step_points",
     "chart_tick_label",
 ]
 
@@ -98,6 +105,8 @@ def chart_chrome(role: str, *, dark: bool = False) -> str:
 
 _MAX_BAR = 24.0
 _GAP = 2.0
+#: About the width of a character of a marker's label, with room between labels.
+_MARKER_CHARACTER = 7.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,6 +309,41 @@ class ChartLineLayout:
     height: float
     #: Each category's band, (start x, width): halfway to its neighbours.
     bands: tuple[tuple[float, float], ...] = ()
+    #: The text row of each marker's label, 0 at the top, so close ones do not overlap.
+    marker_rows: tuple[int, ...] = ()
+    #: Whether the labels are at the plot's foot, because the first line runs near its top.
+    markers_low: bool = False
+
+    def marker_y(self, position: int) -> float:
+        """The baseline of a marker's label."""
+        offset = 14 * self.marker_rows[position]
+        return self.top + self.height - 6 - offset if self.markers_low else self.top + 12 + offset
+
+
+def chart_step_points(
+    points: tuple[tuple[float, float] | None, ...],
+) -> tuple[tuple[float, float] | None, ...]:
+    """The corners of a stepped line: each value held until the next point's x."""
+    stepped: list[tuple[float, float] | None] = []
+    for point in points:
+        previous = stepped[-1] if stepped else None
+        if point is not None and previous is not None:
+            stepped.append((point[0], previous[1]))
+        stepped.append(point)
+    return tuple(stepped)
+
+
+def _marker_rows(markers: tuple[tuple[float, str], ...], right: float) -> tuple[int, ...]:
+    """The first row, for each label in turn, where it clears those placed before it."""
+    placed: list[tuple[int, float, float]] = []
+    for x, label in markers:
+        extent = _MARKER_CHARACTER * len(label)
+        start = min(x + 4, right - extent)
+        row = 0
+        while any(row == r and start < e and s < start + extent for r, s, e in placed):
+            row += 1
+        placed.append((row, start, start + extent))
+    return tuple(row for row, _start, _end in placed)
 
 
 def chart_label_indices(count: int, most: int = 8) -> tuple[int, ...]:
@@ -344,11 +388,19 @@ def chart_line_layout(
         )
         for series in model.series
     )
+    markers = tuple(
+        (xs[marker.index], marker.label) for marker in model.markers if marker.index < count
+    )
+    marked = [
+        point[1]
+        for marker in model.markers
+        if points and marker.index < count and (point := points[0][marker.index]) is not None
+    ]
     return ChartLineLayout(
         points,
         tuple((value, y_for(value)) for value in ticks),
         xs,
-        tuple((xs[marker.index], marker.label) for marker in model.markers if marker.index < count),
+        markers,
         xs[model.partial_from]
         if model.partial_from is not None and model.partial_from < count
         else None,
@@ -357,6 +409,8 @@ def chart_line_layout(
         width,
         height,
         bands=_line_bands(xs, left, width),
+        marker_rows=_marker_rows(markers, left + width),
+        markers_low=bool(marked) and sum(marked) / len(marked) < top + height / 2,
     )
 
 
@@ -365,6 +419,71 @@ def _line_bands(
 ) -> tuple[tuple[float, float], ...]:
     edges = [left, *((a + b) / 2 for a, b in zip(xs, xs[1:], strict=False)), left + width]
     return tuple((edges[index], edges[index + 1] - edges[index]) for index in range(len(xs)))
+
+
+# ------------------------------------------------------------- split (one bar)
+
+#: The bar's height, and one row of the legend below it.
+_SPLIT_BAR = 26.0
+_SPLIT_ROW = 20.0
+
+
+@dataclass(frozen=True, slots=True)
+class ChartSegment:
+    series: int
+    x: float
+    width: float
+    share: float
+    #: Where its legend entry (a swatch, its name and amount) starts, and its baseline.
+    legend_x: float
+    legend_y: float
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChartSplitLayout:
+    segments: tuple[ChartSegment, ...]
+    top: float
+    bar: float
+    height: float
+
+    def segment_at(self, x: float, y: float) -> ChartSegment | None:
+        """The part under ``(x, y)`` on the bar."""
+        if self.top <= y <= self.top + self.bar:
+            return next((s for s in self.segments if s.x <= x < s.x + s.width), None)
+        return None
+
+
+def chart_split_layout(model: ChartModel, width: float) -> ChartSplitLayout:
+    """One bar ``width`` across, a part for each series, and a legend that wraps below.
+
+    A part of zero has no width but keeps its place in the legend.
+    """
+    whole = model.totals[0] if model.totals else None
+    top = 4.0
+    x = 0.0
+    legend_x, legend_y = 0.0, top + _SPLIT_BAR + 18.0
+    segments: list[ChartSegment] = []
+    for index, series in enumerate(model.series):
+        value = series.values[0] if series.values else None
+        if value is None or not whole or value < Money(0):
+            continue
+        share = float(value / whole)
+        label = f"{series.name}  {value.format()}"
+        extent = 18 + _MARKER_CHARACTER * len(label) + 14
+        if legend_x and legend_x + extent > width:
+            legend_x, legend_y = 0.0, legend_y + _SPLIT_ROW
+        segments.append(
+            ChartSegment(index, x, width * share, 100 * share, legend_x, legend_y, label)
+        )
+        x += width * share
+        legend_x += extent
+    return ChartSplitLayout(tuple(segments), top, _SPLIT_BAR, legend_y + 8.0)
+
+
+def chart_split_height(model: ChartModel, width: float) -> float:
+    """How tall a split chart is at ``width``: its bar and as many legend rows as it needs."""
+    return chart_split_layout(model, width).height
 
 
 # ------------------------------------------------------------------ pie (donut)

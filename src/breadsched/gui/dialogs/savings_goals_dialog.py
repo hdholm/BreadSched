@@ -64,7 +64,7 @@ class SavingsGoalsDialog(BoundedWindow):
                     "From its start date, each income received sets aside a share of what a "
                     "goal still needs, so the whole target is set aside by its target date. "
                     "Extra money you add to a goal's jar is set aside in full. What the jar "
-                    "holds is kept out of the Dashboard's Available, as a bill's jar is; "
+                    "holds is kept out of the Dashboard's Free to spend, as a bill's jar is; "
                     "nothing is spent on the "
                     "target date. Match a payment to the goal to spend from its jar, and close "
                     "the goal to release what is left."

@@ -452,6 +452,39 @@ function chartPlotted(model) {
   }));
 }
 
+function splitChart(model, { width = 900 } = {}) {
+  // One bar of its parts, each named with its amount below, wrapping onto more rows
+  // when narrow (presentation.charts.chart_split_layout).
+  const whole = Number(model.totals && model.totals[0]);
+  const parts = model.series.filter((series) => Number(series.values[0]) >= 0);
+  if (!(whole > 0) || !parts.length) return null;
+  const top = 4, bar = 26, currency = model.currency ? ` ${model.currency}` : "";
+  const label = model.currency ? `${model.title} (${model.currency})` : model.title;
+  const svg = svgEl("svg", { role: "img", "aria-label": label });
+  const legend = svgEl("g", { class: "chart-legend" });
+  let x = 0, legendX = 0, legendY = top + bar + 18;
+  parts.forEach((series, index) => {
+    const share = Number(series.values[0]) / whole, extent = width * share;
+    const colour = `var(--series-${series.slot})`;
+    const text = `${series.name}  ${money(series.values[0])}`;
+    const rect = svgEl("rect", { x, y: top, height: bar, fill: colour,
+      width: Math.max(extent - (index < parts.length - 1 ? 2 : 0), 1) });
+    rect.append(svgEl("title", {}, `${text}${currency} (${(100 * share).toFixed(1)}%)`));
+    if (extent > 0) svg.append(rect);
+    x += extent;
+    const wide = 18 + 7 * text.length + 14;
+    if (legendX && legendX + wide > width) { legendX = 0; legendY += 20; }
+    legend.append(svgEl("rect", { x: legendX, y: legendY - 10, width: 12, height: 12, rx: 2,
+      fill: colour }));
+    legend.append(svgEl("text", { x: legendX + 18, y: legendY }, text));
+    legendX += wide;
+  });
+  svg.append(legend);
+  svg.setAttribute("viewBox", `0 0 ${width} ${legendY + 8}`);
+  // Its title is the heading above it, with the figure it explains.
+  return el("figure", { class: "model-chart split-chart", "data-key": model.key }, svg);
+}
+
 function pieChart(model, { collapseTable = false, withTable = true, width = 900,
   height = 280 } = {}) {
   // A donut (presentation.charts.chart_pie_layout): each slice is its value's share of
@@ -524,6 +557,7 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
   // Drawn ``width`` by ``height`` and scaled to the page's width; the Dashboard draws
   // a chart again at its tile's own size, so its text stays legible (fitCharts).
   if (!model) return null;
+  if (model.kind === "split") return splitChart(model, { width });
   if (model.kind === "pie") return pieChart(model, { collapseTable, withTable, width, height });
   const stacked = model.kind === "stacked" || model.kind === "share";
   const lines = model.kind === "line";
@@ -576,21 +610,36 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
     : `${money(series.values[index])}${currency}`;
   const tip = (index) => [model.categories[index], ...model.series.map((series, position) =>
     `${series.name}: ${percent && plotted[index][position] !== null
-      ? `${plotted[index][position].toFixed(0)}% (${amount(series, index)})` : amount(series, index)}`)]
+      ? `${plotted[index][position].toFixed(0)}% (${amount(series, index)})` : amount(series, index)}`),
+  ...(model.notes && model.notes[index] ? [model.notes[index]] : [])]
     .join("\n");
   if (lines) {
+    // Labels close together go on rows of their own (presentation.charts _marker_rows).
+    // They are at the foot when the first line runs near the top.
+    const placed = [];
+    const heights = (model.markers || []).map((marker) => model.series[0].values[marker.index])
+      .filter((value) => value !== null && value !== undefined).map((value) => y(Number(value)));
+    const foot = heights.length
+      && heights.reduce((a, b) => a + b, 0) / heights.length < top + plotHeight / 2;
     for (const marker of model.markers || []) {
       const x = xs[marker.index];
       if (x === undefined) continue;
       svg.append(svgEl("line", { x1: x, x2: x, y1: top, y2: top + plotHeight,
         class: "chart-marker", "stroke-width": 1 }));
-      svg.append(svgEl("text", { x: Math.min(x + 4, width - right - 7 * marker.label.length),
-        y: top + 12, class: "chart-marker-label" }, marker.label));
+      const extent = 7 * marker.label.length;
+      const start = Math.min(x + 4, width - right - extent);
+      let row = 0;
+      while (placed.some((other) => other.row === row && start < other.end
+        && other.start < start + extent)) row += 1;
+      placed.push({ row, start, end: start + extent });
+      svg.append(svgEl("text", { x: start, y: foot ? top + plotHeight - 6 - 14 * row : top + 12 + 14 * row, class: "chart-marker-label" }, marker.label));
     }
     for (const series of model.series) {
       let path = "", drawing = false;
       series.values.forEach((value, index) => {
         if (value === null) { drawing = false; return; }
+        // A balance holds until it moves, so a stepped line has a corner at each change.
+        if (drawing && model.stepped) path += `H${xs[index].toFixed(1)}`;
         path += `${drawing ? "L" : "M"}${xs[index].toFixed(1)},${y(Number(value)).toFixed(1)}`;
         drawing = true;
       });
@@ -699,12 +748,15 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
       series.values[index] === null ? "—" : money(series.values[index]));
   };
   const valuesTable = table(["", ...model.series.map((series) => ({ label: series.name, num: true })),
-    ...(totals ? [{ label: "Total", num: true }] : [])],
+    ...(totals ? [{ label: "Total", num: true }] : []),
+    ...((model.notes || []).some(Boolean) ? ["What changed"] : [])],
     model.categories.map((category, index) => el("tr", { class: index === selected ? "selected" : null },
       el("td", {}, category),
       ...model.series.map((series, position) => cell(series, position, index)),
       ...(totals ? [el("td", { class: cls(totals[index]) },
-        totals[index] === null ? "—" : money(totals[index]))] : []))));
+        totals[index] === null ? "—" : money(totals[index]))] : []),
+      ...((model.notes || []).some(Boolean)
+        ? [el("td", {}, model.notes[index].replaceAll("\n", "; "))] : []))));
   return el("figure", { class: "model-chart", "data-key": model.key },
     el("figcaption", { class: "note" }, label), svg,
     model.partial_note ? el("p", { class: "note neg chart-partial-note" }, model.partial_note) : null,
