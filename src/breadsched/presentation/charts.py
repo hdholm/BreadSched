@@ -343,6 +343,7 @@ def _marker_rows(markers: tuple[tuple[float, str], ...], right: float) -> tuple[
     for x, label in markers:
         extent = _MARKER_CHARACTER * len(label)
         start = min(x + 4, right - extent)
+        extent += _MARKER_CHARACTER  # a space before the next label
         row = 0
         while any(row == r and start < e and s < start + extent for r, s, e in placed):
             row += 1

@@ -161,6 +161,7 @@ def plan_report(
     scenario_name: str,
     book_name: str = "",
     goal_milestones: Sequence[PlanGoalMilestone] = (),
+    currency: str = "",
 ) -> str:
     """Render the applied Plan horizon, grouping, measure, and scenario."""
     return render_html(
@@ -170,6 +171,7 @@ def plan_report(
             scenario_name=scenario_name,
             book_name=book_name,
             goal_milestones=goal_milestones,
+            currency=currency,
         )
     )
 

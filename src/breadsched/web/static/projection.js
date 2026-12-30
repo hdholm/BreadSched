@@ -217,7 +217,7 @@ async function showProjection() {
       ...bridgeTables(data.bridges)) : null,
     el("p", { class: "note" }, `Scenario "${scenarioData.name}", by year.`),
     table(["Month", { label: "Income", num: true }, { label: "Expense", num: true },
-           { label: "Cash", num: true }, { label: "Holdings", num: true },
+           { label: "Cash", num: true }, { label: "Investments and property", num: true },
            { label: "Liabilities", num: true }, { label: "Net worth", num: true }], yearly));
 }
 
@@ -294,7 +294,7 @@ async function openProjectionDetail(index) {
       el("div", { class: "cards detail-summary" },
         [["Opening cash", data.cash.opening], ["Cash flow", data.cash.flow],
          ["Cash interest", data.cash.interest], ["Closing cash", data.cash.closing],
-         ["Holdings", data.holdings.closing], ["Liabilities", data.liabilities.closing],
+         ["Investments and property", data.holdings.closing], ["Liabilities", data.liabilities.closing],
          ["Net worth", data.net_worth]].map(([label, value]) => el("div", { class: "card" },
           el("div", { class: "label" }, label),
           el("div", { class: `value ${Number(value) < 0 ? "neg" : ""}` }, money(value))))),

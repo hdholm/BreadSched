@@ -1119,7 +1119,7 @@ def test_projection_shows_how_each_balance_reconciles(page, served):
     page.wait_for_selector("summary:has-text('How the projection reconciles')")
     page.locator("summary:has-text('How the projection reconciles')").click()
     bridge = page.locator("details.projection-bridge")
-    for label in ("Cash", "Investments", "Debts", "Net worth"):
+    for label in ("Cash", "Investments and property", "Debts", "Net worth"):
         assert bridge.locator(f"h4:has-text('{label}')").count() == 1
     assert bridge.locator("td:has-text('Reconciles exactly')").count() == 4
 
@@ -3132,6 +3132,24 @@ def test_the_import_form_limits_an_import_by_date(page, served, tmp_path):
     )
     imported = {txn.description for txn in db.iter_transactions()}
     assert "Limited March" in imported and "Limited January" not in imported
+
+
+def test_the_plan_opens_on_the_month_that_holds_today_under_a_cash_chart(page, served):
+    expect = sync_api.expect
+    _nav(page, "Plan")
+    expect(page.locator("figure[data-key=plan-cash] svg")).to_be_visible()
+    current = page.locator(".plan-summary th.plan-current")
+    expect(current).to_have_text(re.compile(f"{date.today():%b}"))
+    first = page.locator(".plan-summary thead th").first
+    # It is the first period beside the names, unless too few come after it to scroll.
+    page.wait_for_function(
+        """() => { const box = document.querySelector('.plan-summary');
+          const heads = box.querySelectorAll('thead th');
+          const now = box.querySelector('th.plan-current');
+          return Math.abs(now.offsetLeft - heads[0].offsetWidth - box.scrollLeft) < 2
+            || box.scrollLeft >= box.scrollWidth - box.clientWidth - 2; }"""
+    )
+    expect(first).to_be_visible()
 
 
 def test_the_dashboard_draws_its_cash_flow_chart(page, served):

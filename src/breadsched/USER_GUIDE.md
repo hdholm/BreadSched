@@ -1851,6 +1851,11 @@ counts toward that one.
 In **Expected**, a scheduled payment counts on its date until it is paid, and a partly
 paid one counts what remains.
 
+Above the table, **Cash through the plan** charts the cash at each period's end and the
+least on any day of it: what the ledger holds until **Today**, and what the plan expects
+after it. The lowest day still to come is marked with its amount and date. The table
+opens at the period that holds today, which is underlined; scroll left for earlier ones.
+
 The **opening, ending, and lowest cash**, the projected change, and the figures through
 the as-of date still count each estimate whole on its own date, as the Projection does,
 so spreading never hides a day when cash runs short (one already begun counts what is
@@ -2087,11 +2092,15 @@ To compare an alternative:
 3. Add, replace, or suppress scenario events where the alternative changes dated
    activity.
 4. Calculate the scenario and compare it with Base or another saved scenario.
+5. Inspect warnings and detail rather than relying only on the chart.
 
-The Projection chart shows projected cash, investments, and net worth by month, with
+The Projection chart shows projected cash, investments, and net worth by month, and
+**Other assets** (a home, a car, and other property) when you have any, with
 the first month cash runs short marked (and, if it comes first, the month savings
 goals' set-aside money exceeds cash). Comparing with another scenario adds that
-scenario's net worth as a fourth line. Months whose values leave out an amount in a
+scenario's net worth as another line. Up to five events are marked too: a loan paid off,
+a savings goal's date, an account's scenario withdrawals starting, and an account
+running out. Every event is in its month's hover text. Months whose values leave out an amount in a
 currency without an exchange rate are shaded and named under the chart. Hover over
 the chart to see every line's exact amount for that month; in the browser, **Chart
 values** lists every month, and printing can include them as the optional
@@ -2103,7 +2112,6 @@ each debt below, so the column adds up to that year's net worth. The seven
 largest balances are named (cash always is) and the rest combined as **Other**.
 Hover for each account's exact balance; its values print in the same optional
 section. On the desktop, choose **Balances by account** above the chart to see it.
-5. Inspect warnings and detail rather than relying only on the chart.
 
 To keep several scenarios in view, open each one's Projection in a tab of its own:
 **New tab** on the desktop, where the book remembers its tabs for next time, or

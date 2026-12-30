@@ -234,3 +234,11 @@ def test_the_browser_draws_every_kind_of_chart_an_engine_describes():
     for kind in (chart_model.SPLIT, chart_model.RANKED, chart_model.PIE):
         assert f'model.kind === "{kind}"' in core
     assert "model.stepped" in core and "model.notes" in core
+
+
+def test_a_short_marker_label_is_not_run_into_the_next():
+    """ "Today" one column before a longer label reads as one word on the same row."""
+    from breadsched.presentation.charts import _marker_rows
+
+    assert _marker_rows(((100.0, "Today"), (135.0, "Lowest: 10.00")), 900.0) == (0, 1)
+    assert _marker_rows(((100.0, "Today"), (150.0, "Lowest: 10.00")), 900.0) == (0, 0)

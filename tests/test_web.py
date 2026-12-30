@@ -2633,6 +2633,7 @@ class TestPlanApi:
             "controls",
             "periods",
             "summary",
+            "chart",
             "comparison",
             "currency",
             "categories",

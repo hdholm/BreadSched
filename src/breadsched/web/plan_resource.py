@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from ..api.contract import ApiError
 from ..api.protocol import BookApi
 from ..gen.engine.activity import PlanMeasure, PlanSettings, ReportingPeriod
-from ..gen.engine.category_report import PlanRow
+from ..gen.engine.category_report import PlanRow, plan_cash_chart
 from ..gen.engine.completeness import combine
 from ..gen.lib import AccountClass, Money
 from ..gen.services import PlanQuery
@@ -345,6 +345,7 @@ def plan_report(
             "unresolved_expected": totals.unresolved_count,
             "unresolved_actuals": totals.unresolved_actual_count,
         },
+        "chart": plan_cash_chart(report, book.reporting_currency()).as_dict(),
         "comparison": comparison,
         "currency": {
             "as_of": report.activity.as_of,

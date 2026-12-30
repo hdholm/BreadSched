@@ -49,6 +49,7 @@ from .projection_result import (
     compare,
     projection_balances_chart,
     projection_chart,
+    projection_events,
 )
 from .reimbursement_outlook import reimbursement_outlook
 
@@ -67,6 +68,7 @@ __all__ = [
     "projected_account_names",
     "projection_balances_chart",
     "projection_chart",
+    "projection_events",
 ]
 
 
@@ -877,6 +879,7 @@ class _Drawdowns:
         # Escalation applied so far: (anniversaries counted, factor).
         self._escalation: dict[str, tuple[int, Decimal]] = {}
         self._depleted: set[str] = set()
+        self._started: set[str] = set()
 
     def due(self, month: date) -> list[tuple[date, Drawdown]]:
         found: list[tuple[date, Drawdown]] = []
@@ -928,6 +931,11 @@ class _Drawdowns:
             return None
         wanted = wanted.quantize(self.fraction)
         amount = min(wanted, balance) if balance > 0 else Money(0)
+        if amount > 0 and drawdown.handle not in self._started:
+            self._started.add(drawdown.handle)
+            # One already under way when the projection opens does not start in it.
+            if (when.year, when.month) == (drawdown.start.year, drawdown.start.month):
+                self.result.withdrawals.append((account.name, when))
         if amount < wanted:
             if drawdown.handle not in self._depleted:
                 self._depleted.add(drawdown.handle)
@@ -1015,6 +1023,8 @@ def _project_events(
             cash = cash + opening
         elif account.account_class is AccountClass.ASSET:
             holdings[account.handle] = opening
+            if account.atype.is_investment:
+                result.investments.add(account.handle)
             costs[account.handle] = cost if cost is not None else opening
             opening_price = share_prices.share_values(db, account.handle, day_before)
             if opening_price.get("price"):
@@ -1029,6 +1039,8 @@ def _project_events(
                 )
         elif account.account_class is AccountClass.LIABILITY:
             debts[account.handle] = opening
+            if account.atype is not AccountType.CREDIT:
+                result.loans[account.handle] = account.name
 
     formula_schedule_handles: set[str] = set()
     schedule_growth: dict[str, _ScheduleGrowth] = {}

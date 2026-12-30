@@ -44,6 +44,13 @@ it. Older versions cannot open the upgraded book.
   next pay, says on hover what moved each day, and shows what is kept for goals.
 - **Spending this month shows which categories are running high.** Each has a bar with a
   mark at a usual month's amount, in place of a ring. Tax withheld from pay is left out.
+- **The Plan opens on the current period, under a chart of your cash.** The chart shows the
+  cash at each period's end and its lowest day, with today and the lowest day to come
+  marked. On the desktop, row names now stay in sight while the periods scroll sideways.
+- **The Projection marks what changes your course**: loans paid off, savings goals'
+  dates, scenario withdrawals starting, and accounts running out. **Other assets**, such
+  as a home or car, are no longer drawn as **Investments**; tables that add the two say
+  **Investments and property**.
 - **The Plan's lowest and ending cash start from today's cash.** They were counted from the
   plan's first day as if everything since had gone to plan, so the lowest point could be a
   day already past, and disagree with the Dashboard and Projection. A Plan starting after

@@ -1182,6 +1182,46 @@ class TestPlanningFlowClassification:
         assert (position.minimum, position.minimum_date) == (Money("500"), date(2026, 1, 20))
         assert position.closing == Money("1000")
 
+    def test_the_plans_chart_joins_what_happened_to_what_is_expected(self, db, book):
+        """Each period's end and lowest day: the ledger's, then the plan's."""
+        with db.transaction("two months") as txn:
+            for when, account, amount in (
+                (date(2025, 12, 31), book.opening, "1000"),
+                (date(2026, 1, 10), book.utilities, "-700"),
+                (date(2026, 1, 20), book.salary, "500"),
+                (date(2026, 2, 3), book.utilities, "-300"),
+            ):
+                db.add_transaction(
+                    Transaction.simple(when, "Posted", book.checking, account, amount), txn
+                )
+            for name, when, account, amount in (
+                ("Repair", date(2026, 3, 5), book.utilities, "400"),
+                ("Pay", date(2026, 3, 20), book.salary, "-900"),
+            ):
+                db.add_scheduled(
+                    ScheduledTransaction(
+                        name=name,
+                        recurrence=Recurrence(PeriodType.ONCE, start=when),
+                        splits=[
+                            ScheduledSplit(account, Money(amount)),
+                            ScheduledSplit(book.checking, -Money(amount)),
+                        ],
+                    ),
+                    txn,
+                )
+        report = category_report.build_category_report(
+            db, date(2026, 1, 1), date(2026, 3, 31), as_of=date(2026, 2, 15)
+        )
+        chart = category_report.plan_cash_chart(report, "USD")
+        ends, lows = (series.values for series in chart.series)
+        assert ends == (Money(800), Money(500), Money(1000))
+        assert lows == (Money(300), Money(500), Money(100))
+        assert ends[-1] == report.cash_position.closing
+        assert [(item.index, item.label) for item in chart.markers] == [
+            (1, "Today"),
+            (2, "Lowest: 100.00 on Mar 5"),
+        ]
+
     def test_matching_actual_inherits_planning_flow_classification(self, db, book):
         contribution = ScheduledTransaction(
             name="401k contribution",

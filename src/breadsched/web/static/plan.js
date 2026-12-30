@@ -264,11 +264,11 @@ async function showPlan() {
   const horizon = data.completeness?.horizon;
   const throughAsOf = data.completeness?.through_as_of;
   const cards = el("div", { class: "cards" },
-    [["Opening spendable cash", summary.opening_cash, null, false, horizon],
-     ["Ending spendable cash", summary.ending_cash, null, false, horizon],
-     [`Lowest spendable cash (${summary.minimum_cash_date})`, summary.minimum_cash, null, false,
+    [["Cash at the start", summary.opening_cash, null, false, horizon],
+     ["Cash at the end", summary.ending_cash, null, false, horizon],
+     [`Lowest cash (${summary.minimum_cash_date})`, summary.minimum_cash, null, false,
        horizon],
-     ["Projected change in spendable cash", summary.planned_cash,
+     ["Planned change in cash", summary.planned_cash,
        summaryDelta?.planned_cash_delta, true, horizon],
      ["Planned change through as-of date", summary.planned_cash_through_as_of, null, true,
        throughAsOf],
@@ -482,7 +482,22 @@ async function showPlan() {
   detailOption.querySelector("input").checked = state.planPrintDetail;
   document.body.classList.toggle("include-plan-detail", state.planPrintDetail);
 
+  // The tables start at the period that holds today, once they are on the page.
+  const today = data.periods.findIndex(
+    (period) => period.start <= data.currency.as_of && data.currency.as_of <= period.end);
+  if (today >= 0) {
+    for (const shown of [summaryTable, detailTable]) {
+      const headings = shown.querySelectorAll("thead th");
+      headings[today + 1].classList.add("plan-current");
+      headings[today + 1].title = "The period that holds today";
+      requestAnimationFrame(() => {
+        shown.scrollLeft = headings[today + 1].offsetLeft - headings[0].offsetWidth;
+      });
+    }
+  }
+
   return el("div", {}, controls, cards,
+    data.periods.length > 1 ? modelChart(data.chart, { collapseTable: true }) : null,
     completenessDetails(horizon, "Plan totals"),
     ...((data.goal_milestones || []).length
       ? [el("section", { class: "plan-goals" },

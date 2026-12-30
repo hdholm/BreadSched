@@ -957,7 +957,9 @@ Next** for a schedule that buys shares asks for their price the same way. See
 
 Set the Plan controls and apply them; they are yours, shared with the browser when you
 use it on this computer, while anyone else the book is shared with keeps their own. The
-table's period headings stay in place while its rows scroll, and each section (the
+table opens at the period that holds today, under a chart of the cash through the plan
+(choose its heading to fold it away). Its period headings stay in place while its rows
+scroll, its row names while its periods do, and each section (the
 spendable cash bridge, Income, Expenses, and the informational sections) starts with
 its title on a line of its own, under a rule, with a rule over each total. Select a
 value, in the cash bridge as in a category, to inspect its occurrences and actual

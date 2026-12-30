@@ -672,10 +672,15 @@ exact value at the nearest category (GTK tooltip; a transparent hit area with a
 `<title>` per category in SVG), and the category's `notes`, what happened there, if the
 model has any. A `stepped` line holds each value until the next category
 (`chart_step_points`), as a balance does. Marker labels that would overlap take rows of
-their own, at the foot of the plot when the first line runs near its top. `projection_result.projection_chart` charts cash,
+their own, at the foot of the plot when the first line runs near its top. `category_report.plan_cash_chart` charts
+each Plan period's closing and lowest cash (`CashPosition.period_closes`, `period_lows`):
+the ledger's until the as-of date, then the still-expected events the lowest cash counts.
+`projection_result.projection_chart` charts cash,
 investments, and net worth by month (slots 1 to 3), marks the first cash shortfall
 and, when it comes first, the month goals' earmarks exceed cash, overlays a compared
-scenario's net worth (slot 4), and shades months whose values are partial. The GTK
+scenario's net worth (slot 4), splits holdings that are not investment or retirement
+accounts into **Other assets** (slot 5), labels the first five `projection_events` (all
+are in the category `notes`), and shades months whose values are partial. The GTK
 Projection view, the browser Projection page (including its comparison overlay), and
 the printed Projection use it; the browser keeps the monthly values in a **Chart
 values** toggle beside the chart, and printing puts them in the optional

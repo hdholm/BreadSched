@@ -90,6 +90,10 @@ button.attention { animation: attention-pulse 0.8s ease-out 2; }
   padding-top: 2px;
 }
 
+.plan-current {
+  border-bottom: 3px solid @accent_color;
+}
+
 .plan-total {
   border-top: 1px solid alpha(currentColor, 0.35);
   padding-top: 2px;

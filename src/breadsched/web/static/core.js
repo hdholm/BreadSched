@@ -683,8 +683,8 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
       if (x === undefined) continue;
       svg.append(svgEl("line", { x1: x, x2: x, y1: top, y2: top + plotHeight,
         class: "chart-marker", "stroke-width": 1 }));
-      const extent = 7 * marker.label.length;
-      const start = Math.min(x + 4, width - right - extent);
+      const start = Math.min(x + 4, width - right - 7 * marker.label.length);
+      const extent = 7 * (marker.label.length + 1); // a space before the next label
       let row = 0;
       while (placed.some((other) => other.row === row && start < other.end
         && other.start < start + extent)) row += 1;

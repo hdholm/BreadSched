@@ -880,6 +880,13 @@ def dashboard_layout(
 # ------------------------------------------------------------------- Plan
 
 
+def _plan_chart(report: CategoryReport, currency: str) -> tuple[Block, ...]:
+    from ...gen.engine.category_report import plan_cash_chart
+
+    model = plan_cash_chart(report, currency)
+    return () if len(model.categories) < 2 else (Heading(model.title), ModelChart(model))
+
+
 def plan_layout(
     report: CategoryReport,
     measure: PlanMeasure,
@@ -887,6 +894,7 @@ def plan_layout(
     scenario_name: str,
     book_name: str = "",
     goal_milestones: Sequence[PlanGoalMilestone] = (),
+    currency: str = "",
 ) -> ReportDocument:
     """The applied Plan horizon, grouping, measure, and scenario.
 
@@ -897,15 +905,15 @@ def plan_layout(
     position = report.cash_position
     cards = Cards(
         (
-            Card("Opening spendable cash", money_text(position.opening), position.opening < 0),
-            Card("Ending spendable cash", money_text(position.closing), position.closing < 0),
+            Card("Cash at the start", money_text(position.opening), position.opening < 0),
+            Card("Cash at the end", money_text(position.closing), position.closing < 0),
             Card(
-                f"Lowest spendable cash ({position.minimum_date.isoformat()})",
+                f"Lowest cash ({position.minimum_date.isoformat()})",
                 money_text(position.minimum),
                 position.minimum < 0,
             ),
             Card(
-                "Projected change in spendable cash",
+                "Planned change in cash",
                 signed_money_text(activity.dated_cash_change),
                 activity.dated_cash_change < 0,
             ),
@@ -1014,6 +1022,7 @@ def plan_layout(
     total_column = (Column("Total", True),)
     lead: list[Block] = [
         cards,
+        *_plan_chart(report, currency),
         Paragraph(PLAN_SPREAD_NOTE),
         *_completeness(report.completeness, "Plan totals"),
         *_notes(report.currency_notes),
@@ -1141,7 +1150,13 @@ def projection_layout(
     )
     year_end = Table(
         _columns(
-            "Month", "#Income", "#Expense", "#Cash", "#Holdings", "#Liabilities", "#Net worth"
+            "Month",
+            "#Income",
+            "#Expense",
+            "#Cash",
+            "#Investments and property",
+            "#Liabilities",
+            "#Net worth",
         ),
         tuple(
             TableRow(

@@ -32,6 +32,7 @@ from .activity import (
     redundant_cash_flow_split,
     split_totals,
 )
+from .chart_model import LINE, ChartMarker, ChartModel, ChartSeries
 from .completeness import Completeness, Policy
 from .conversion import (
     CurrencyEvidence,
@@ -59,6 +60,7 @@ __all__ = [
     "cash_bridge_contributions",
     "cash_timing_legs",
     "currency_notes",
+    "plan_cash_chart",
 ]
 
 
@@ -225,6 +227,9 @@ class CashPosition:
     unconverted_before: tuple[UnconvertedActivity, ...] = ()
     #: The quotes its balances and events were converted with.
     conversions: tuple[CurrencyEvidence, ...] = ()
+    #: For each of the Plan's periods, the cash at its end and the least on any day of it.
+    period_closes: tuple[Money, ...] = ()
+    period_lows: tuple[Money, ...] = ()
 
 
 @dataclass(slots=True)
@@ -494,6 +499,7 @@ def _planned_cash_position(
     Event values use the same as-of currency conversion as the activity report;
     an event without an applicable quote does not move the projected position.
     """
+    periods = activity.periods
     converter = ReportingConverter(db, as_of)
     skipped: list[UnconvertedActivity] = []
     if start > as_of:
@@ -550,6 +556,7 @@ def _planned_cash_position(
                 funded_from_cash=event.funded_from_cash,
             )
             moves.append((event.planned_date, cash))
+    closes, lows = _period_cash(db, accounts, periods, current, moves, as_of, converter)
     minimum = current
     for when, cash in moves:
         current = current + cash
@@ -557,7 +564,108 @@ def _planned_cash_position(
             minimum = current
             minimum_date = when
     return CashPosition(
-        opening, current, minimum, minimum_date, tuple(skipped), tuple(converter.used.values())
+        opening,
+        current,
+        minimum,
+        minimum_date,
+        tuple(skipped),
+        tuple(converter.used.values()),
+        closes,
+        lows,
+    )
+
+
+def _known_period(
+    db: DbSQLite,
+    accounts: dict[str, Account],
+    bucket: PeriodActivity,
+    through: date,
+    converter: ReportingConverter,
+) -> tuple[Money, Money]:
+    """The ledger's cash at the end of ``through``, and the least on any day of
+    ``bucket`` until then, found by undoing each day's transactions from the last."""
+    close = low = running = _spendable_cash_balance(db, accounts, through, converter)
+    changes: dict[date, Money] = {}
+    for item in bucket.actual_transactions:
+        if item.post_date <= through:
+            changes[item.post_date] = changes.get(item.post_date, Money(0)) + item.cash_change
+    for when in sorted(changes, reverse=True):
+        running = running - changes[when]
+        if when > bucket.start:
+            low = min(low, running)
+    return close, low
+
+
+def _period_cash(
+    db: DbSQLite,
+    accounts: dict[str, Account],
+    periods: Sequence[PeriodActivity],
+    current: Money,
+    moves: Sequence[tuple[date, Money]],
+    as_of: date,
+    converter: ReportingConverter,
+) -> tuple[tuple[Money, ...], tuple[Money, ...]]:
+    """Each period's closing and lowest cash: the ledger's as far as it goes, when the
+    horizon is under way, then ``moves`` from ``current``."""
+    under_way = periods[0].start <= as_of < periods[-1].end
+    closes: list[Money] = []
+    lows: list[Money] = []
+    waiting = list(moves)
+    for bucket in periods:
+        if under_way and bucket.end < as_of:
+            close, low = _known_period(db, accounts, bucket, bucket.end, converter)
+            closes.append(close)
+            lows.append(low)
+            continue
+        low = current
+        if under_way and bucket.start <= as_of:
+            _close, low = _known_period(db, accounts, bucket, as_of, converter)
+        # Whether income or a bill comes first on a day is not known: as in
+        # ``CashPosition.minimum``, every step counts.
+        while waiting and waiting[0][0] <= bucket.end:
+            current = current + waiting.pop(0)[1]
+            low = min(low, current)
+        closes.append(current)
+        lows.append(low)
+    return tuple(closes), tuple(lows)
+
+
+def plan_cash_chart(report: CategoryReport, currency: str = "") -> ChartModel:
+    """Spendable cash at each period's end, and the least on any day of it.
+
+    What the ledger knows is drawn until the as-of date, marked **Today**, and what the
+    Plan expects after it; the lowest day still to come is marked with its amount.
+    """
+    position, periods = report.cash_position, report.activity.periods
+    labels = tuple(bucket.label for bucket in periods)
+
+    def index(when: date) -> int | None:
+        return next((i for i, item in enumerate(periods) if item.start <= when <= item.end), None)
+
+    markers = []
+    lowest = index(position.minimum_date)
+    if lowest is not None:
+        when = position.minimum_date
+        markers.append(
+            ChartMarker(lowest, f"Lowest: {position.minimum.format()} on {when:%b} {when.day}")
+        )
+    today = index(report.as_of)
+    if today is not None and len(periods) > 1:
+        markers.append(ChartMarker(today, "Today"))
+    partial = next((i for i, item in enumerate(periods) if not item.completeness.complete), None)
+    return ChartModel(
+        "plan-cash",
+        "Cash through the plan",
+        LINE,
+        labels,
+        (
+            ChartSeries("close", "Cash at the end", position.period_closes, 1),
+            ChartSeries("low", "Lowest day", position.period_lows, 2),
+        ),
+        currency,
+        tuple(sorted(markers, key=lambda item: item.index)),
+        partial,
+        f"Partial from {labels[partial]} (shaded)" if partial is not None else "",
     )
 
 
