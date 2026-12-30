@@ -10,6 +10,7 @@ view can enter or skip it at any time.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -211,7 +212,7 @@ def test_remind_days_are_stored_only_when_set(book):
 
 
 def test_gnucash_sqlite_remind_days_are_imported(db, gnucash_sqlite_path):
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE schedxactions SET adv_creation=3, adv_notify=8")
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     imported = db.get_scheduled(gnucash_sqlite_path.ids.sched)

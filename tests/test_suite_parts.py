@@ -39,3 +39,8 @@ def test_ci_runs_every_part_and_the_required_check_waits_for_all_of_them():
     required = workflow.split("    name: GTK4 interface\n")[1]
     assert "needs: gui-suite" in required and "if: always()" in required
     assert 'test "${{ needs.gui-suite.result }}" = success' in required
+
+
+def test_windows_ci_saves_its_test_books_off_the_slow_system_disk():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "runner.os == 'Windows' && format('--basetemp={0}/pytest', runner.temp)" in workflow

@@ -21,6 +21,7 @@ import re
 import shutil
 import sys
 import threading
+from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
@@ -290,7 +291,7 @@ def _old_book(directory: Path) -> Path:
 
     fixture = Path(__file__).parent / "fixtures" / "native" / "schema-13.sql"
     book = directory / "old.breadsched"
-    with sqlite3.connect(book) as raw:
+    with closing(sqlite3.connect(book)) as raw, raw:
         raw.executescript(fixture.read_text(encoding="utf-8"))
     return book
 
@@ -7659,7 +7660,7 @@ class TestImportReview:
             handles = {item.description: item.handle for item in checking}
         finally:
             db.close()
-        with sqlite3.connect(source.path) as gnucash:
+        with closing(sqlite3.connect(source.path)) as gnucash, gnucash:
             gnucash.execute(
                 "UPDATE transactions SET description='Rent (edited)' WHERE guid=?",
                 (handles["Rent"],),
@@ -7708,13 +7709,13 @@ class TestImportReview:
         path = tmp_path / "deleted.breadsched"
         cli(["init", str(path)])
         cli(["import", str(path), source.path, "--no-infer"])
-        with sqlite3.connect(source.path) as gnucash:
+        with closing(sqlite3.connect(source.path)) as gnucash, gnucash:
             guid = gnucash.execute(
                 "SELECT guid FROM transactions WHERE description='Rent'"
             ).fetchone()[0]
             gnucash.execute("UPDATE splits SET reconcile_state='y' WHERE tx_guid=?", (guid,))
         cli(["import", str(path), source.path, "--no-infer", "--since", "all"])
-        with sqlite3.connect(source.path) as gnucash:
+        with closing(sqlite3.connect(source.path)) as gnucash, gnucash:
             gnucash.execute("DELETE FROM splits WHERE tx_guid=?", (guid,))
             gnucash.execute("DELETE FROM transactions WHERE guid=?", (guid,))
         cli(["import", str(path), source.path, "--no-infer", "--since", "all"])
@@ -15337,7 +15338,7 @@ class TestNativePrinting:
         document = runtime / "doc" / "9c1e"
         document.mkdir(parents=True)
         book = document / "old.breadsched"
-        with sqlite3.connect(book) as raw:
+        with closing(sqlite3.connect(book)) as raw, raw:
             raw.executescript(fixture.read_text(encoding="utf-8"))
         reported = []
         monkeypatch.setattr(app, "_report", reported.append)

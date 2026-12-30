@@ -5,6 +5,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -482,7 +483,7 @@ class TestSchemaCompatibility:
         db = DbSQLite()
         db.load(str(path))
         db.close()
-        with sqlite3.connect(path) as raw:
+        with closing(sqlite3.connect(path)) as raw, raw:
             raw.execute(
                 "UPDATE metadata SET value=? WHERE key='schema_version'",
                 (json.dumps(version),),
@@ -503,7 +504,7 @@ class TestSchemaCompatibility:
         db = DbSQLite()
         db.load(str(path))
         db.close()
-        with sqlite3.connect(path) as raw:
+        with closing(sqlite3.connect(path)) as raw, raw:
             raw.execute("DROP TABLE schema_migration")
             raw.execute(
                 "CREATE TABLE schema_migration(version INTEGER PRIMARY KEY, applied_at TEXT)"
@@ -544,7 +545,7 @@ class TestSchemaCompatibility:
             db.add_account(Account(name="Fixture Checking", atype=AccountType.BANK), txn)
             db.set_metadata("fixture_marker", "schema-13", txn)
         db.close()
-        with sqlite3.connect(path) as raw:
+        with closing(sqlite3.connect(path)) as raw, raw:
             raw.execute("UPDATE metadata SET value='13' WHERE key='schema_version'")
             raw.execute("DELETE FROM schema_migration")
             raw.execute("INSERT INTO schema_migration(version, applied_at) VALUES (13, 'test')")
@@ -559,7 +560,9 @@ class TestSchemaCompatibility:
         assert stored_schema_version(path) == 13
         assert path.read_bytes() == before
         assert not Path(str(path) + ".pre-migration-v13.bak").exists()
-        DbSQLite().load(str(path))
+        upgraded = DbSQLite()
+        upgraded.load(str(path))
+        upgraded.close()
         assert stored_schema_version(str(path)) == SCHEMA_VERSION
 
     def test_the_stored_schema_of_something_unreadable_is_unknown(self, tmp_path):
@@ -570,7 +573,7 @@ class TestSchemaCompatibility:
         junk.write_text("not a database", encoding="utf-8")
         assert stored_schema_version(junk) is None
         spaced = tmp_path / "a book #1.breadsched"
-        with sqlite3.connect(spaced) as raw:
+        with closing(sqlite3.connect(spaced)) as raw, raw:
             raw.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)")
             raw.execute("INSERT INTO metadata VALUES ('schema_version', '9')")
         assert stored_schema_version(spaced) == 9
@@ -603,7 +606,7 @@ class TestSchemaCompatibility:
 
         backup = tmp_path / "older.breadsched.pre-migration-v13.bak"
         assert backup.exists()
-        with sqlite3.connect(backup) as raw:
+        with closing(sqlite3.connect(backup)) as raw, raw:
             assert raw.execute(
                 "SELECT value FROM metadata WHERE key='schema_version'"
             ).fetchone() == ("13",)
@@ -628,7 +631,7 @@ class TestSchemaCompatibility:
             db.load(str(path))
         assert not db.is_open
 
-        with sqlite3.connect(path) as raw:
+        with closing(sqlite3.connect(path)) as raw, raw:
             assert raw.execute(
                 "SELECT value FROM metadata WHERE key='schema_version'"
             ).fetchone() == ("13",)
@@ -656,7 +659,7 @@ class TestSchemaCompatibility:
         path = tmp_path / "invalid.breadsched"
         self._book_with_schema(path, version)
         if version is None:
-            with sqlite3.connect(path) as raw:
+            with closing(sqlite3.connect(path)) as raw, raw:
                 raw.execute("DELETE FROM metadata WHERE key='schema_version'")
 
         db = DbSQLite()

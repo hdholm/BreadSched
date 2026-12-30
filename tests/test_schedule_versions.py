@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -339,7 +340,7 @@ class TestSchema16:
             "amount_changes": [{"start": "2027-01-01", "amount": "2000"}],
             "seasonal_amounts": [{"month": 12, "amount": "2500"}],
         }
-        with sqlite3.connect(path) as raw:
+        with closing(sqlite3.connect(path)) as raw, raw:
             [(blob,)] = raw.execute("SELECT blob FROM scheduled").fetchall()
             data = {**json.loads(blob), **legacy}
             data.pop("versions", None)
@@ -371,7 +372,7 @@ class TestSchema16:
         finally:
             db.close()
         assert Path(f"{path}.pre-migration-v15.bak").exists()
-        with sqlite3.connect(path) as raw:
+        with closing(sqlite3.connect(path)) as raw, raw:
             [(blob,)] = raw.execute("SELECT blob FROM scheduled").fetchall()
         assert not {"amount_changes", "seasonal_amounts"} & set(json.loads(blob))
 

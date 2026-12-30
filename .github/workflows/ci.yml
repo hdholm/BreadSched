@@ -44,7 +44,7 @@ jobs:
         python: ["3.12", "3.13", "3.14", "3.15"]
         # Windows users run the installer, which carries its own Python (MSYS2's,
         # built and exercised by the windows-installer job). A pip install there is
-        # tested on the newest Python only: each Windows run takes about 20 minutes.
+        # tested on the newest Python only.
         exclude:
           - os: windows-latest
             python: "3.12"
@@ -78,7 +78,12 @@ jobs:
         run: make typecheck-extended
 
       - name: Test core in parallel
-        run: pytest -n auto -m "not gui and not performance" --cov=breadsched --cov-report=term-missing
+        # A Windows runner's own temporary folder is on its slow system disk, where the
+        # books the tests save made this step take 17 minutes instead of 3.
+        run: >-
+          pytest -n auto -m "not gui and not performance"
+          --cov=breadsched --cov-report=term-missing
+          ${{ runner.os == 'Windows' && format('--basetemp={0}/pytest', runner.temp) || '' }}
 
       - name: Run the demo end to end
         run: python examples/demo.py

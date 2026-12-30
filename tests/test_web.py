@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -3734,7 +3735,7 @@ class TestImportReview:
         reconcile_engine.complete(db, reconciliation.handle)
         rent = next(item for item in transactions if item.description == "Rent")
         payroll = next(item for item in transactions if item.description == "Payroll")
-        with sqlite3.connect(source) as gnucash:
+        with closing(sqlite3.connect(source)) as gnucash, gnucash:
             gnucash.execute(
                 "UPDATE transactions SET description='Rent (edited)' WHERE guid=?", (rent.handle,)
             )

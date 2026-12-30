@@ -1,6 +1,7 @@
 """Transaction tags and linked documents, including ones that go missing."""
 
 import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -200,7 +201,7 @@ def test_windows_file_uris_resolve_to_drive_paths(db):
 
 
 def _link_supermarket(path, name, value):
-    with sqlite3.connect(path) as source:
+    with closing(sqlite3.connect(path)) as source, source:
         guid = source.execute(
             "SELECT guid FROM transactions WHERE description = 'Supermarket'"
         ).fetchone()[0]
@@ -244,7 +245,7 @@ def test_reimport_keeps_breadsched_tags_and_attachments(db, gnucash_sqlite_path)
     assert reimported.source_link == "https://example.com/r"
     assert second.transactions_unchanged == first.transactions
 
-    with sqlite3.connect(gnucash_sqlite_path.path) as source:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
         source.execute(
             "UPDATE slots SET string_val=? WHERE obj_guid=? AND name='doclink'",
             ("https://example.com/new", guid),

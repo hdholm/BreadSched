@@ -12,6 +12,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -847,13 +848,13 @@ def test_the_directory_runs_its_schema_only_while_a_table_is_missing(tmp_path, m
         directory.users()
 
     def runs() -> int:
-        with sqlite3.connect(directory.path) as raw:
+        with closing(sqlite3.connect(directory.path)) as raw, raw:
             row = raw.execute("SELECT count FROM failures WHERE key = 'schema'").fetchone()
         return row[0] if row else 0
 
     assert runs() == 1
     # A table gone (an older directory, say) brings the schema back once.
-    with sqlite3.connect(directory.path) as raw:
+    with closing(sqlite3.connect(directory.path)) as raw, raw:
         raw.execute("DROP TABLE recovery_codes")
     directory.users()
     directory.users()
@@ -874,11 +875,11 @@ def test_a_tokens_use_is_written_down_at_most_once_a_minute(tmp_path):
     token = directory.issue_token(directory.host_user(), "Laptop")
 
     def noted() -> str | None:
-        with sqlite3.connect(directory.path) as raw:
+        with closing(sqlite3.connect(directory.path)) as raw, raw:
             return raw.execute("SELECT last_used FROM tokens").fetchone()[0]
 
     def changes(moment) -> int:
-        with sqlite3.connect(directory.path) as raw:
+        with closing(sqlite3.connect(directory.path)) as raw, raw:
             before = raw.execute("PRAGMA data_version").fetchone()[0]
             assert directory.authenticate(token, now=moment) is not None
             return raw.execute("PRAGMA data_version").fetchone()[0] - before
@@ -914,5 +915,6 @@ def test_only_the_owner_moves_the_book_to_gnucash(hosted, tmp_path):
     moved = DbSQLite.create_memory()
     assert import_book(moved, ImportBook(source=str(saved), notify=False)).value is not None
     assert len(list(moved.iter_transactions())) == found.transactions
+    moved.close()
     assert found.transactions == len(list(hosted.db.iter_transactions()))
     assert found.left_out[-1].startswith("In every book:")

@@ -10,6 +10,7 @@ an import can start at the day the source was last imported.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def test_chosen_accounts_take_their_descendants_too(db, source):
 def test_what_is_outside_the_limit_is_neither_refreshed_nor_taken_for_deleted(db, source):
     _run(db, source)
     assert len(_descriptions(db)) == 4
-    with sqlite3.connect(source.path) as raw:
+    with closing(sqlite3.connect(source.path)) as raw, raw:
         raw.execute("UPDATE transactions SET description='Edited' WHERE description='January rent'")
         raw.execute("UPDATE transactions SET description='Changed' WHERE description='March rent'")
         gone = raw.execute(
@@ -135,7 +136,7 @@ def test_an_import_can_start_at_the_day_the_source_was_last_imported(db, source)
     # An upload of the same file under another folder is recognised by its name.
     assert last_import_date(db, path.parent / "uploads" / path.name) == today
 
-    with sqlite3.connect(source.path) as raw:
+    with closing(sqlite3.connect(source.path)) as raw, raw:
         write_transaction(
             raw,
             new_guid(),

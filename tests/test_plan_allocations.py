@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 from breadsched.gen.db.sqlite import SCHEMA_VERSION, DbSQLite
@@ -355,7 +356,7 @@ def test_a_schema_13_book_writes_its_plan_links_as_allocations(tmp_path):
         for item in (matched, posted, plain):
             db.add_transaction(item, txn)
     db.close()
-    with sqlite3.connect(path) as raw:
+    with closing(sqlite3.connect(path)) as raw, raw:
         for (handle,) in raw.execute("SELECT handle FROM txn").fetchall():
             data = json.loads(
                 raw.execute("SELECT blob FROM txn WHERE handle=?", (handle,)).fetchone()[0]
