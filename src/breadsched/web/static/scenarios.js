@@ -173,11 +173,13 @@ const ASSUMPTION_FIELDS = [
 ];
 
 function rateToPercent(value) {
-  return value === null || value === undefined || value === "" ? "" : String(Number(value) * 100);
+  // Rounded so that a binary fraction such as 0.07 * 100 shows as 7.
+  return value === null || value === undefined || value === ""
+    ? "" : String(Number((Number(value) * 100).toFixed(6)));
 }
 
 function percentToRate(value) {
-  return String(value).trim() === "" ? "" : String(Number(value) / 100);
+  return String(value).trim() === "" ? "" : String(Number((Number(value) / 100).toFixed(8)));
 }
 
 function assumptionInputs(assumptions, prefix = "") {
@@ -221,6 +223,47 @@ function readAssumptions(form, prefix = "") {
   const values = new FormData(form);
   return Object.fromEntries(ASSUMPTION_FIELDS.map(([, field]) =>
     [field, percentToRate(values.get(`${prefix}${field}`))]));
+}
+
+// What the projection does when cash runs short (lib/shortfall.py).
+function shortfallInputs(rule, source) {
+  const percent = (label, name, title) => el("label", { title }, label,
+    el("span", { class: "rate-input" },
+      el("input", { type: "number", min: "0", max: "100", step: "0.01",
+        name: `shortfall_${name}`, value: rateToPercent(rule[name]) }),
+      el("span", { class: "muted" }, "%")));
+  return el("fieldset", { class: "shortfall-rule" },
+    el("legend", {}, "When cash runs short"),
+    el("label", { class: "shortfall-switch" },
+      el("input", { type: "checkbox", name: "shortfall_enabled",
+        checked: rule.enabled ? "checked" : null }),
+      " Pause contributions, then sell investments"),
+    el("p", { class: "note" }, "What is still missing shows as Unfunded, a debt at the "
+      + `borrowing rate. Turned off, cash goes below zero instead. Set in ${source}.`),
+    el("div", { class: "assumption-grid" },
+      el("label", { title: "Cash is kept at this amount while there is anything to sell" },
+        "Minimum cash", el("input", { type: "number", min: "0", step: "0.01",
+          name: "shortfall_minimum_cash", value: rule.minimum_cash })),
+      percent("Tax on investment sales", "investment_tax",
+        "The part of each sale from a taxable account that goes in tax"),
+      percent("Tax on retirement withdrawals", "retirement_tax",
+        "The part of each withdrawal from a retirement account that goes in tax"),
+      el("label", { title: "Retirement accounts are not used before this date; blank is never" },
+        "Use retirement accounts from", el("input", { type: "date",
+          name: "shortfall_retirement_from", value: rule.retirement_from || "" })),
+      percent("Borrowing rate", "borrowing_rate",
+        "The yearly rate charged on bills that nothing covers")));
+}
+
+function readShortfall(form) {
+  const values = new FormData(form);
+  return {
+    enabled: values.has("shortfall_enabled"),
+    minimum_cash: values.get("shortfall_minimum_cash") || "0",
+    retirement_from: values.get("shortfall_retirement_from") || null,
+    ...Object.fromEntries(["investment_tax", "retirement_tax", "borrowing_rate"].map((name) =>
+      [name, percentToRate(values.get(`shortfall_${name}`)) || "0"])),
+  };
 }
 
 function accountAssumptionInputs(accounts, assumptions) {

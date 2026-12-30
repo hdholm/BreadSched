@@ -609,6 +609,10 @@ _SERVICE_MESSAGES = {
         "Remove this schedule's scenario overrides before deleting it"
     ),
     "assumptions.rate.out_of_range": "Projection rates must be between -100% and 100%",
+    "assumptions.shortfall.out_of_range": (
+        "The minimum cash cannot be negative; tax on sales must be from 0% to under 100%, and "
+        "the borrowing rate from 0% to 100%"
+    ),
     "assumptions.account.not_found": "A projection-rate account no longer exists",
     "assumptions.account.unsupported": (
         "Account-specific projection rates require an investment or liability account"

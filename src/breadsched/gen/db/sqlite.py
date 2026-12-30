@@ -1278,7 +1278,10 @@ class DbSQLite(ChangeVerification):
         scenario.attach_parent_assumptions(
             parent.effective_assumptions(),
             parent_name=parent.name,
-            assumption_sources=parent.assumption_sources(),
+            assumption_sources={
+                **parent.assumption_sources(),
+                "shortfall": parent.shortfall_source(),
+            },
             account_assumption_sources=parent.account_assumption_sources(),
         )
         # Its dated periods, estimates, drawdowns, and other items too, live.

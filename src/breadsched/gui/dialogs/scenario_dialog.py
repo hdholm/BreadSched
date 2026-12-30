@@ -81,6 +81,7 @@ class SaveScenarioDialog(BoundedWindow):
         target.assumption_overrides = set(self.scenario.assumption_overrides)
         target.account_assumption_overrides = set(self.scenario.account_assumption_overrides)
         target.account_assumption_suppressions = set(self.scenario.account_assumption_suppressions)
+        target.overrides_shortfall = self.scenario.overrides_shortfall
         target.opening_overrides = dict(self.scenario.opening_overrides)
         target.one_offs = list(self.scenario.one_offs)
         target.drawdowns = list(self.scenario.drawdowns)

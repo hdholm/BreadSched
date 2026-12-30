@@ -1,5 +1,9 @@
 // The Projection view, its chart, conservation bridges, and month detail.
 
+function readProjectionAssumptions(form) {
+  return { ...readAssumptions(form, "projection_"), shortfall: readShortfall(form) };
+}
+
 async function showProjection() {
   let data = state.projectionData;
   if (!data) {
@@ -55,7 +59,7 @@ async function showProjection() {
     const payload = {
       handle: scenarioData.handle,
       years: Number(values.get("years")),
-      assumptions: readAssumptions(event.target, "projection_"),
+      assumptions: readProjectionAssumptions(event.target),
     };
     try {
       const compareToken = values.get("compare_handle") || null;
@@ -97,7 +101,7 @@ async function showProjection() {
             state.projectionData = await post("/api/projection/save", {
               handle: scenarioData.handle,
               years: Number(values.get("years")),
-              assumptions: readAssumptions(form, "projection_"),
+              assumptions: readProjectionAssumptions(form),
             });
             say(scenarioData.handle
               ? "Saved scenario projection changes."
@@ -115,8 +119,9 @@ async function showProjection() {
       }, scenariosSaved ? "Manage scenarios…" : "New scenario…")),
     el("h3", {}, "Annual assumptions"),
     assumptionInputs(scenarioData.assumptions, "projection_"),
+    shortfallInputs(scenarioData.assumptions.shortfall, scenarioData.shortfall_source),
     el("p", { class: "note" },
-      "Apply recalculates this draft without saving it. Base saves only its annual assumptions; "
+      "Nothing changes until you choose Apply. Apply recalculates this draft without saving it. Base saves only its annual assumptions; "
       + "saved scenarios also retain their projection horizon."));
 
   const cards = el("div", { class: "cards" },
@@ -126,8 +131,11 @@ async function showProjection() {
         el("div", { class: "label" }, label),
         el("div", { class: "value " + (Number(value) < 0 ? "neg" : "") }, money(value)),
         completenessFlag(data.completeness))),
+    Number(s.ending_unfunded) ? el("div", { class: "card" },
+      el("div", { class: "label" }, "Unfunded at the end"),
+      el("div", { class: "value neg" }, money(s.ending_unfunded))) : null,
     el("div", { class: "card" },
-      el("div", { class: "label" }, "Cash runs out"),
+      el("div", { class: "label" }, s.runs_out_label),
       el("div", { class: "value " + (s.first_shortfall ? "neg" : "") },
         s.first_shortfall || "Never")));
 

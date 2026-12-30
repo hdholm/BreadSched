@@ -119,7 +119,13 @@ def _period_errors(db: DbSQLite, period: AssumptionPeriod) -> tuple[ServiceError
 
 def _assumption_errors(db: DbSQLite, assumptions: Assumptions) -> tuple[ServiceError, ...]:
     values = {field: getattr(assumptions, field) for field in ASSUMPTION_FIELDS}
-    return _rate_errors(db, values, assumptions.per_account)
+    return (
+        *_rate_errors(db, values, assumptions.per_account),
+        *(
+            ServiceError("assumptions.shortfall.out_of_range", (f"shortfall.{name}",))
+            for name in assumptions.shortfall.problems()
+        ),
+    )
 
 
 def _rate_errors(

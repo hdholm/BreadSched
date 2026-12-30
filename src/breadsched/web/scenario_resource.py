@@ -23,10 +23,12 @@ from ..gen.lib import (
     Assumptions,
     Drawdown,
     InvestmentActivityKind,
+    Money,
     PlanningFlowKind,
     Rate,
     Scenario,
     ScheduleGrowthPolicy,
+    ShortfallRule,
 )
 from ..gen.lib.scenario import item_key
 from ..gen.lib.schedule_versions import starting_version
@@ -40,8 +42,10 @@ from ..gen.services import (
     SetInheritedItem,
     SuppressScenarioSchedule,
 )
+from ..gen.services.contracts import ServiceError
 from ..gen.services.schedule_editing import ScenarioChangeView
 from ..gen.services.schedules import RemoveScenarioSchedule
+from ..presentation import service_error_message
 from .controls import input_amount, input_money
 from .schedule_controls import (
     frequency_key,
@@ -93,7 +97,7 @@ def scenario_payload(scenario: Scenario, *, base: bool = False) -> dict:
         "name": "Base scenario" if base else scenario.name,
         "description": "" if base else scenario.description,
         "parent_handle": None if base else scenario.parent_handle,
-        "assumptions": assumptions.serialize(),
+        "assumptions": assumptions_json(assumptions),
         "assumption_sources": scenario.assumption_sources(),
         "account_assumption_sources": scenario.account_assumption_sources(),
         "assumption_overrides": sorted(scenario.assumption_overrides),
@@ -311,6 +315,53 @@ def per_account_rates(
     return per_account
 
 
+def assumptions_json(assumptions: Assumptions) -> dict:
+    """Assumptions as the browser shows and sends them back: money as an amount."""
+    data = assumptions.serialize()
+    data["shortfall"]["minimum_cash"] = str(assumptions.shortfall.minimum_cash.to_decimal())
+    return data
+
+
+def shortfall_from_payload(payload: object, existing: ShortfallRule) -> ShortfallRule:
+    """The rule for months short of cash; what is not given keeps its value."""
+    if payload is None:
+        return existing
+    if not isinstance(payload, dict):
+        raise ValueError("shortfall must be an object")
+    values = existing.serialize()
+    unknown = set(payload) - set(values)
+    if unknown:
+        raise ValueError(f"unknown shortfall setting: {', '.join(sorted(unknown))}")
+    enabled = payload.get("enabled", existing.enabled)
+    if not isinstance(enabled, bool):
+        raise ValueError("shortfall enabled must be true or false")
+
+    def number(name: str) -> Decimal:
+        try:
+            value = Decimal(str(payload[name]).strip() or "0")
+        except InvalidOperation:
+            raise ValueError(f"shortfall {name} must be a number") from None
+        if not value.is_finite():
+            raise ValueError(f"shortfall {name} must be a number")
+        return value
+
+    start = payload.get("retirement_from", values["retirement_from"])
+    rule = ShortfallRule(
+        enabled=enabled,
+        minimum_cash=(
+            Money(number("minimum_cash")) if "minimum_cash" in payload else existing.minimum_cash
+        ),
+        retirement_from=date.fromisoformat(str(start)) if start else None,
+        **{
+            name: Rate(number(name)) if name in payload else getattr(existing, name)
+            for name in ("investment_tax", "retirement_tax", "borrowing_rate")
+        },
+    )
+    if rule.problems():
+        raise ValueError(service_error_message(ServiceError("assumptions.shortfall.out_of_range")))
+    return rule
+
+
 def assumptions_from_payload(
     book: BookApi, payload: object, existing: Assumptions | None = None
 ) -> Assumptions:
@@ -343,6 +394,10 @@ def assumptions_from_payload(
         cash_interest=values["cash_interest"],
         liability_interest=values["liability_interest"],
         per_account=per_account,
+        shortfall=shortfall_from_payload(
+            payload.get("shortfall"),
+            existing.shortfall if existing is not None else ShortfallRule(),
+        ),
     )
 
 

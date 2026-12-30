@@ -86,6 +86,8 @@ from .planning import (
     review_groups,
     runway_comparison_text,
     runway_lines,
+    shortfall_cover_lines,
+    shortfall_rule_text,
 )
 from .schedules import (
     FIXED_INTERVAL_UNITS,
@@ -165,6 +167,8 @@ __all__ = [
     "review_groups",
     "runway_comparison_text",
     "runway_lines",
+    "shortfall_cover_lines",
+    "shortfall_rule_text",
     "sale_text",
     "service_error_codes",
     "service_error_message",

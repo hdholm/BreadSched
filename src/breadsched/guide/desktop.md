@@ -991,6 +991,14 @@ reads **partial**, and its tooltip lists what is left out; Projection, the
 Dashboard, net worth history, and Expense Explorer show the same labels and lists
 (see [Complete, partial, and unavailable values](../USER_GUIDE.md#complete-partial-and-unavailable-values)).
 
+The column beside the Projection chart holds its assumptions, and below them
+[When cash runs short](../USER_GUIDE.md#when-cash-runs-short). Drag a slider for a quick
+change, or type the percentage beside it for an exact one, such as `6.125`; a typed
+value may go past the end of its slider. Change as many as you like, then choose
+**Apply**, or press Enter in any of the fields, to calculate them together. Until then the
+chart, the Plan, and the book stay as they were, and choosing another scenario drops the
+changes. If a value cannot be used, the line above **Apply** says which.
+
 In Projection, **Explain** (on the toolbar, or **Actions → Explain Month…**) opens a
 month: its **How this month reconciles** section
 shows the Cash, Investments, Debts, and Net worth bridges for that month, and
@@ -1011,7 +1019,9 @@ Use **New Scenario** and **Scenarios** in Plan, and **Compare** in Projection. T
 Projection's **Actions → Manage Scenarios…** opens the same scenario manager as
 **Scenarios** in Plan.
 **Save Scenario** in Projection keeps the assumptions shown: in the scenario shown,
-or, for the Base scenario, as a new scenario you name. In Plan, **Add Estimate**,
+or, for the Base scenario, as a new scenario you name. Changes you have not applied are
+included, so you can try values beside Base and keep them as a scenario without
+changing Base. In Plan, **Add Estimate**,
 **Alter**, and **Suppress** (toolbar icons, or **Actions → Add Scenario Estimate…**,
 **Alter Baseline Schedule…**, and **Suppress Baseline Schedule…**) add scenario
 events to the saved scenario chosen; they are greyed out for the Base scenario. To

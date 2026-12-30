@@ -24,6 +24,7 @@ from breadsched.gen.lib import (
     ScenarioSchedule,
     ScheduledSplit,
     ScheduledTransaction,
+    ShortfallRule,
 )
 from breadsched.gen.lib.finance import amortisation_schedule, fv, ipmt, nper, pmt, ppmt, pv
 from breadsched.gen.lib.formula import FormulaError, evaluate, normalise
@@ -313,6 +314,7 @@ class TestLoanSetup:
             name="With a mortgage",
             start=date(2026, 1, 1),
             years=5,
+            assumptions=Assumptions(shortfall=ShortfallRule(enabled=False)),
         )
         result = projection.project(db, scenario)
         assert result.rows[-1].liabilities < result.rows[0].liabilities
@@ -333,6 +335,7 @@ class TestLoanSetup:
                 investment_return="0",
                 cash_interest="0",
                 liability_interest="0.07",
+                shortfall=ShortfallRule(enabled=False),
             ),
         )
 
@@ -397,6 +400,7 @@ class TestLoanEnd:
             investment_return="0",
             cash_interest="0",
             liability_interest="0",
+            shortfall=ShortfallRule(enabled=False),
         )
         scenario = Scenario(name="Flat", start=date(2026, 1, 1), years=years, assumptions=flat)
         return projection.project(db, scenario)

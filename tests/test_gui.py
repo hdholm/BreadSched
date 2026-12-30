@@ -2561,7 +2561,134 @@ class TestProjectionView:
         # income growth is intentionally inert until an income schedule exists.
         view._scales["expense_inflation"].set_value(0.10)
         assert view.wait_for_background()
-        assert view.chart.series[2].values != before
+        assert list(view.chart.series[2].values) == before
+        view.apply_button.emit("clicked")
+        assert view.wait_for_background()
+        assert list(view.chart.series[2].values) != before
+
+    def test_nothing_changes_until_apply(self, app, window, populated_book, monkeypatch):
+        """Several controls change together, and Base is not saved before Apply."""
+        from breadsched.gen.lib import Money, Rate
+        from breadsched.gen.services.assumptions import base_assumptions
+
+        app.open_book(populated_book)
+        window.show_category("projection")
+        view = _projection(window)
+        saved = base_assumptions(app.db).serialize()
+        calculated = []
+        monkeypatch.setattr(view, "recompute", lambda: calculated.append(None))
+        assert not view.apply_button.get_sensitive()
+
+        view._scales["expense_inflation"].set_value(0.04)
+        view._entries["investment_return"].set_text("7.125%")
+        view.years_spin.set_value(3)
+        view.minimum_cash_entry.set_text("2,000")
+        view._entries["investment_tax"].set_text("15")
+        view.retirement_from_entry.set_text("2040-06-01")
+        assert view.apply_button.get_sensitive() and not calculated
+        assert base_assumptions(app.db).serialize() == saved
+        # A change elsewhere redraws the view; what is being edited stays.
+        view._projection_dirty = True
+        view.refresh()
+        calculated.clear()
+        assert view._entries["investment_return"].get_text() == "7.125%"
+        assert view.scenario.years == 10
+
+        view._entries["investment_return"].emit("activate")
+        assert calculated == [None] and not view.apply_button.get_sensitive()
+        applied = base_assumptions(app.db)
+        assert applied.expense_inflation == Rate("0.04")
+        assert applied.investment_return == Rate("0.07125")
+        assert applied.shortfall.minimum_cash == Money(2000)
+        assert applied.shortfall.investment_tax == Rate("0.15")
+        assert applied.shortfall.retirement_from == date(2040, 6, 1)
+        assert view.scenario.years == 3
+
+    def test_a_percentage_can_be_typed_and_follows_its_slider(self, app, window, populated_book):
+        app.open_book(populated_book)
+        window.show_category("projection")
+        view = _projection(window)
+        scale, entry = view._scales["investment_return"], view._entries["investment_return"]
+        scale.set_value(0.08)
+        assert entry.get_text() == "8.00%"
+        entry.set_text("5.5")
+        assert abs(scale.get_value() - 0.055) < 1e-9
+        # Past the slider's end, the typed value is kept and the slider stops there.
+        entry.set_text("22.5%")
+        assert abs(scale.get_value() - 0.15) < 1e-9
+        assert entry.get_text() == "22.5%"
+        assert view._collect().effective_assumptions().investment_return == Decimal("0.225")
+
+    @pytest.mark.parametrize(
+        ("control", "text", "said"),
+        [
+            ("investment_return", "lots", "Investment return: enter a percentage"),
+            ("borrowing_rate", "-4", "borrowing rate from 0% to 100%"),
+            ("minimum", "abc", "Minimum cash: enter an amount"),
+            ("retirement", "someday", "Use retirement accounts from: enter a date"),
+        ],
+    )
+    def test_apply_says_what_cannot_be_used_and_changes_nothing(
+        self, app, window, populated_book, control, text, said
+    ):
+        from breadsched.gen.services.assumptions import base_assumptions
+
+        app.open_book(populated_book)
+        window.show_category("projection")
+        view = _projection(window)
+        saved = base_assumptions(app.db).serialize()
+        entry = {
+            "minimum": view.minimum_cash_entry,
+            "retirement": view.retirement_from_entry,
+        }.get(control) or view._entries[control]
+        entry.set_text(text)
+        view.apply_button.emit("clicked")
+        assert view.apply_note.get_visible() and said in view.apply_note.get_text()
+        assert view.apply_button.get_sensitive()
+        assert base_assumptions(app.db).serialize() == saved
+        entry.set_text("1")
+        assert not view.apply_note.get_visible()
+
+    def test_turning_the_cover_off_puts_its_settings_out_of_reach(
+        self, app, window, populated_book
+    ):
+        app.open_book(populated_book)
+        window.show_category("projection")
+        view = _projection(window)
+        assert view.shortfall_check.get_active() and view.shortfall_box.get_sensitive()
+        view.shortfall_check.set_active(False)
+        assert not view.shortfall_box.get_sensitive()
+        view.apply_button.emit("clicked")
+        assert view.wait_for_background()
+        assert view._result.cover is None
+
+    def test_changes_can_become_a_scenario_without_changing_base(
+        self, app, window, populated_book, monkeypatch
+    ):
+        from breadsched.gen.lib import Rate
+        from breadsched.gen.services.assumptions import base_assumptions
+        from breadsched.gui.dialogs import scenario_dialog
+
+        app.open_book(populated_book)
+        window.show_category("projection")
+        view = _projection(window)
+        saved = base_assumptions(app.db).serialize()
+        dialogs = []
+        monkeypatch.setattr(
+            scenario_dialog.SaveScenarioDialog, "present", lambda self: dialogs.append(self)
+        )
+        view._entries["investment_return"].set_text("3%")
+        view._entries["borrowing_rate"].set_text("20%")
+        view._on_save_clicked(None)
+        [dialog] = dialogs
+        dialog.name_entry.set_text("Careful")
+        dialog._on_save(None)
+        [scenario] = list(app.db.iter_scenarios())
+        effective = scenario.effective_assumptions()
+        assert effective.investment_return == Rate("0.03")
+        assert effective.shortfall.borrowing_rate == Rate("0.20")
+        assert scenario.assumption_overrides == {"investment_return"}
+        assert base_assumptions(app.db).serialize() == saved
 
     def test_hidden_projection_is_only_invalidated_until_viewed(
         self, app, window, populated_book, monkeypatch
@@ -4285,6 +4412,7 @@ class TestProjectionRobustness:
         window.show_category("projection")
         view = _projection(window)
         view.years_spin.set_value(100)
+        view.apply_button.emit("clicked")
         assert view.wait_for_background()
         assert view.years_spin.get_value() == 100
         assert len(view.chart.series[0].values) == 1200
@@ -11480,7 +11608,7 @@ class TestViewActions:
                     "win.projection-export",
                     "win.projection-open-tab",
                 ],
-                [],
+                ["Apply"],
             ),
             (
                 "resolution",
@@ -11494,7 +11622,8 @@ class TestViewActions:
                 ],
                 [],
             ),
-            # The register's own buttons act on the transaction being typed.
+            # The register's own buttons act on the transaction being typed, as the
+            # Projection's Apply acts on the assumptions being changed.
             (
                 "register",
                 [

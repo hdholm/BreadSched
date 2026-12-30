@@ -22,7 +22,7 @@ from ..presentation import (
     runway_comparison_text,
     runway_lines,
 )
-from .scenario_resource import assumptions_from_payload, management_base_scenario
+from .scenario_resource import assumptions_from_payload, assumptions_json, management_base_scenario
 
 if TYPE_CHECKING:
     from .context import Api
@@ -88,7 +88,7 @@ def projection_month_report(book: BookApi, scenario: Scenario, month_index: int)
             "accounts": [account_row(item) for item in detail.liabilities],
         },
         "net_worth": detail.net_worth,
-        "assumptions": detail.assumptions.serialize(),
+        "assumptions": assumptions_json(detail.assumptions),
         "assumption_sources": detail.assumption_sources,
         "events": [event.as_dict() for event in detail.events],
         "escrow_explanations": list(detail.escrow_explanations),
@@ -103,11 +103,8 @@ def _account_names(book: BookApi, result: projection.Projection) -> dict[str, st
         for row in result.rows
         for handle in (*row.ledger.closing_holdings, *row.ledger.closing_liabilities)
     }
-    return {
-        record.account.handle: record.full_name
-        for record in book.accounts()
-        if record.account.handle in handles
-    }
+    names = {record.account.handle: record.full_name for record in book.accounts()}
+    return {handle: names.get(handle, handle) for handle in handles}
 
 
 def projection_report(
@@ -127,8 +124,9 @@ def projection_report(
             "name": scenario.name,
             "parent_handle": None if base else scenario.parent_handle,
             "years": scenario.years,
-            "assumptions": assumptions.serialize(),
+            "assumptions": assumptions_json(assumptions),
             "assumption_sources": scenario.assumption_sources(scenario.start),
+            "shortfall_source": scenario.shortfall_source(),
             "account_assumption_sources": scenario.account_assumption_sources(scenario.start),
             "assumption_overrides": sorted(scenario.assumption_overrides),
         },
@@ -202,7 +200,7 @@ def projection_comparison_report(
             "scenario": {
                 "handle": None if comparison_base else comparison.handle,
                 "name": comparison.name,
-                "assumptions": comparison.effective_assumptions().serialize(),
+                "assumptions": assumptions_json(comparison.effective_assumptions()),
                 "assumption_sources": comparison.assumption_sources(comparison.start),
             },
             "summary": comparison_summary,
@@ -279,13 +277,14 @@ def apply_projection_payload(book: BookApi, scenario: Scenario, payload: dict) -
     scenario.years = years
     previous = scenario.effective_assumptions()
     updated = assumptions_from_payload(
-        book, payload.get("assumptions", previous.serialize()), previous
+        book, payload.get("assumptions", assumptions_json(previous)), previous
     )
     if scenario.inherits_base_assumptions:
         for field in scenario.assumption_sources():
             if getattr(updated, field) != getattr(previous, field):
                 scenario.set_assumption_override(field, getattr(updated, field))
         scenario.assumptions.per_account = dict(updated.per_account)
+        scenario.set_shortfall(updated.shortfall)
     else:
         scenario.assumptions = updated
     return scenario

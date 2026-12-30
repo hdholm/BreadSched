@@ -3670,3 +3670,29 @@ def test_an_asset_account_is_set_to_lose_value(page, served):
     dialog.wait_for(state="detached")
     terms = db.get_account(car.handle).depreciation
     assert (terms.stated_value, terms.valued_on) == (Money("14000.50"), today)
+
+
+def test_projection_changes_wait_for_apply(served, page):
+    """Several settings change together, and none is calculated or kept before Apply."""
+    from breadsched.gen.services.assumptions import base_assumptions
+
+    db, _httpd = served
+    before = base_assumptions(db).serialize()
+    _nav(page, "Projection")
+    page.wait_for_selector("[name=shortfall_minimum_cash]")
+    cards = page.locator(".cards").first
+    shown = cards.inner_text()
+    page.fill("[name=projection_expense_inflation]", "15")
+    page.fill("[name=shortfall_minimum_cash]", "2000")
+    page.fill("[name=shortfall_investment_tax]", "7")
+    page.fill("[name=shortfall_retirement_from]", "2040-06-01")
+    assert cards.inner_text() == shown
+    page.get_by_role("button", name="Apply", exact=True).click()
+    page.wait_for_function("(old) => document.querySelector('.cards').innerText !== old", arg=shown)
+    assert page.input_value("[name=shortfall_investment_tax]") == "7"
+    assert page.input_value("[name=shortfall_minimum_cash]") == "2000.00"
+    assert page.input_value("[name=shortfall_retirement_from]") == "2040-06-01"
+    assert base_assumptions(db).serialize() == before
+    page.get_by_role("button", name="Save Base assumptions").click()
+    page.wait_for_selector("text=Saved Base assumptions in this book.")
+    assert str(base_assumptions(db).shortfall.investment_tax) == "0.07"

@@ -24,7 +24,13 @@ from .completeness import Completeness, Excluded, Policy, combine
 from .goal_projection import GoalMilestone
 from .reimbursement_outlook import ReimbursementOutlook
 
+#: What nothing covered, as a debt beside the household's own. It stands where an
+#: account's handle does, so it is also the name every list of balances shows.
+UNFUNDED = "Unfunded"
+
 __all__ = [
+    "UNFUNDED",
+    "ShortfallCover",
     "projection_balances_chart",
     "projection_chart",
     "projection_events",
@@ -182,6 +188,29 @@ class MonthLedger:
 
 
 @dataclass(slots=True)
+class ShortfallCover:
+    """When and how a projection covered months that cash alone could not.
+
+    Every date is the first month of its kind, or None when it never happened."""
+
+    paused_from: date | None = None
+    sales_from: date | None = None
+    unfunded_from: date | None = None
+    #: What took the most cash in the first short month, largest first.
+    largest_payments: tuple[tuple[str, Money], ...] = ()
+    sold: Money = field(default_factory=lambda: Money(0))
+    tax: Money = field(default_factory=lambda: Money(0))
+    #: Something was sold from an account whose tax rate is still zero.
+    untaxed: bool = False
+    #: What retirement accounts held, unusable for want of a date, when money ran out.
+    retirement_held: Money = field(default_factory=lambda: Money(0))
+
+    @property
+    def needed(self) -> bool:
+        return any((self.paused_from, self.sales_from, self.unfunded_from))
+
+
+@dataclass(slots=True)
 class MonthRow:
     """One month of the forecast."""
 
@@ -229,8 +258,13 @@ class MonthRow:
         return f"{self.month:%b %Y}"
 
     @property
+    def unfunded(self) -> Money:
+        """What neither cash nor investments covered, with what it has cost since."""
+        return self.ledger.closing_liabilities.get(UNFUNDED, Money(0))
+
+    @property
     def is_shortfall(self) -> bool:
-        return self.cash_close < 0
+        return self.cash_close < 0 or self.unfunded > 0
 
     def as_dict(self) -> dict[str, object]:
         """Flat mapping for CSV and JSON output.  Slots means no ``__dict__``."""
@@ -254,6 +288,7 @@ class MonthRow:
             "liabilities",
         ):
             data[name] = getattr(self, name)
+        data["unfunded"] = self.unfunded
         data["depreciation"] = self.depreciation
         data["goals_set_aside"] = self.goals_set_aside
         data["goals_held"] = self.goals_held
@@ -348,6 +383,8 @@ class Projection:
     loans: dict[str, str] = field(default_factory=dict)
     #: When each account's scenario withdrawals start, in date order.
     withdrawals: list[tuple[str, date]] = field(default_factory=list)
+    #: How short months were covered; None when the scenario leaves them short.
+    cover: ShortfallCover | None = None
 
     @property
     def completeness(self) -> Completeness:
@@ -427,14 +464,20 @@ class Projection:
             lowest_month=lowest.month if lowest is not None else None,
             first_goal_shortfall=goal_shortfall.month if goal_shortfall is not None else None,
             depletions=tuple(self.depletions),
+            cover=self.cover,
         )
 
     def first_shortfall(self) -> MonthRow | None:
-        """The month the current account first goes negative, if it ever does."""
+        """The first month with bills that neither cash nor what covers it can pay."""
         for row in self.rows:
             if row.is_shortfall:
                 return row
         return None
+
+    @property
+    def runs_out_label(self) -> str:
+        """What runs out in ``first_shortfall``: all the money, or only the cash."""
+        return "Cash runs out" if self.cover is None else "Money runs out"
 
     def total(self, attribute: str) -> Money:
         result = Money(0)
@@ -461,6 +504,8 @@ class Projection:
             "total_growth": self.total("investment_growth"),
             "total_depreciation": self.total("depreciation"),
             "first_shortfall": shortfall.label if shortfall else None,
+            "runs_out_label": self.runs_out_label,
+            "ending_unfunded": self.rows[-1].unfunded if self.rows else Money(0),
             "ending_goals_set_aside": self.rows[-1].goals_set_aside if self.rows else Money(0),
             "first_goal_shortfall": (
                 goal_shortfall.label
@@ -489,6 +534,8 @@ class CashRunway:
     first_goal_shortfall: date | None
     #: (account name, date) for each drawdown account that ran out.
     depletions: tuple[tuple[str, date], ...] = ()
+    #: How months short of cash were covered, unless the scenario leaves them short.
+    cover: ShortfallCover | None = None
 
     @property
     def lasts(self) -> bool:
@@ -504,6 +551,9 @@ class CashRunway:
             "lowest_month": self.lowest_month,
             "first_goal_shortfall": self.first_goal_shortfall,
             "depletions": [{"account": name, "date": when} for name, when in self.depletions],
+            "covered": self.cover is not None,
+            "contributions_paused_from": self.cover.paused_from if self.cover else None,
+            "investments_cover_from": self.cover.sales_from if self.cover else None,
         }
 
 
@@ -545,7 +595,8 @@ _NAMED_EVENTS = 5
 
 def projection_events(result: Projection) -> list[tuple[int, str]]:
     """What changes the household's course, by row: a loan paid off, a savings goal's
-    date, an account's withdrawals starting, and an account running out."""
+    date, an account's withdrawals starting, an account running out, and contributions
+    pausing or investments starting to pay bills because cash is short."""
     rows = result.rows
     found: list[tuple[int, str]] = []
     for handle, name in result.loans.items():
@@ -561,7 +612,13 @@ def projection_events(result: Projection) -> list[tuple[int, str]]:
         for item in result.goal_milestones
         if item.month_index is not None
     )
-    for dated, what in ((result.withdrawals, "withdrawals start"), (result.depletions, "runs out")):
+    cover = result.cover or ShortfallCover()
+    for dated, what in (
+        (result.withdrawals, "withdrawals start"),
+        (result.depletions, "runs out"),
+        ([("Contributions", cover.paused_from)] if cover.paused_from else [], "pause"),
+        ([("Investments", cover.sales_from)] if cover.sales_from else [], "start paying bills"),
+    ):
         for name, when in dated:
             index = next(
                 (
@@ -603,6 +660,11 @@ def projection_chart(
         ChartSeries("cash", "Cash", tuple(row.cash_close for row in rows), 1),
         ChartSeries("investments", "Investments", invested, 2),
         *([ChartSeries("other_assets", "Other assets", other, 5)] if any(other) else []),
+        *(
+            [ChartSeries("unfunded", UNFUNDED, tuple(-row.unfunded for row in rows), 8)]
+            if any(row.unfunded for row in rows)
+            else []
+        ),
         ChartSeries("net_worth", "Net worth", tuple(row.net_worth for row in rows), 3),
     ]
     if comparison is not None:
@@ -620,7 +682,8 @@ def projection_chart(
     markers = []
     shortfall = result.first_shortfall()
     if shortfall is not None:
-        markers.append(ChartMarker(shortfall.index, f"First shortfall: {shortfall.label}"))
+        what = "First shortfall" if result.cover is None else result.runs_out_label
+        markers.append(ChartMarker(shortfall.index, f"{what}: {shortfall.label}"))
     goal_shortfall = result.first_goal_shortfall()
     if goal_shortfall is not None and (shortfall is None or goal_shortfall.index < shortfall.index):
         markers.append(
@@ -682,14 +745,19 @@ def projection_balances_chart(
             )
             for handle, balance in balances.items():
                 key = f"{kind}:{handle}"
-                labels[key] = names.get(handle, handle) + (" (debt)" if kind == "debt" else "")
+                debt = kind == "debt" and handle != UNFUNDED
+                labels[key] = names.get(handle, handle) + (" (debt)" if debt else "")
                 columns.setdefault(key, [Money(0)] * len(rows))[position] = balance * sign
     largest = {
         key: max((abs(value) for value in values), default=Money(0))
         for key, values in columns.items()
     }
     accounts = [key for key in columns if key != "cash" and largest[key]]
-    ranked = sorted(accounts, key=lambda key: (-largest[key], labels[key].casefold()))
+    # What is unfunded is always named, in the colour it has in ``projection_chart``.
+    unfunded = f"debt:{UNFUNDED}"
+    ranked = sorted(
+        accounts, key=lambda key: (key != unfunded, -largest[key], labels[key].casefold())
+    )
     named = set(ranked if len(ranked) <= _NAMED_BALANCES else ranked[: _NAMED_BALANCES - 1])
     # Cash first, then investments, then debts, each largest first.
     order = [
@@ -697,9 +765,11 @@ def projection_balances_chart(
         *(key for key in ranked if key in named and key.startswith("holding:")),
         *(key for key in ranked if key in named and key.startswith("debt:")),
     ]
+    slots = {
+        key: slot for slot, key in enumerate((key for key in order if key != unfunded), start=1)
+    }
     series = [
-        ChartSeries(key, labels[key], tuple(columns[key]), slot)
-        for slot, key in enumerate(order, start=1)
+        ChartSeries(key, labels[key], tuple(columns[key]), slots.get(key, 8)) for key in order
     ]
     rest = [key for key in ranked if key not in named]
     if rest:
@@ -711,7 +781,7 @@ def projection_balances_chart(
                     sum((columns[key][position] for key in rest), Money(0))
                     for position in range(len(rows))
                 ),
-                _NAMED_BALANCES + 1,
+                len(slots) + 1,
             )
         )
     for position, row in enumerate(rows):

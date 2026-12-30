@@ -16,6 +16,7 @@ from breadsched.gen.lib import (
     Scenario,
     ScheduledSplit,
     ScheduledTransaction,
+    ShortfallRule,
     Transaction,
 )
 from breadsched.presentation import projection_notes, runway_comparison_text, runway_lines
@@ -43,6 +44,8 @@ def _spend(db, book, monthly: str) -> None:
 def _scenario(name: str = "Base", *drawdowns: Drawdown) -> Scenario:
     scenario = Scenario(name=name, start=START, years=1, assumptions=flat())
     scenario.drawdowns = list(drawdowns)
+    # Cash alone: how shortfalls are covered is test_projection_shortfall's.
+    scenario.assumptions.shortfall = ShortfallRule(enabled=False)
     return scenario
 
 
@@ -184,7 +187,8 @@ def test_year_end_balances_stack_each_account_and_sum_to_net_worth(db, nest_egg)
             Transaction.simple(date(2025, 12, 5), "Dinner", book.groceries, book.card, "250"),
             txn,
         )
-    scenario = Scenario(name="Two years", start=START, years=2, assumptions=flat())
+    scenario = _scenario("Two years")
+    scenario.years = 2
     result = projection.project(db, scenario)
     names = projected_account_names(db, result)
     assert names[book.ira] == "Assets:IRA"

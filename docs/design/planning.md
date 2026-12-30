@@ -729,6 +729,42 @@ service because Base is book metadata rather than a saved scenario record.
 
 Reporting periods aggregate projection state but do not drive it.
 
+### Months short of cash
+
+`Assumptions.shortfall` is a `lib.shortfall.ShortfallRule`: whether months short of cash
+are covered, the minimum cash, a tax rate for each kind of account sold from, the date
+retirement accounts may be used, and the borrowing rate. It is on by default and stored
+with the Base assumptions and with each scenario. A scenario inherits it whole:
+`Scenario.set_shortfall` marks it the scenario's own (`overrides_shortfall`) only while
+it differs from the parent's, and the scenario then stores it. It is not in
+`assumption_overrides`, whose unknown names an older version refuses to load; an older
+version ignores the rule and drops it on saving, so there is no schema change.
+
+`_ProjectionRun._run_month` plays a month, and only when it ends below the minimum
+(or anything is unfunded) covers it. If a contribution could be paused
+(`engine.shortfall.pausable`: every leg takes from spendable cash or adds to an
+investment account, so never a paycheck's), the run goes back to the state it copied at the
+start of the month and plays it again without them. Replaying keeps the interest and
+drawdowns of the days after a skipped contribution right, which undoing it at the month's
+end would not. `_cover_shortfall` then sells on the month's last day, in `sale_order`
+(taxable before retirement, each largest first), grossed up for tax and never more than
+is held. Each sale is an ordinary two-legged placeholder event, so classification,
+shares, and month detail need no special case; its tax is an expense. What is left goes
+into `debts["Unfunded"]`, a liability that has no account, accrues at the borrowing rate, and
+is repaid from cash above the minimum. So every reconciliation, bridge, and balances
+chart includes it as a debt. Cash is allowed below zero between two dates of one month,
+and earns nothing there, as only the month's end decides whether it is short.
+
+A month that is over is never covered, as the ledger says what happened, and neither
+is a `flat` run, so the Plan shows the shortfall itself. `Projection.cover`
+(`ShortfallCover`, `None` when the rule is off) carries the first month of each step,
+the totals, and the first short month's largest payments;
+`presentation.shortfall_cover_lines` words them for every interface.
+
+GTK's Projection controls edit nothing until **Apply** (`ProjectionView._apply`): a
+refresh keeps what is waiting, `_collect` returns a detached scenario, and a percentage's
+text, not its slider, is the value, so one outside the slider's range is not cut back.
+
 Schedule growth is explicit enough to be explainable. The current model supports
 `auto`, `none`, `income`, and `inflation`; `auto` is a compatibility/default policy,
 not an excuse to hide ambiguous economics. A formula schedule's formula legs never

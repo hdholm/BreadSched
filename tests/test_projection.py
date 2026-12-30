@@ -20,6 +20,7 @@ from breadsched.gen.lib import (
     ScheduledTransaction,
     ScheduledVersion,
     ScheduleGrowthPolicy,
+    ShortfallRule,
     Transaction,
 )
 
@@ -195,6 +196,7 @@ class TestScheduleDriven:
         )
         # Zero the brokerage's own 7% so this test measures routing, not growth.
         scenario.assumptions.per_account[book.brokerage] = Decimal("0")
+        scenario.assumptions.shortfall = ShortfallRule(enabled=False)
         result = projection.project(db, scenario)
         assert result.rows[0].expense == Money(0)
         assert result.rows[0].contributions == Money("500.00")
