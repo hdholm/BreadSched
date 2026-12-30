@@ -30,6 +30,7 @@ from gnucash_fixtures import (
     write_transaction,
 )
 from private_display import start_private_display
+from suite_parts import names_in_part
 
 from breadsched.gen.db.sqlite import DbSQLite
 from breadsched.gen.lib import (
@@ -798,7 +799,19 @@ def gnucash_xml_path(tmp_path):
 NETWORK_TESTS = os.environ.get("BREADSCHED_NETWORK_TESTS") == "1"
 
 
+@pytest.hookimpl(wrapper=True)
 def pytest_collection_modifyitems(config, items):
+    _skip_network_tests(items)
+    # Split last, once -m and -k have chosen what this command runs.
+    yield
+    part = os.environ.get("BREADSCHED_TEST_PART")
+    if part:
+        kept = names_in_part([item.nodeid for item in items], part)
+        config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in kept])
+        items[:] = [item for item in items if item.nodeid in kept]
+
+
+def _skip_network_tests(items):
     if NETWORK_TESTS:
         return
     skip = pytest.mark.skip(

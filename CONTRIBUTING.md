@@ -163,7 +163,7 @@ embedding personal financial information.
 Core tests may run concurrently under pytest-xdist. Tests must therefore use
 pytest-provided temporary paths or other worker-local resources and must not assume
 exclusive ownership of fixed ports, filenames, environment state, or process-global
-mutable objects. GTK runtime tests also run in two xdist workers in CI (`make
+mutable objects. GTK runtime tests also run in four xdist workers in CI (`make
 test-gui-parallel`, under a session bus). Each test's application gets an identity
 that includes its worker, its own settings directory, and its own book, so keep new
 GTK tests free of process-global widget state; `make test-gui` remains the serial
@@ -172,9 +172,13 @@ pytest process and copied for each test (importing it for every test was most of
 GTK suite's time); a test that also asks for `gnucash_sqlite_path` gets a book
 imported from that file, so the import source the book remembers is its own. Prefer
 `populated_book`, or a small book the test builds, to a fresh import. The GTK CI job
-runs the GTK tests serially and in two workers, then the rest of the suite with a
+runs the GTK tests serially and in four workers, and the rest of the suite with a
 display present (`pytest -m "not gui and not performance" -n auto`), so a GTK test
-is never run a third time. Every test run, including a plain `pytest` or
+is never run a third time. Its serial run is four jobs, each a quarter of the tests
+(`BREADSCHED_TEST_PART=2/4`), because a process keeps the windows it built
+and slows with each one. To repeat a failure, run the same part
+with the seed the job printed (`--randomly-seed=N`). The **GTK4 interface**
+check passes only when all of these jobs do. Every test run, including a plain `pytest` or
 `pytest -n auto`, puts the windows on a private virtual X display when `Xvfb` is
 installed (`xvfb` on Debian and Ubuntu, `xorg-x11-server-Xvfb` on Fedora): each
 pytest process starts its own server before GTK loads (`tests/private_display.py`)

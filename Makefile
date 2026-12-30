@@ -31,7 +31,7 @@ test-gui:
 
 # Bounded GTK concurrency; test-gui stays the serial diagnostic path.
 test-gui-parallel:
-	$(GUI_DISPLAY) pytest -m gui -n 2
+	$(GUI_DISPLAY) pytest -m gui -n 4
 
 # Deterministic order, for bisecting a failure found by the randomised run.
 test-ordered:

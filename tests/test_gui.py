@@ -211,7 +211,7 @@ class TestApplicationIdentity:
             encoding="utf-8"
         )
         assert "xvfb-run -a .venv/bin/pytest -m gui -v" in workflow
-        assert "dbus-run-session -- xvfb-run -a .venv/bin/pytest -m gui -n 2" in workflow
+        assert "dbus-run-session -- xvfb-run -a .venv/bin/pytest -m gui -n 4" in workflow
         # The rest of the suite runs with a display too, without a third GTK run.
         assert 'xvfb-run -a .venv/bin/pytest -m "not gui and not performance" -n auto' in workflow
         assert "run: xvfb-run -a .venv/bin/pytest\n" not in workflow
