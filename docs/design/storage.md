@@ -13,12 +13,12 @@ release workflow compares the installed wheel's line with
 carry a stale schema window. Book
 verification includes the same application and schema details in its human and JSON
 diagnostics. The integer data-format/schema version determines whether a
-native book can be opened or must be migrated; it is currently 16. A behavior-only
+native book can be opened or must be migrated; it is currently 17. A behavior-only
 release changes only the application version. A persistent representation change
 increments the data-format version and supplies an explicit migration.
 
-SQLite is the native persistence engine. The application writes schema 16 and
-migrates schemas 13, 14, and 15 before decoding primary objects. The 13→14 step writes each
+SQLite is the native persistence engine. The application writes schema 17 and
+migrates schemas 13 through 16 before decoding primary objects. The 13→14 step writes each
 whole-transaction plan link as split allocations: a transaction linked to an
 occurrence (by `planned_occurrence`, or posted from a schedule) gains
 `plan_allocations` on its plan legs, in full, with its planned date and amount. The
@@ -43,6 +43,11 @@ rewrites each schedule, and each scenario's own `schedule_overrides`, with
 `versions_from_legacy`, drops those keys, reads every rewritten schedule back, and
 checks that no schedule or scenario was added or lost. A release that writes schema
 15 cannot read `versions`, so the version rises.
+
+The 16→17 step lets a split be allocated to a savings goal (an allocation whose
+occurrence is `goal:<handle>`) and a goal name what it is for (`purchase_account`,
+written only when set). It rewrites no row: the version is the change of representation, because a release that writes
+schema 16 would keep the allocations but count the money as still set aside.
 
 An explicit sequential registry (`gen.db.migrations`), a durable migration ledger, a
 transactional runner, and a verified pre-migration backup make that boundary

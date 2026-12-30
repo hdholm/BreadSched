@@ -30,6 +30,7 @@ from ..lib.account import Account, AccountClass
 from ..lib.formula import FormulaError
 from ..lib.money import Money, money_sum
 from ..lib.recurrence import PeriodType, Recurrence
+from ..lib.savings_goal import goal_handle
 from ..lib.scenario import Scenario, ScenarioSchedule
 from ..lib.scheduled import ScheduledTransaction
 from .conversion import ReportingConverter
@@ -699,13 +700,16 @@ def _take_matched(
     now: int,
 ) -> None:
     """Move matched amounts to what they were matched to: a scheduled payment, which no
-    estimate counts, or one estimate, whichever period it was paid in."""
+    estimate counts, a savings goal, likewise, or one estimate, whichever period it was
+    paid in."""
     payments = {item.handle for item in db.iter_scheduled() if not item.placeholder}
+    goals = {goal.handle for goal in db.iter_savings_goals()}
     for key, parts in occurrence_actuals(db).items():
         legs = by_key.get(key)
         if legs is None:
             handle = key.split(":", 2)[1] if key.startswith("scheduled:") else ""
-            if handle not in payments and handle not in estimates:
+            # What a savings goal paid for is no estimate's spending either.
+            if handle not in payments and handle not in estimates and goal_handle(key) not in goals:
                 # A schedule since deleted, or one the scenario replaced: what was
                 # spent still counts against the category's own estimate.
                 continue

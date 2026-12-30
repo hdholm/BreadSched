@@ -17,6 +17,16 @@ GitHub releases.
 - **Expense Explorer and Budget Jars open from Reports in the browser.** Both failed with
   an error unless the Expense Explorer was opened from the Plan first. **From** and
   **Through** are now months, as in the Plan.
+This version upgrades a book to native schema 17, after writing a verified backup beside
+it. Older versions cannot open the upgraded book.
+
+- **Match a payment to a savings goal** to spend from its jar. The jar holds what was
+  saved less what was spent, so Available does not drop twice for the same purchase, and
+  what a goal paid for counts as planned in the Plan up to the goal's target. It leaves
+  estimates in the same category alone. Match from the payment, or with **Payments…**
+  beside the goal, on the desktop and in the browser. See **Spending a goal** in the User
+  Guide.
+- **A savings goal can say what it is for**, so payments there suggest it.
 - **The Plan spreads estimates over the periods they cover.** An estimate of 300 every
   three months is 100 in each month's column instead of 300 in one month and nothing in
   the next two, so each month's variance says whether that month ran ahead or behind.

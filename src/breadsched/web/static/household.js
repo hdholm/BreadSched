@@ -6,6 +6,17 @@ async function showGoals() {
   const showClosed = state.goalsShowClosed ? "?closed=1" : "";
   const data = await get(`/api/savings-goals${showClosed}`);
   const refresh = async () => { current = "Savings Goals"; await render(); };
+  // Never closed by itself: another bill may be coming. Offered once the target is spent.
+  const offerClose = async (goal) => {
+    const now = (await get("/api/savings-goals")).goals.find((item) => item.handle === goal.handle);
+    if (goal.status !== "spent" && now?.status === "spent"
+        && window.confirm(`All of ${goal.name}'s target is spent. Close the goal? `
+          + "Keep it open if another bill is coming.")) {
+      await post("/api/savings-goal/close", { handle:goal.handle });
+      say(`Closed ${goal.name}.`);
+    }
+    await refresh();
+  };
   const run = (action) => async () => {
     try { await action(); } catch (error) { say(error.message, "error"); }
   };
@@ -17,6 +28,9 @@ async function showGoals() {
   const start = el("input", { name:"start_date", type:"date", value:today });
   const by = el("input", { name:"target_date", type:"date" });
   const description = el("input", { name:"description", placeholder:"Optional" });
+  // What the money is for: a payment there suggests the goal when it is matched.
+  const spentOn = el("select", { name:"for_account" }, el("option", { value:"" }, "(not said)"),
+    ...(data.purchase_accounts || []).map((item) => el("option", { value:item.handle }, item.name)));
   let editing = null;
   const saveButton = el("button", { class:"action primary", type:"submit" }, "Add goal");
   const form = el("form", { class:"entry goal-form", onsubmit:(event) => {
@@ -24,14 +38,16 @@ async function showGoals() {
     run(async () => {
       const saved = await post("/api/savings-goal/save", {
         handle:editing, name:name.value, account:account.value, target_amount:target.value,
-        start_date:start.value, target_date:by.value, description:description.value });
+        start_date:start.value, target_date:by.value, description:description.value,
+        purchase_account:spentOn.value });
       say(`Saved ${saved.name}.`);
       await refresh();
     })();
   } },
     el("label", {}, "Name", name), el("label", {}, "Held in", account),
     el("label", {}, "Target amount", target), el("label", {}, "Start saving", start),
-    el("label", {}, "Target date", by), el("label", {}, "Description", description),
+    el("label", {}, "Target date", by), el("label", {}, "For", spentOn),
+    el("label", {}, "Description", description),
     saveButton);
   // Goals apply to every scenario unless one changes them; Edit picks the goal.
   const overrideGoal = el("strong", {}, "");
@@ -77,18 +93,19 @@ async function showGoals() {
       el("td", {}, goal.name), el("td", {}, goal.account_name), el("td", {}, goal.target_date),
       el("td", { class:"num" }, money(goal.target)),
       el("td", { class:"num" }, money(goal.set_aside)),
+      el("td", { class:"num" }, money(goal.spent)),
       el("td", { class:"num" }, money(goal.remaining)),
       el("td", {}, goal.status_text),
       el("td", { class:"goal-changes" },
         (goal.overrides || []).map((item) => item.text).join("; ") || "—"),
-      el("td", {},
+      el("td", { class:"goal-actions" },
         el("button", { class:"action", type:"button", onclick:() => {
           editing = goal.handle;
           overrideGoal.textContent = goal.name;
           overrideForm.hidden = !data.scenarios.length;
           name.value = goal.name; account.value = goal.account;
           target.value = goal.target; start.value = goal.start_date; by.value = goal.target_date;
-          description.value = goal.description;
+          description.value = goal.description; spentOn.value = goal.purchase_account || "";
           saveButton.textContent = "Save changes";
           name.focus();
         } }, "Edit"),
@@ -104,8 +121,14 @@ async function showGoals() {
           say(`${closed ? "Reopened" : "Closed"} ${goal.name}.`);
           await refresh();
         }) }, closed ? "Reopen" : "Close"),
+        el("button", { class:"action", type:"button",
+          title:"Match the payments that spent this goal's money",
+          onclick:() => openOccurrenceMatch(`goal:${goal.handle}`, () => offerClose(goal)) }, "Payments…"),
         el("button", { class:"action destructive", type:"button", onclick:run(async () => {
-          if (!window.confirm(`Delete ${goal.name}? No transaction is changed.`)) return;
+          const kept = !goal.payments ? "No transaction is changed."
+            : `${goal.payments} payment${goal.payments === 1 ? "" : "s"} matched to it will be `
+              + "left to match again; no transaction is removed.";
+          if (!window.confirm(`Delete ${goal.name}? ${kept}`)) return;
           await post("/api/savings-goal/delete", { handle:goal.handle });
           say(`Deleted ${goal.name}.`);
           await refresh();
@@ -123,13 +146,14 @@ async function showGoals() {
       "From its start date, each income received sets aside a share of what a goal still "
       + "needs, so the whole target is set aside by its target date. Extra money you "
       + "add to its jar is set aside in full. What the jar holds is kept out of the Dashboard's "
-      + "Available, as a bill's jar is; nothing is spent on the target date. Close a goal to release "
-      + "its money."),
+      + "Available, as a bill's jar is; nothing is spent on the target date. Match a payment to the "
+      + "goal to spend from its jar, and close the goal to release what is left."),
     el("div", { class:"panel panel-pad-16" }, el("h2", {}, "Savings goals"),
       el("label", {}, toggle, " Show closed goals"),
       data.goals.length
         ? table(["Goal", "Held in", "Target date", { label:"Target", num:true },
-          { label:"In the jar", num:true }, { label:"Remaining", num:true }, "Status",
+          { label:"In the jar", num:true }, { label:"Spent", num:true },
+          { label:"Still to save", num:true }, "Status",
           "Scenario changes", ""], rows)
         : el("p", { class:"note" }, "No savings goals yet."),
       totals ? el("p", { class:"note" }, totals) : null,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from calendar import monthrange
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from ..db.sqlite import DbSQLite
@@ -70,27 +70,34 @@ class PlanGoalMilestone:
     overridden: bool
     #: Set aside so far (on the Plan's today) toward this scenario's target.
     set_aside: Money
+    #: Spent from it so far: the payments matched to it.
+    spent: Money = field(default_factory=lambda: Money(0))
 
     @property
     def remaining(self) -> Money:
-        return self.target - self.set_aside
+        """Still to save."""
+        return max(Money(0), self.target - self.set_aside - self.spent)
 
 
 def plan_goal_milestones(
     db: DbSQLite, scenario: Scenario, start: date, end: date, today: date
 ) -> tuple[PlanGoalMilestone, ...]:
     """Pinned goals (with this scenario's changes) reaching their target date in range."""
-    return tuple(
-        PlanGoalMilestone(
-            goal,
-            goal.target_amount,
-            goal.target_date,
-            overridden,
-            goal_progress(db, goal, today).set_aside,
-        )
-        for goal, overridden in effective_goals(db, scenario, today)
-        if start <= goal.target_date <= end
-    )
+    found = []
+    for goal, overridden in effective_goals(db, scenario, today):
+        if start <= goal.target_date <= end:
+            progress = goal_progress(db, goal, today)
+            found.append(
+                PlanGoalMilestone(
+                    goal,
+                    goal.target_amount,
+                    goal.target_date,
+                    overridden,
+                    progress.set_aside,
+                    progress.spent,
+                )
+            )
+    return tuple(found)
 
 
 @dataclass(frozen=True, slots=True)

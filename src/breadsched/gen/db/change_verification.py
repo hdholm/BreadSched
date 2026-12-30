@@ -252,6 +252,15 @@ class ChangeVerification(DbBase):
                         handle,
                     )
                 )
+            if goal.purchase_account and self.get_account(goal.purchase_account) is None:
+                issues.append(
+                    BookIssue(
+                        "savings_goal.missing_account",
+                        f"savings goal {goal.name!r} is for missing account "
+                        f"{goal.purchase_account}",
+                        handle,
+                    )
+                )
 
         elif table == "reconciliation":
             issues.extend(self._verify_reconciliation_references(Reconciliation.from_dict(data)))
@@ -586,7 +595,7 @@ class ChangeVerification(DbBase):
                         )
                     )
             for goal in self.iter_savings_goals():
-                if goal.account == handle:
+                if handle in (goal.account, goal.purchase_account):
                     issues.append(
                         BookIssue(
                             "savings_goal.missing_account",

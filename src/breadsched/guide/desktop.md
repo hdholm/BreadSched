@@ -1047,13 +1047,19 @@ again. See
 ## Savings goals
 
 Choose **Savings Goals…** in the menus. Each goal shows its account, target date,
-target, what is set aside, what remains, and its status. To add a goal, fill in the
+target, what is in the jar, what has been spent, what is still to save, and its status.
+To add a goal, fill in the
 name, the account that holds the money, the target amount, the date to start saving,
-and the target date, then choose **Add goal**. **Edit** loads a goal into the form;
+and the target date, and choose what the money is **For** if you know, then choose
+**Add goal**. **Edit** loads a goal into the form;
 save it with **Save changes**. With a goal loaded, **Add to jar** sets extra
-money aside on the date you enter. **Close** releases a goal's money (for example
-after the purchase), **Reopen** undoes that, and **Delete** removes the goal; Edit →
-Undo restores it. **Show closed goals** includes closed goals in the list. On the
+money aside on the date you enter. **Payments…** opens **Match to Plan** on the payments that
+spent the goal's money, or could have: check each one that did. You can also match a
+payment from its own row in the register, or in Review, where goals are listed after
+the planned items ([Spending a goal](../USER_GUIDE.md#spending-a-goal)). **Close**
+releases what is left in the jar; when a payment uses up the target, the window offers
+to close it. **Reopen** undoes that, and **Delete** removes the goal and leaves its
+payments to match again; Edit → Undo restores both. **Show closed goals** includes closed goals in the list. On the
 Dashboard, the **Savings goals** table lists each open goal; activate a row to open
 this window.
 

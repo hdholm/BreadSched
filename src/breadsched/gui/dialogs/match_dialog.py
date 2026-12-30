@@ -21,6 +21,7 @@ from ...api.local import book_server
 from ...gen.lib.money import Money
 from ...gen.services.plan_matching import (
     AllocateSplit,
+    CandidateOccurrence,
     CandidateSplit,
     MatchingLeg,
     OccurrenceMatching,
@@ -98,9 +99,28 @@ class OccurrenceMatchWindow(_MatchWindow):
             if view.period_end is not None
             else shown_date(view.planned_date)
         )
+        state = " · closed" if view.closed else ""
+        self.close_button.set_visible(view.jar is None)
+        self._clear()
+        if view.jar is not None:
+            self.heading.set_text(f"Savings goal: {view.description} · by {period}")
+            self.totals.set_text(
+                f"Target {view.expected.format()} · Spent {view.applied.format()} · "
+                f"In the jar {view.jar.format()}{state}"
+            )
+            if not view.candidates:
+                self.rows.append(
+                    Gtk.Label(
+                        label="No payments to offer. Say what the goal is For, or choose "
+                        "Match to Plan… on a payment in its register.",
+                        wrap=True,
+                    )
+                )
+            for candidate in view.candidates:
+                self.rows.append(self._row(candidate))
+            return
         kind = "Estimate" if view.estimate else "Scheduled"
         self.heading.set_text(f"{kind}: {view.description} · {period}")
-        state = " · closed" if view.closed else ""
         self.totals.set_text(
             f"Expected {view.expected.format()} · Applied {view.applied.format()} · "
             f"Remaining {view.remaining.format()}{state}"
@@ -109,7 +129,6 @@ class OccurrenceMatchWindow(_MatchWindow):
             "Reopen occurrence" if view.closed_early else "Close occurrence"
         )
         self.close_button.set_sensitive(view.closed_early or not view.closed)
-        self._clear()
         if not view.candidates:
             self.rows.append(Gtk.Label(label="No splits in its period could count toward it."))
         for candidate in view.candidates:
@@ -230,10 +249,18 @@ class TransactionMatchWindow(_MatchWindow):
             box.append(line)
         choose = Gtk.Box(spacing=8)
         labels = [
-            f"{shown_date(item.planned_date)} {item.description} "
+            f"Savings goal: {item.description} ({item.remaining.format()} in the jar)"
+            + (" – for this account" if item.reasons else "")
+            if item.goal
+            else f"{shown_date(item.planned_date)} {item.description} "
             f"({item.remaining.format()} remains)"
             for item in leg.candidates
         ]
+        choices: list[CandidateOccurrence | None] = list(leg.candidates)
+        if leg.candidates and leg.candidates[0].goal:
+            # A goal is never the choice already made: with nothing planned, choose it.
+            labels.insert(0, "Choose a savings goal")
+            choices.insert(0, None)
         dropdown = Gtk.DropDown.new_from_strings(labels or ["No open planned item"])
         dropdown.set_sensitive(bool(labels) and not leg.not_planned)
         dropdown.set_hexpand(True)
@@ -241,7 +268,7 @@ class TransactionMatchWindow(_MatchWindow):
         entry.set_text(leg.unallocated.format())
         match = Gtk.Button(label="Match")
         match.set_sensitive(bool(labels) and not leg.not_planned and bool(leg.unallocated))
-        match.connect("clicked", lambda _b: self.match_more(leg, dropdown, entry))
+        match.connect("clicked", lambda _b: self.match_more(leg, choices, dropdown, entry))
         for widget in (dropdown, entry, match):
             choose.append(widget)
         box.append(choose)
@@ -254,10 +281,20 @@ class TransactionMatchWindow(_MatchWindow):
         row.set_child(box)
         return row
 
-    def match_more(self, leg: MatchingLeg, dropdown: Gtk.DropDown, entry: Gtk.Entry) -> None:
+    def match_more(
+        self,
+        leg: MatchingLeg,
+        choices: list[CandidateOccurrence | None],
+        dropdown: Gtk.DropDown,
+        entry: Gtk.Entry,
+    ) -> None:
         """**Match** counts the amount typed on top of what the leg already counts
         toward the chosen occurrence."""
-        key = leg.candidates[dropdown.get_selected()].key
+        chosen = choices[dropdown.get_selected()]
+        if chosen is None:
+            self._say("Choose what to match it to.")
+            return
+        key = chosen.key
         typed = _amount(entry.get_text())
         if typed is None:
             self._say("Type an amount to match.")

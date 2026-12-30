@@ -831,6 +831,16 @@ the target date on, a closed goal sets nothing aside, and amounts stay exact unt
 they are quantized once to the reporting fraction. Goals are limited to
 reporting-currency asset accounts, so no conversion is implied.
 
+Payments are the splits allocated to the goal's key
+(`goal_spending.goal_payments`; [matching](matching.md#spending-a-goal)). `set_aside` is
+what was saved less what was spent, floored at zero; a payment larger than the jar
+advances the rest from other money (`advanced`), which counts as funded, so the timeline
+is also cut at each such payment and later income funds only what is still open.
+`remaining` is what is still to save and `over` what was spent beyond the target.
+`planning.goal_payment_events` puts the payments in the Plan as planned up to the
+target; the Projection does not read them, since they are past and in its opening
+balances, and `goal_purchase_events` models only what is not yet spent.
+
 The liquidity requirement (`Dashboard.required_liquid`, *Needed within N days*)
 keeps every jar's money back: each overdue bill's unpaid amount, every bill's and
 estimate's `held` (`Dashboard.jar_rows`, `jars_held`; an overdue row's `held` fills
@@ -894,12 +904,16 @@ its planned date, and the actual draw is the matched transaction's legs in that
 account on its posting date (`planning.scheduled_events`). Every other posting to a
 jar account in the jar's currency, from the account's first cycle start, is an
 actual draw too (`_unmatched_draws`), so a bundle's actual equals the Plan's
-category actual for that account: it joins the account's only jar, or its only
+category actual for that account less what a goal paid for: it joins the account's only jar, or its only
 estimate, and otherwise a `JarKind.UNMATCHED` "Unmatched spending" jar with no fills.
 A matched transaction's leg is drawn once, by its occurrence. Occurrences up to
 `_HORIZON_DAYS` after the range are read so a later-due occurrence still fills inside
-it. A goal's fills are the changes in `savings_goals.goal_progress(...).set_aside` on
-income, allocation, target, and period-end dates; closing it draws the whole earmark.
+it. A goal's fills are the changes in what it has ever saved
+(`target − goal_progress(...).remaining`) on
+income, allocation, payment, target, and period-end dates. Its payments are its actual
+draws, and no other jar's; one beyond the target is brought back to zero with a
+`lapsed` event. Closing it lapses what is left, or, when no payment was ever matched,
+draws it as the purchase.
 `reporting_periods` only groups those dated events. A scheduled jar's level carries
 in every earlier event: occurrences are read from the earliest schedule's start, and
 the opening level is every fill less every actual draw and lapse dated before the
@@ -910,7 +924,8 @@ when it is the last), and `_lapses` adds a `lapsed` event the day after it ends:
 the jar's level then less the fills already made for later occurrences, so a
 leftover or an overspend never carries forward. Periods ending
 after today lapse what they would hold with no more spending, as later levels
-assume; `JarPeriod.lapsed` totals them. A goal's level is its earmark. Jars bundle by account and currency, and totals never add
+assume; `JarPeriod.lapsed` totals them. A goal's level is its earmark. Jars
+bundle by account and currency, and totals never add
 currencies together. `report_layout.budget_jars_layout` prints the report; the GTK
 `BudgetJarsDialog` (Plan → Budget Jars) and the browser (`/api/budget-jars`) show
 it.

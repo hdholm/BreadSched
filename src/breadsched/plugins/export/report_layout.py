@@ -802,7 +802,15 @@ def _goals_blocks(board: Dashboard) -> tuple[Block, ...]:
     return (
         Heading(f"Savings goals ({len(board.goals)})"),
         Table(
-            _columns("Goal", "Target date", "#Target", "#In the jar", "#Remaining", "Status"),
+            _columns(
+                "Goal",
+                "Target date",
+                "#Target",
+                "#In the jar",
+                "#Spent",
+                "#Still to save",
+                "Status",
+            ),
             tuple(
                 TableRow(
                     (
@@ -810,6 +818,7 @@ def _goals_blocks(board: Dashboard) -> tuple[Block, ...]:
                         _text(item.goal.target_date.isoformat()),
                         _money_cell(item.target),
                         _money_cell(item.set_aside),
+                        _money_cell(item.spent),
                         _money_cell(item.remaining),
                         _text(goal_status_text(item)),
                     ),

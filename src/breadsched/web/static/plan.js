@@ -552,7 +552,7 @@ async function openPlanDetail(
     const data = await get(`/api/plan/detail?${params}`);
     const sourceName = (value) => ({
       scheduled: "Scheduled", one_off: "One-time estimate",
-      scenario_schedule: "Scenario estimate",
+      scenario_schedule: "Scenario estimate", goal: "Savings goal",
     }[value] || value);
     const plannedRows = data.planned.map((item) => el("tr", {},
       el("td", {}, item.date),

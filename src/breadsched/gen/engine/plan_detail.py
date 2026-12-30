@@ -37,6 +37,7 @@ from .conversion import (
 from .escrow import recognition as escrow_recognition
 from .plan_allocations import OccurrenceActual
 from .planning import (
+    EventSource,
     EventStatus,
     PlannedEvent,
     PlannedSplit,
@@ -378,6 +379,7 @@ def category_period_detail(
                 )
             )
 
+        goals = _goal_explanations(bucket)
         for actual in bucket.actual_transactions:
             if account.account_class is AccountClass.EXPENSE:
                 reimbursable_total = reimbursable_total - money_sum(
@@ -408,6 +410,7 @@ def category_period_detail(
                     variance=value - matched_expected if matched_expected is not None else None,
                     date_variance_days=actual.date_variance_days,
                     explanation=_unique_explanations(
+                        goals.get(actual.transaction, ()),
                         _actual_resolution_explanation(actual, as_of or date.today()),
                         _category_explanations(
                             splits,
@@ -912,6 +915,10 @@ def _planned_resolution_explanation(event: PlannedEvent) -> tuple[str, ...]:
             "remains pending.",
         )
     posted = event.actual_date.isoformat() if event.actual_date is not None else "an unknown date"
+    if event.source is EventSource.GOAL:
+        over = event.variance or Money(0)
+        beyond = f" The {over.format('$')} beyond its target is over plan." if over > 0 else ""
+        return (f"Paid on {posted} from this savings goal, which was the plan for it.{beyond}",)
     return (f"Resolution: linked to an actual transaction posted {posted}.",)
 
 
@@ -927,6 +934,17 @@ def _future_dated_explanation(actual: ActualActivity, as_of: date) -> tuple[str,
         f"Dated after the as-of date ({as_of.isoformat()}): counted in the period "
         "actual and period variance, but not in actual through as-of or Remaining.",
     )
+
+
+def _goal_explanations(bucket: PeriodActivity) -> dict[str, tuple[str, ...]]:
+    """Which savings goals paid for each transaction, by its handle."""
+    found: dict[str, tuple[str, ...]] = {}
+    for event in bucket.planned_events:
+        if event.source is EventSource.GOAL and event.actual_transaction and event.actual_amount:
+            amount = event.actual_amount.format("$", parens_negative=True)
+            line = f"Savings goal {event.description}: {amount} of this was spent from it."
+            found[event.actual_transaction] = (*found.get(event.actual_transaction, ()), line)
+    return found
 
 
 def _resolution_explanation(actual: ActualActivity) -> tuple[str, ...]:
@@ -945,8 +963,11 @@ def _resolution_explanation(actual: ActualActivity) -> tuple[str, ...]:
             "Resolution: historical actual. It is reported as actual activity and does "
             "not enter the unresolved review queue.",
         )
-    planned = actual.planned_for.isoformat() if actual.planned_for is not None else "unknown"
-    return (f"Resolution: matched to the planned occurrence dated {planned}.",)
+    if actual.planned_for is None:
+        return ("Resolution: matched to the plan by split.",)
+    return (
+        f"Resolution: matched to the planned occurrence dated {actual.planned_for.isoformat()}.",
+    )
 
 
 def _mortgage_payment_explanations(

@@ -9450,11 +9450,11 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert stored.target_amount == Money(1500) and not stored.excluded
-            assert dialog.goal_rows.get_child_at(7, 1).get_label() == "Lean: target 1,500.00"
+            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: target 1,500.00"
             dialog.override_target.set_text("")
             dialog.override_excluded.set_active(True)
             assert dialog.apply_override()
-            assert dialog.goal_rows.get_child_at(7, 1).get_label() == "Lean: left out"
+            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: left out"
             dialog.override_excluded.set_active(False)
             assert dialog.apply_override()
             assert app.db.get_scenario(scenario.handle).goal_overrides == {}
@@ -9496,7 +9496,7 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert (stored.purchase_on, stored.purchase_account) == (target_date, into)
-            assert "bought on" in dialog.goal_rows.get_child_at(7, 1).get_label()
+            assert "bought on" in dialog.goal_rows.get_child_at(8, 1).get_label()
             # A purchase before the target date is refused and keeps the stored change.
             dialog.purchase_on.set_text(today.isoformat())
             assert not dialog.apply_override()
@@ -13166,6 +13166,63 @@ class TestReceivablesDialog:
             assert not occurrence.view.closed_early
         finally:
             occurrence.destroy()
+
+    def test_a_payment_is_matched_to_a_savings_goal_from_either_side(
+        self, app, window, populated_book
+    ):
+        """The register's window offers the goal without choosing it; Payments… beside the
+        goal opens the same match, and spending the target offers to close it."""
+        from breadsched.gen.lib import Money, SavingsGoal, Transaction
+        from breadsched.gen.lib.savings_goal import goal_key
+        from breadsched.gui.dialogs.match_dialog import TransactionMatchWindow
+
+        db, rent_txn, rent_account, _cost = self._book(app, populated_book)
+        rent = getattr(rent_account, "handle", rent_account)
+        bank = next(split.account for split in rent_txn.splits if split.account != rent)
+        today = date.today()
+        payment = Transaction.simple(today, "Roofer", rent, bank, "600")
+        goal = SavingsGoal("Roof", bank, Money(600), today, today - timedelta(days=30))
+        with db.transaction("Goal") as txn:
+            db.add_transaction(payment, txn)
+            db.add_savings_goal(goal, txn)
+        matcher = TransactionMatchWindow(window, db, payment.handle)
+        try:
+            [leg] = matcher.view.legs
+            [offer] = [item for item in leg.candidates if item.goal]
+            assert offer.key == goal_key(goal.handle)
+            row = matcher.rows.get_row_at_index(0)
+            if leg.candidates[0].goal:
+                # Nothing planned: the goal has to be chosen.
+                row.match.emit("clicked")
+                assert "Choose what to match it to" in matcher.status.get_text()
+                assert matcher.view.legs[0].unallocated == Money(600)
+        finally:
+            matcher.destroy()
+
+        dialog = app.on_savings_goals()
+        try:
+            dialog.edit(goal.handle)
+            assert dialog.for_picker.get_selected() == 0
+            dialog.for_picker.set_selected(dialog._purchase_accounts.index(rent) + 1)
+            assert dialog.save().purchase_account == rent
+            occurrence = dialog.match_payments(goal.handle)
+            assert "Spent 0.00 · In the jar 600.00" in occurrence.totals.get_text()
+            assert not occurrence.close_button.get_visible()
+            index = next(
+                position
+                for position, item in enumerate(occurrence.view.candidates)
+                if item.transaction == payment.handle
+            )
+            occurrence.rows.get_row_at_index(index).check.set_active(True)
+            assert "Spent 600.00 · In the jar 0.00" in occurrence.totals.get_text()
+            occurrence.close()
+            assert dialog._status_of(goal.handle) == "spent"
+            alert = dialog.after_matching(goal.handle, "reached")
+            assert alert is not None and "Close Roof" in alert.get_message()
+            assert dialog.after_matching(goal.handle, "spent") is None
+            assert db.get_savings_goal(goal.handle).closed_on is None
+        finally:
+            dialog.destroy()
 
     def test_the_menu_and_register_actions_exist(self, app, window, populated_book):
         app.open_book(populated_book)

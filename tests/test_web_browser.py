@@ -3539,3 +3539,46 @@ def test_the_setup_guide_returns_to_the_question_it_cannot_use(page):
     page.get_by_role("button", name="Review").click()
     page.wait_for_selector("text=Step 2 of 7: Your home")
     assert "Monthly rent must be an amount" in page.locator("[role=alert]").inner_text()
+
+
+def test_a_payment_is_matched_to_a_savings_goal_and_the_goal_offers_to_close(page, served):
+    """The goal's Payments… lists what was paid to the account it is for; using up the
+    target offers to close it, and closing is the household's choice."""
+    from datetime import date, timedelta
+
+    from breadsched.gen.lib import AccountClass, AccountType, Money, SavingsGoal, Transaction
+
+    db, _httpd = served
+    leaves = [item for item in db.iter_accounts() if not item.placeholder and not item.is_root]
+    spent_on = next(item for item in leaves if item.account_class is AccountClass.EXPENSE)
+    bank = next(item for item in leaves if item.atype is AccountType.BANK)
+    today = date.today()
+    payment = Transaction.simple(today, "Roofer", spent_on.handle, bank.handle, "600")
+    goal = SavingsGoal("Roof", bank.handle, Money(600), today, today - timedelta(days=30))
+    with db.transaction("Goal") as txn:
+        db.add_transaction(payment, txn)
+        db.add_savings_goal(goal, txn)
+    asked = []
+    page.on("dialog", lambda dialog: (asked.append(dialog.message), dialog.accept()))
+    _nav(page, "Savings Goals")
+    row = page.locator(".savings-goals tr", has_text="Roof")
+    row.get_by_role("button", name="Edit").click()
+    page.select_option('select[name="for_account"]', spent_on.handle)
+    page.get_by_role("button", name="Save changes").click()
+    page.wait_for_selector("text=Saved Roof")
+    assert db.get_savings_goal(goal.handle).purchase_account == spent_on.handle
+
+    row.get_by_role("button", name="Payments…").click()
+    window = page.get_by_role("dialog", name="Match to Plan")
+    window.get_by_text("Savings goal: Roof").wait_for()
+    window.locator(".match-candidate", has_text="Roofer").get_by_role("checkbox").check()
+    window.locator(".match-totals", has_text="Spent600.00").wait_for()
+    window.get_by_role("button", name="Done").click()
+    page.wait_for_selector("text=Closed Roof")
+    assert "All of Roof's target is spent" in asked[0]
+    assert db.get_savings_goal(goal.handle).closed_on is not None
+
+    # From the payment, the goal is named as one and shown with what it counted.
+    page.evaluate(f"openTransactionMatch('{payment.handle}')")
+    window.get_by_text("→ Roof").wait_for()
+    assert window.locator("optgroup[label='Savings goals'] option", has_text="Roof").count() == 1

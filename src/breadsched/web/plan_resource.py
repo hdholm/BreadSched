@@ -299,6 +299,7 @@ def plan_report(
                 "target_date": item.target_date,
                 "overridden": item.overridden,
                 "set_aside": item.set_aside,
+                "spent": item.spent,
                 "remaining": item.remaining,
                 "text": plan_goal_text(item),
             }

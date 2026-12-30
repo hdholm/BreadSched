@@ -51,10 +51,29 @@ only in what happens to what is left.
 - **Closing decides the leftover.** A commitment closes when it is paid in full or
   skipped. An estimate closes when its period ends, and its jar is emptied: a
   leftover returns to what is available, and overspending stays as variance rather
-  than becoming a debt the next period must repay. A goal closes when you close it
-  or record its purchase, and until then its earmark stays.
+  than becoming a debt the next period must repay. A goal closes only when you close
+  it, and until then what it saved and has not spent stays earmarked.
+- **One allocation.** A split counts toward a goal exactly as toward an occurrence,
+  below; the goal's key is `goal:<handle>`.
 
-Goals are not matched to actuals. A goal's earmark is released by closing it.
+### Spending a goal
+
+A payment matched to a goal is what the goal was saving for. The jar holds *saved −
+spent*, never below zero, and never holds money for the part already paid
+(`engine.savings_goals.goal_progress`, `engine.goal_spending`).
+
+- **Only spending counts** (`goal_spending.can_spend_goal`): an expense, a non-cash
+  asset other than the goal's own account, or a loan. A transfer between cash accounts
+  or a card payment would draw the goal once for the move and again for the purchase.
+- **It was planned.** The Plan adds a planned event (`EventSource.GOAL`) on the payment's
+  date for what the target covers, so only the excess is variance. The alternative,
+  planning the whole target on the target date, was rejected: a goal's date is when the
+  money is ready, not when it is paid, so every early or late payment would show two
+  false variances.
+- **It uses nothing else.** It neither fills an estimate of the category
+  (`estimate_spread`) nor draws the category's jar (`budget_jars`).
+- **Nothing closes a goal by itself.** A last bill may still be coming; the interfaces
+  offer it once the target is spent.
 
 ## Allocations: a split counts toward an occurrence for an amount
 

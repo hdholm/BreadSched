@@ -10,6 +10,11 @@ remove that allocation (:func:`allocate`), mark a split *not planned*
 occurrence, its currency, and that a split's allocations never pass its value, and
 a refusal leaves the book as it was under a stable code.
 
+A split may count toward a **savings goal** the same way, by the goal's key
+(``lib.savings_goal.goal_key``): what it bought was spent from the goal's jar. Only
+spending can (``goal_spending.can_spend_goal``), so a transfer to or from the goal's
+account never draws it a second time.
+
 A transaction's resolution follows from its plan legs: *matched* when every one is
 fully allocated or not planned and at least one is allocated, *unexpected* when
 every one is not planned, and *unresolved* (Review still lists it) otherwise.
@@ -22,9 +27,13 @@ from datetime import date, timedelta
 
 from ..db.sqlite import DbSQLite
 from ..engine import planning
+from ..engine.currency import reporting_currency_handle
+from ..engine.goal_spending import GoalPayment, can_spend_goal, goal_payments
 from ..engine.plan_allocations import account_classes, plan_legs
+from ..engine.savings_goals import GoalProgress, goal_progress, goals_progress
 from ..lib.account import AccountClass
 from ..lib.money import Money
+from ..lib.savings_goal import SavingsGoal, goal_handle, goal_key
 from ..lib.transaction import PlanAllocation, PlanningResolution, Split, Transaction
 from .contracts import ServiceError, ServiceResult
 
@@ -43,6 +52,7 @@ __all__ = [
     "mark_split_not_planned",
     "occurrence_matching",
     "reopen_occurrence",
+    "resolve_matching",
     "transaction_matching",
 ]
 
@@ -129,6 +139,9 @@ class OccurrenceMatching:
     currency: str | None
     allocated: tuple[AllocatedSplit, ...]
     candidates: tuple[CandidateSplit, ...]
+    #: For a savings goal, what its jar holds; ``None`` for a planned occurrence.
+    #: ``expected`` is then its target and ``applied`` what was spent from it.
+    jar: Money | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +153,8 @@ class CandidateOccurrence:
     expected: Money
     remaining: Money
     reasons: tuple[str, ...]
+    #: A savings goal: ``expected`` is its target, ``remaining`` what its jar holds.
+    goal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,7 +196,7 @@ def _allocated_to(split: Split, key: str) -> Money:
     return sum((item.amount for item in split.plan_allocations if item.occurrence == key), Money(0))
 
 
-def _resolve(transaction: Transaction, db: DbSQLite) -> None:
+def resolve_matching(transaction: Transaction, db: DbSQLite) -> None:
     """Set the resolution its plan legs imply (see the module notes)."""
     legs = plan_legs(transaction, account_classes(db))
     if not legs:
@@ -229,6 +244,8 @@ def occurrence_matching(db: DbSQLite, key: str) -> ServiceResult[OccurrenceMatch
     in its period, or within seven days of a commitment's date, with something left
     to allocate or already allocated here. None starts chosen (question 3).
     """
+    if (handle := goal_handle(key)) is not None:
+        return _goal_matching(db, handle)
     event = _event(db, key)
     if event is None:
         return ServiceResult.failure(ServiceError("matching.occurrence.not_found", ("occurrence",)))
@@ -317,6 +334,132 @@ def occurrence_matching(db: DbSQLite, key: str) -> ServiceResult[OccurrenceMatch
     )
 
 
+def _goal_matching(db: DbSQLite, handle: str) -> ServiceResult[OccurrenceMatching]:
+    """A savings goal, what was spent from it, and the splits that could be: those on
+    the account it is for since it began, newest first. A goal that names no account
+    offers only what is matched already; its payments are matched from their own rows.
+    """
+    goal = db.get_savings_goal(handle)
+    if goal is None:
+        return ServiceResult.failure(ServiceError("matching.occurrence.not_found", ("occurrence",)))
+    key = goal_key(handle)
+    today = date.today()
+    progress = goal_progress(db, goal, max(today, goal.closed_on or today))
+    reporting = reporting_currency_handle(db)
+    accounts = {account.handle: account for account in db.iter_accounts()}
+    matched = {item.transaction.handle: item.transaction for item in _payments(db, handle)}
+    offered = dict(matched)
+    if goal.purchase_account is not None and goal.closed_on is None:
+        for transaction in db.iter_transactions(
+            start=goal.start_date, account=goal.purchase_account
+        ):
+            offered.setdefault(transaction.handle, transaction)
+    allocated: list[AllocatedSplit] = []
+    candidates: list[CandidateSplit] = []
+    for transaction in sorted(offered.values(), key=lambda item: (item.post_date, item.handle)):
+        if (transaction.currency or reporting) != reporting:
+            continue
+        for split in transaction.splits:
+            here = _allocated_to(split, key)
+            left = _unallocated(split)
+            name = db.full_name(split.account) or split.account
+            if here:
+                allocated.append(
+                    AllocatedSplit(
+                        transaction.handle,
+                        split.handle,
+                        transaction.post_date,
+                        transaction.description,
+                        name,
+                        here,
+                    )
+                )
+            elif (
+                split.account != goal.purchase_account
+                or split.not_planned
+                or not left
+                or not can_spend_goal(goal, accounts.get(split.account), split)
+            ):
+                continue
+            others = [other.account for other in transaction.splits if other is not split]
+            candidates.append(
+                CandidateSplit(
+                    transaction.handle,
+                    split.handle,
+                    transaction.post_date,
+                    transaction.num,
+                    transaction.description,
+                    name,
+                    _names(db, others),
+                    transaction.notes,
+                    split.memo,
+                    split.value,
+                    left,
+                    here,
+                )
+            )
+    candidates.reverse()
+    return ServiceResult.success(
+        OccurrenceMatching(
+            key,
+            goal.name,
+            goal.target_date,
+            None,
+            False,
+            goal.target_amount,
+            progress.spent,
+            goal.target_amount - progress.spent,
+            goal.closed_on is not None,
+            False,
+            reporting,
+            tuple(allocated),
+            tuple(candidates),
+            progress.set_aside,
+        )
+    )
+
+
+def _payments(db: DbSQLite, handle: str) -> list[GoalPayment]:
+    return goal_payments(db).get(handle, [])
+
+
+def _goal_offers(
+    db: DbSQLite, transaction: Transaction, split: Split, goals: list[GoalProgress]
+) -> list[CandidateOccurrence]:
+    """The savings goals a split could be spending of: those for its account first."""
+    account = db.get_account(split.account)
+    if (transaction.currency or reporting_currency_handle(db)) != reporting_currency_handle(db):
+        return []
+    found = []
+    for item in goals:
+        goal = item.goal
+        key = goal_key(goal.handle)
+        if not _allocated_to(split, key) and (
+            not can_spend_goal(goal, account, split)
+            or (goal.closed_on is not None and transaction.post_date > goal.closed_on)
+        ):
+            continue
+        meant = goal.purchase_account == split.account
+        found.append(
+            (
+                not meant,
+                CandidateOccurrence(
+                    key,
+                    goal.name,
+                    goal.target_date,
+                    False,
+                    goal.target_amount,
+                    item.set_aside,
+                    ("the savings goal is for this account",) if meant else (),
+                    True,
+                ),
+            )
+        )
+    return [
+        offer for _rank, offer in sorted(found, key=lambda pair: (pair[0], pair[1].planned_date))
+    ]
+
+
 def transaction_matching(db: DbSQLite, handle: str) -> ServiceResult[TransactionMatching]:
     """A transaction's plan legs, each with its allocations and the open occurrences
     it could count toward, ranked as Review ranks them."""
@@ -328,8 +471,18 @@ def transaction_matching(db: DbSQLite, handle: str) -> ServiceResult[Transaction
             ServiceError("matching.transaction.not_found", ("transaction",))
         )
     explained = review_explain.explain_candidates(db, transaction)
+    goals = goals_progress(db, max(date.today(), transaction.post_date))
+    accounts = {split.account: db.get_account(split.account) for split in transaction.splits}
+    chosen = plan_legs(transaction, account_classes(db))
+    # An asset bought with a fee beside it is a leg too, for the goal it was saved for.
+    chosen += [
+        split
+        for split in transaction.splits
+        if split not in chosen
+        and any(can_spend_goal(item.goal, accounts[split.account], split) for item in goals)
+    ]
     legs = []
-    for split in plan_legs(transaction, account_classes(db)):
+    for split in chosen:
         offers = tuple(
             CandidateOccurrence(
                 item.candidate.event.key,
@@ -352,7 +505,7 @@ def transaction_matching(db: DbSQLite, handle: str) -> ServiceResult[Transaction
                 _unallocated(split),
                 split.not_planned,
                 tuple(split.plan_allocations),
-                offers,
+                (*offers, *_goal_offers(db, transaction, split, goals)),
             )
         )
     return ServiceResult.success(
@@ -380,6 +533,16 @@ def allocate(db: DbSQLite, request: AllocateSplit) -> ServiceResult[TransactionM
     split = next((item for item in transaction.splits if item.handle == request.split), None)
     if split is None or not split.value:
         return ServiceResult.failure(ServiceError("matching.split.not_found", ("split",)))
+    if (handle := goal_handle(request.occurrence)) is not None:
+        goal = db.get_savings_goal(handle)
+        problem = _goal_problem(db, goal, transaction, split, request)
+        if goal is None or problem is not None:
+            return ServiceResult.failure(
+                problem or ServiceError("savings_goal.not_found", ("occurrence",))
+            )
+        return _allocate(
+            db, request, transaction, split, goal.target_date, goal.target_amount, "savings goal"
+        )
     event = _event(db, request.occurrence)
     if event is None:
         return ServiceResult.failure(ServiceError("matching.occurrence.not_found", ("occurrence",)))
@@ -389,7 +552,50 @@ def allocate(db: DbSQLite, request: AllocateSplit) -> ServiceResult[TransactionM
         item.occurrence == event.key for item in split.plan_allocations
     ):
         return ServiceResult.failure(ServiceError("matching.occurrence.closed", ("occurrence",)))
-    others = [item for item in split.plan_allocations if item.occurrence != event.key]
+    return _allocate(
+        db,
+        request,
+        transaction,
+        split,
+        event.planned_date,
+        event.expected_amount,
+        "planned occurrence",
+    )
+
+
+def _goal_problem(
+    db: DbSQLite,
+    goal: SavingsGoal | None,
+    transaction: Transaction,
+    split: Split,
+    request: AllocateSplit,
+) -> ServiceError | None:
+    """Why a split cannot count toward a savings goal, if it cannot."""
+    if goal is None:
+        return ServiceError("savings_goal.not_found", ("occurrence",))
+    if _allocated_to(split, request.occurrence) or request.amount == 0:
+        return None
+    reporting = reporting_currency_handle(db)
+    if (transaction.currency or reporting) != reporting:
+        return ServiceError("matching.currency.mismatch", ("occurrence",))
+    if not can_spend_goal(goal, db.get_account(split.account), split):
+        return ServiceError("matching.goal.not_spending", ("split",))
+    if goal.closed_on is not None and transaction.post_date > goal.closed_on:
+        return ServiceError("savings_goal.closed", ("occurrence",))
+    return None
+
+
+def _allocate(
+    db: DbSQLite,
+    request: AllocateSplit,
+    transaction: Transaction,
+    split: Split,
+    planned_for: date,
+    planned_amount: Money,
+    kind: str,
+) -> ServiceResult[TransactionMatching]:
+    key = request.occurrence
+    others = [item for item in split.plan_allocations if item.occurrence != key]
     room = abs(split.value) - sum((abs(item.amount) for item in others), Money(0))
     amount = request.amount
     if amount is None:
@@ -399,14 +605,12 @@ def allocate(db: DbSQLite, request: AllocateSplit) -> ServiceResult[TransactionM
     if abs(amount) > room:
         return ServiceResult.failure(ServiceError("matching.amount.too_large", ("amount",)))
     split.plan_allocations = others + (
-        [PlanAllocation(event.key, amount, event.planned_date, event.expected_amount)]
-        if amount
-        else []
+        [PlanAllocation(key, amount, planned_for, planned_amount)] if amount else []
     )
     if amount:
         split.not_planned = False
-    _resolve(transaction, db)
-    message = "Match split to planned occurrence" if amount else "Remove a plan match"
+    resolve_matching(transaction, db)
+    message = f"Match split to {kind}" if amount else "Remove a plan match"
     with db.transaction(message) as txn:
         db.commit_transaction(transaction, txn)
     return transaction_matching(db, transaction.handle)
@@ -427,7 +631,7 @@ def mark_split_not_planned(
     split.not_planned = request.not_planned
     if request.not_planned:
         split.plan_allocations.clear()
-    _resolve(transaction, db)
+    resolve_matching(transaction, db)
     with db.transaction("Mark split not planned" if request.not_planned else "Plan a split") as txn:
         db.commit_transaction(transaction, txn)
     return transaction_matching(db, transaction.handle)

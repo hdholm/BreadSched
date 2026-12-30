@@ -575,6 +575,8 @@ ended; **Reopen occurrence** undoes that. From a transaction (**Match to Plan…
 the register, or **Match by Split…** in Review), each split it was for lists the
 planned items it could count toward, best first: a store receipt can count its
 groceries toward the groceries estimate and its light bulbs toward the household one.
+A split that spent what a savings goal set aside is matched to that goal in the same
+window ([Spending a goal](#spending-a-goal)).
 A split that needed no plan can be marked **Not planned**. **Match** there counts the
 amount typed on top of what the split already counts toward that item. A transaction
 leaves Review once each split it was for is matched or not planned, and the Plan says
@@ -636,8 +638,9 @@ every scheduled estimate (such as groceries) is a jar, and so is every
    every transaction posted to a jar's account draws that account's jar on its own
    date (a refund puts money back), just as the Plan counts it. When the account
    has several jars and the spending could belong to any of them, it shows as
-   **Unmatched spending** in that account instead. Closing a goal releases its
-   money.
+   **Unmatched spending** in that account instead. A goal's jar is drawn only by
+   payments you [match to the goal](#spending-a-goal), and those draw no other jar;
+   closing the goal releases what is left.
 3. **An estimate's leftover lapses.** An estimate is an allowance for its period,
    from its date to the day before its next occurrence. The day after the period
    ends, whatever it left is released (**Lapsed**), and an overspent period is
@@ -652,6 +655,23 @@ every scheduled estimate (such as groceries) is a jar, and so is every
    scheduled payments, estimates, and goals forward. Grouping only gathers dated
    events, except in the Plan's table, which
    [spreads estimates](#how-the-plan-spreads-estimates) over the periods they cover.
+
+The three kinds of jar differ in what they are for and in what happens to money left
+in them:
+
+| | Scheduled payment | Estimate | Savings goal |
+|---|---|---|---|
+| Belongs to | The expense (or loan) it pays | The expense it allows for | The asset account that holds the money |
+| Repeats | Yes | Yes | No |
+| Fills over | The time since its last occurrence | The time since its last occurrence | Its start date to its target date |
+| Extra money by hand | No | No | Yes, up to its target |
+| Money left over | Stays until paid or skipped | Lapses when the period ends | Stays until you close the goal |
+| Overspending | Carries forward | Back to zero when the period ends | Comes from your other money |
+| In the Plan | On its date | Spread over its period | When you spend it |
+| In a scenario | Changed, replaced, or left out | Changed, replaced, or left out | Another target or date, left out, or its purchase modeled |
+
+In short, an estimate is *use it or lose it*, and a goal is *keep it until I need
+it*.
 
 **Worked example.** A paycheck of 1,000 arrives on the 1st and the 15th, and an
 estimate, starting in June, plans about 600 of groceries on the 20th of each month.
@@ -1545,7 +1565,7 @@ being counted twice.
 
 **In goal jars** shows what your [savings goals](#savings-goals) have set
 aside so far, and a **Savings goals** table lists each goal's target date, target,
-amount set aside, what remains, and status. Available leaves it out, exactly as it leaves out what is in bills' jars. If a goal's
+amount in the jar, what is still to save, and status. Available leaves it out, exactly as it leaves out what is in bills' jars. If a goal's
 money is kept in a non-cash account (a brokerage account, say), only the part not
 yet moved there is kept out of Available, and the card says how much that is.
 
@@ -1760,7 +1780,8 @@ overspending) are carried in; an estimate's lapse at the end of each period, so 
 level is only what is set aside for its current and coming periods. A period that
 ends after today is shown lapsing what it would hold if nothing more were spent.
 Every transaction posted to the account counts as an actual
-draw, matched or not, so an account's actual is the same as its Plan row; spending
+draw, matched or not, so an account's actual is the same as its Plan row, less
+anything a savings goal paid for, which draws the goal's jar instead; spending
 that could belong to more than one jar in the account is listed as **Unmatched
 spending**. Amounts in different currencies
 are kept apart. Print
@@ -1774,7 +1795,7 @@ these terms with one meaning each. The **as-of date** defaults to today.
 
 | Measure | Time window | Operands and sign | Dated after the as-of date | Shown as **—** or not applicable |
 |---|---|---|---|---|
-| **Plan** | Every scheduled occurrence dated in the period or horizon, and the share of each estimate that falls in it | Expected amounts of scheduled occurrences and [shares of estimates](#how-the-plan-spreads-estimates), as positive income or expense | Included: it is the plan | Never; zero when nothing is planned |
+| **Plan** | Every scheduled occurrence dated in the period or horizon, the share of each estimate that falls in it, and what [savings goals paid for](#spending-a-goal) in it | Expected amounts of scheduled occurrences, [shares of estimates](#how-the-plan-spreads-estimates), and payments matched to a goal up to its target, as positive income or expense | Included: it is the plan | Never; zero when nothing is planned |
 | **Period actual** | Every posting dated in the period | Recorded splits; refunds reduce it; income and expense are positive magnitudes | Included | Never; zero when nothing is posted |
 | **Period variance** | Periods that have started by the as-of date | Period actual less Plan: positive means more spent (expense) or more received (income) | Included, because Period actual includes it | Periods that start after the as-of date |
 | **Expected** | The period | Everything posted, plus what scheduled payments and estimates still expect in it | Included | Never; a period that has ended shows its actual |
@@ -2414,7 +2435,9 @@ A savings goal is money you want set aside by a date, such as a new roof or a
 holiday ([desktop](guide/desktop.md#savings-goals),
 [browser](guide/web.md#savings-goals)).
 A goal names the account that holds (or will hold) its
-money, a target amount, a start date, and a target date.
+money, a target amount, a start date, and a target date. It can also say what the
+money is **For**, an expense or an asset account, so that a payment there suggests
+the goal.
 
 A goal works like a pending bill. From its start date, each income you receive sets
 aside a share of what the goal still needs: that income's share of all the income
@@ -2425,8 +2448,8 @@ If no income is scheduled before the target date, the gap is set aside evenly by
 day instead.
 
 The goal list is charted too: one column per open goal, labelled with its target
-month, with what is set aside stacked under what is still to save, so each column
-reaches the goal's target.
+month, with what is set aside, what is still to save, and what has been spent
+stacked, so each column reaches the goal's target.
 
 You can add extra money to a goal's jar at any time, for example a bonus. It is set
 aside in full on its date, and later income spreads only what is still missing.
@@ -2438,9 +2461,81 @@ changes transactions. Moving money into the goal's account is an ordinary transf
 you record, never an expense.
 
 The target date is a milestone: nothing is spent then, and the whole target stays
-set aside. When you have used the money (say, after buying the roof), close the goal
-to release its jar. You can reopen a closed goal. Only goals in the reporting
+set aside until you spend it. Only goals in the reporting
 currency are supported, held in an asset account.
+
+#### Spending a goal
+
+When you pay for what you were saving for, match the payment to the goal. That says
+*this is what the money was for*, and the jar goes down by what you spent:
+
+> **In the jar = saved so far − spent so far.**
+
+Money you have spent never has to be saved again, so spending does not restart the
+saving.
+
+**Example.** A roof goal of 6,000 is fully saved. You pay the roofer a deposit, then
+the final bill:
+
+| | In the jar | Still to save |
+|---|---|---|
+| Fully saved | 6,000 | 0 |
+| Match the 2,000 deposit | 4,000 | 0 |
+| Match the final 3,600 | 400 | 0 |
+| Close the goal | 0 | – |
+
+The roof cost 5,600, and closing the goal releases the 400 left over. **Available** on
+the Dashboard does not move when a goal pays: cash falls by 2,000, and so does the
+amount held back for the roof. Until you match the payment, the 2,000 is counted
+twice, once as spent and once as still held, so Available is too low by that much.
+
+- **Paying before enough is saved.** With 1,000 saved, a 2,500 payment empties the
+  jar, and the other 1,500 comes from your other money, so Available falls by 1,500.
+  3,500 is then still to save. In all, the goal still costs you 6,000.
+- **Going over the target.** The jar stops at zero, and the goal's status shows how
+  far over you went.
+- **A refund.** Match it to the goal too, and it goes back in the jar.
+
+**What you can match.** Any part of a payment that bought something: an expense, an
+asset such as a car, or a loan paid down. Any account or card may have paid it; it
+need not be the account the goal's money is in. Moving the money from savings to
+checking is not spending it, and neither is paying the card, so neither can be
+matched; if they could, the goal would be drawn twice for one roof. One payment can
+be split between a goal and an estimate, and a goal can take as many payments as it
+needs.
+
+Match from the payment with **Match to Plan** ([Actuals and planned
+occurrences](#actuals-and-planned-occurrences)), where savings goals are listed
+after the planned items and are never chosen for you, or from the goal with
+**Payments…**, which lists the payments to the account the goal is for. When you say
+what a goal is for, it is listed first for payments there.
+
+**How it works with everything else:**
+
+- **Estimates.** A payment matched to a goal does not use up an estimate in the same
+  category. Pay 6,000 for the roof out of Home repairs, which also has an estimate of
+  300 for the quarter, and the 300 is still there for the leaking tap.
+- **Budget jars.** The payment draws the goal's jar, not the category's.
+- **Plan.** What a goal paid for counts as planned, up to the goal's target, on the
+  day you paid, because saving for it was the plan. The 5,600 roof shows as 5,600
+  planned and 5,600 actual, with no variance; if it had cost 6,500, the 500 beyond
+  the target would be over plan. So matching a payment changes that month's planned
+  figure. Without the match, the whole roof would be over plan.
+- **Projection.** It starts from what is left in the jar. If a scenario models the
+  purchase, what you have already paid is taken off it.
+- **Dashboard.** Only what is left in the jar is kept out of Available.
+
+**Closing a goal** releases whatever is left in its jar. BreadSched never closes a
+goal for you, because another bill may still be coming; when the whole target has
+been spent, its status suggests it. A payment dated on or before the day the goal
+closed can still be matched to it, and you can reopen a closed goal. If you close a
+goal without matching any payment, its money is simply released, and Budget jars
+counts it as spent that day.
+
+**Deleting a goal** keeps every payment. Payments matched to it go back to waiting for
+a match in Review.
+
+#### Goals in scenarios, Projection, and Plan
 
 Goals are pinned: every scenario carries every open goal. A scenario can change a
 goal's target amount or target date, or leave the goal out, without changing the goal
@@ -2451,7 +2546,8 @@ A scenario can also model what the goal is for: give a purchase date, on or afte
 the target date, and the expense or asset account it buys into (a roof repair
 expense, say, or a car asset). On that date the scenario moves the target, as that
 scenario sets it, out of the goal's account into the purchase account, and from that
-month the goal sets nothing aside. The purchase shows in the scenario's Plan and
+month the goal sets nothing aside. What you have already spent from the goal is taken
+off the purchase. The purchase shows in the scenario's Plan and
 Projection as a one-off; it never posts, is never raised by inflation, and other
 scenarios, including Base, are unchanged. Leaving the goal out of a scenario drops
 its purchase too.
@@ -2471,8 +2567,8 @@ comparison. The projection CSV export
 adds each month's goal money and the cash left after it.
 
 In **Plan**, goals whose target date falls in the range are listed with their
-target (as the scenario changes it), what they have set aside so far, and what is
-left. Money moved into a goal's account is a transfer, never an expense.
+target (as the scenario changes it), what is in the jar, what has been spent, and what
+is still to save. Money moved into a goal's account is a transfer, never an expense.
 
 ### Reimbursable expenses
 

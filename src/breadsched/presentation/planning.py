@@ -19,9 +19,19 @@ if TYPE_CHECKING:
 
 def goal_status_text(progress: GoalProgress) -> str:
     """One goal's status in the words every interface shows."""
+    if progress.over:
+        paid = f"; spent {progress.spent.format()}, {progress.over.format()} over the target"
+    else:
+        paid = f"; {progress.spent.format()} spent" if progress.spent else ""
     if progress.status == "closed":
         closed = progress.goal.closed_on
-        return f"closed {closed.isoformat()}" if closed is not None else "closed"
+        return (f"closed {closed.isoformat()}" if closed is not None else "closed") + paid
+    if progress.status == "spent":
+        return f"done{paid}; close it when nothing more is due"
+    return _saving_text(progress) + paid
+
+
+def _saving_text(progress: GoalProgress) -> str:
     if progress.status == "not started":
         return f"starts {progress.goal.start_date.isoformat()}"
     if progress.status == "reached":
@@ -110,10 +120,11 @@ def projection_notes(result: Projection) -> list[str]:
 def plan_goal_text(milestone: PlanGoalMilestone) -> str:
     """A goal reaching its target date within the Plan range."""
     changed = " (changed in this scenario)" if milestone.overridden else ""
+    spent = f"{milestone.spent.format()} spent, " if milestone.spent else ""
     return (
         f"{milestone.goal.name}: {milestone.target.format()} by "
         f"{milestone.target_date.isoformat()}{changed}; {milestone.set_aside.format()} set "
-        f"aside so far, {milestone.remaining.format()} to go. Contributions are transfers, "
+        f"aside so far, {spent}{milestone.remaining.format()} to go. Contributions are transfers, "
         "not expenses."
     )
 

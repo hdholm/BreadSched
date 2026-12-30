@@ -20,8 +20,9 @@ from enum import Enum
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass
 from ..lib.formula import FormulaError
-from ..lib.money import Money
+from ..lib.money import Money, money_sum
 from ..lib.recurrence import add_months
+from ..lib.savings_goal import goal_key
 from ..lib.scenario import OneOff, Scenario, ScenarioSchedule, item_key
 from ..lib.scheduled import ScheduledTransaction
 from ..lib.transaction import (
@@ -31,6 +32,7 @@ from ..lib.transaction import (
     Transaction,
 )
 from .currency import reporting_currency_handle
+from .goal_spending import GoalPayment, goal_payments
 from .plan_allocations import (
     OccurrenceActual,
     account_classes,
@@ -53,6 +55,7 @@ __all__ = [
     "mark_unexpected",
     "description_words",
     "match_candidates",
+    "goal_payment_events",
     "occurrence_actuals",
     "period_end",
     "remainder_event",
@@ -77,6 +80,8 @@ class EventSource(str, Enum):
     #: A transaction already in the ledger that no plan occurrence counts, such as
     #: a loan paid off by hand: the Projection counts it on its date.
     RECORDED = "recorded"
+    #: A payment matched to a savings goal, planned where it was paid.
+    GOAL = "goal"
 
 
 class EventStatus(str, Enum):
@@ -726,7 +731,53 @@ def plan_events(
     Projection never count different things."""
     from .projection import plan_timeline
 
-    return plan_timeline(db, scenario, start, end, today=today)
+    events = plan_timeline(db, scenario, start, end, today=today)
+    paid = goal_payment_events(db, start, end)
+    return sorted([*events, *paid], key=_in_order) if paid else events
+
+
+def _in_order(event: PlannedEvent) -> tuple[date, date, str]:
+    return (event.when, event.planned_date, event.key)
+
+
+def goal_payment_events(db: DbSQLite, start: date, end: date) -> list[PlannedEvent]:
+    """The payments matched to savings goals, as the Plan counts them: the goal was the
+    plan for that spending, so each is planned on the day it was paid, up to the goal's
+    target. The Projection counts the ledger's own transactions instead."""
+    names = {goal.handle: goal.name for goal in db.iter_savings_goals()}
+    reporting = reporting_currency_handle(db)
+    found: list[PlannedEvent] = []
+    for handle, payments in goal_payments(db).items():
+        for item in payments:
+            if not start <= item.when <= end or not item.amount:
+                continue
+            found.append(
+                PlannedEvent(
+                    key=f"{goal_key(handle)}:{item.transaction.handle}",
+                    planned_date=item.when,
+                    source=EventSource.GOAL,
+                    source_handle=handle,
+                    description=names[handle],
+                    expected_splits=_goal_legs(item, item.covered),
+                    expected_amount=item.covered,
+                    actual_transaction=item.transaction.handle,
+                    actual_date=item.when,
+                    actual_splits=_goal_legs(item, item.amount),
+                    actual_amount=item.amount,
+                    expected_currency=reporting,
+                    actual_currency=item.transaction.currency or reporting,
+                    closed=True,
+                )
+            )
+    return found
+
+
+def _goal_legs(payment: GoalPayment, amount: Money) -> tuple[PlannedSplit, ...]:
+    flows = {split.account: split.planning_flow for split in payment.transaction.splits}
+    return tuple(
+        PlannedSplit(account, value, flows.get(account))
+        for account, value in payment.splits(amount)
+    )
 
 
 def receivable_receipt_events(
@@ -791,6 +842,7 @@ def goal_purchase_events(
     never posts, and like other one-offs its amount is not escalated.
     """
     found: list[PlannedEvent] = []
+    paid = goal_payments(db) if scenario.effective_goal_overrides else {}
     for handle, override in scenario.effective_goal_overrides.items():
         if override.excluded or not override.purchases:
             continue
@@ -800,7 +852,11 @@ def goal_purchase_events(
             continue
         if not start <= override.purchase_on <= end:
             continue
-        amount = override.target_amount or goal.target_amount
+        # What was already paid from the goal is in the ledger.
+        spent = max(Money(0), money_sum(item.amount for item in paid.get(handle, ())))
+        amount = (override.target_amount or goal.target_amount) - spent
+        if amount <= 0:
+            continue
         splits = (
             PlannedSplit(override.purchase_account, amount),
             PlannedSplit(goal.account, -amount),

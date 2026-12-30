@@ -204,10 +204,22 @@ def _v15_to_v16(conn: sqlite3.Connection) -> None:
         raise RuntimeError("schedule version migration changed the scenario count")
 
 
+def _v16_to_v17(_conn: sqlite3.Connection) -> None:
+    """Let a split count toward a savings goal, and a goal name what it is for.
+
+    A goal's ``purchase_account`` is an optional key, and a split's ``plan_allocations``
+    may now name a goal, so no row changes; the version itself is the step. It keeps a
+    release that does not know them (schema 16) from opening the book: that release
+    would show a goal's spent money as still set aside, and drop what the goal is for
+    when it saved it.
+    """
+
+
 MIGRATIONS: dict[int, Migration] = {
     13: Migration(13, 14, "write plan links as split allocations", _v13_to_v14),
     14: Migration(14, 15, "let schedules carry notes, tags, and documents", _v14_to_v15),
     15: Migration(15, 16, "keep schedule changes as whole-transaction versions", _v15_to_v16),
+    16: Migration(16, 17, "let payments be matched to savings goals", _v16_to_v17),
 }
 MIN_SUPPORTED_SCHEMA_VERSION = min(MIGRATIONS)
 

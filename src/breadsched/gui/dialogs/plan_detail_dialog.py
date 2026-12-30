@@ -32,6 +32,7 @@ _SOURCE_NAMES = {
     "scheduled": "Scheduled",
     "one_off": "One-time estimate",
     "scenario_schedule": "Scenario estimate",
+    "goal": "Savings goal",
 }
 
 

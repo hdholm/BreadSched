@@ -400,6 +400,7 @@ _SERVICE_MESSAGES = {
         "Allocations cannot add up to more than the goal's target"
     ),
     "savings_goal.close.before_start": "A goal cannot close before it starts",
+    "savings_goal.close.before_payment": "A payment matched to the goal is dated after that",
     "receivable.payer.required": "Enter who owes this reimbursement",
     "receivable.not_found": "That reimbursable expense no longer exists",
     "inference.confidence.invalid": "The confidence must be between 0 and 1",
@@ -508,6 +509,10 @@ _SERVICE_MESSAGES = {
     "matching.occurrence.not_found": "The planned occurrence no longer exists",
     "matching.occurrence.closed": "The planned occurrence is closed; reopen it first",
     "matching.currency.mismatch": "The transaction and the planned item use different currencies",
+    "matching.goal.not_spending": (
+        "A savings goal is spent on an expense, an asset, or a loan, not by moving money "
+        "between cash accounts or paying a card"
+    ),
     "matching.amount.sign": "Match an amount of the split's own sign",
     "matching.amount.too_large": "A split cannot count for more than its amount",
     "claim.attachment.split.ineligible": "Choose one eligible transaction split",
