@@ -1750,7 +1750,7 @@ Expense Explorer uses the applied Plan horizon, **Group by** period (month,
 quarter, or year), and scenario; changing them changes the periods and planned
 amounts it shows. Actuals are recorded transactions, with the same treatment of
 refunds and other special flows as Plan. Remaining uses only actuals posted through
-the as-of date. Open it from Plan
+the as-of date. Open it from Plan or Reports
 ([desktop](guide/desktop.md#expense-explorer), [browser](guide/web.md#expense-explorer)).
 
 - **Spending over time** charts every period in the applied Plan range three ways:

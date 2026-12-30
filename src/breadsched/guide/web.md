@@ -548,8 +548,9 @@ with **Inherit again**.
 
 ### Expense Explorer
 
-Apply the Plan controls first, then scroll to **Expense Explorer** on the Plan page,
-below the cash outlook. Choose a period in any **Spending over time** or **Income
+Choose **Expense Explorer** in **Reports**, set the first and last month (**From** and
+**Through**) and **Group by**, and choose **Run**. **Expense Explorer…** on the Plan page
+opens it with the applied Plan's range and scenario instead. Choose a period in any **Spending over time** or **Income
 over time** chart (click it, or Tab to it and press Enter) or in its table to make
 it the comparison period (the **Income detail** list below the income charts shows
 that period's dated income), use **Sort by** to order the category rows, and choose
@@ -726,8 +727,9 @@ and choose **Accept selected**.
 
 ## Print
 
-**Print** prints the current view with navigation and actions removed. On Plan it
-includes the applied Expense Explorer with its selected comparison and detail.
+**Print** prints the current view with navigation and actions removed. On Reports
+it prints the report shown, such as the Expense Explorer with its selected comparison and
+detail.
 
 ## Preferences
 
