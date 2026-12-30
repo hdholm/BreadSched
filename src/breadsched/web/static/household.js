@@ -95,6 +95,7 @@ async function showGoals() {
       el("td", { class:"num" }, money(goal.set_aside)),
       el("td", { class:"num" }, money(goal.spent)),
       el("td", { class:"num" }, money(goal.remaining)),
+      el("td", { class:"num" }, goal.monthly === null ? "—" : money(goal.monthly)),
       el("td", {}, goal.status_text),
       el("td", { class:"goal-changes" },
         (goal.overrides || []).map((item) => item.text).join("; ") || "—"),
@@ -153,7 +154,7 @@ async function showGoals() {
       data.goals.length
         ? table(["Goal", "Held in", "Target date", { label:"Target", num:true },
           { label:"In the jar", num:true }, { label:"Spent", num:true },
-          { label:"Still to save", num:true }, "Status",
+          { label:"Still to save", num:true }, { label:"Needed a month", num:true }, "Status",
           "Scenario changes", ""], rows)
         : el("p", { class:"note" }, "No savings goals yet."),
       totals ? el("p", { class:"note" }, totals) : null,

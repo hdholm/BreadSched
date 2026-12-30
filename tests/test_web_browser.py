@@ -775,11 +775,12 @@ def test_dashboard_shows_net_worth_history_and_regroups_it(page):
     charts = page.locator(".net-worth-history figure.model-chart")
     assert [charts.nth(i).get_attribute("data-key") for i in range(charts.count())] == [
         "net_worth",
+        "net_worth_movement",
         "net_worth_composition",
     ]
     assert charts.nth(0).locator("svg path[stroke]").count() == 3
-    assert charts.nth(1).locator("svg path[fill^='var(--series-']").count() >= 1
-    assert "Total" in charts.nth(1).locator("details.chart-values").text_content()
+    assert charts.nth(2).locator("svg path[fill^='var(--series-']").count() >= 1
+    assert "Total" in charts.nth(2).locator("details.chart-values").text_content()
     months = rows.count()
     page.locator(".net-worth-history select").select_option("year")
     page.wait_for_selector(".net-worth-points tbody tr >> nth=0")

@@ -1518,7 +1518,9 @@ def net_worth_history_layout(history: NetWorthHistory, currency: str = "") -> Re
     blocks: tuple[Block, ...] = (
         Paragraph(
             "Assets less debts, market-valued at each period end. A point with a missing "
-            "quote shows — and names the account rather than guessing a conversion."
+            "quote shows — and names the account rather than guessing a conversion. What came "
+            "in and went out are transactions; changes in value are prices, exchange rates, "
+            "and assets losing value."
         ),
         *(ModelChart(chart) for chart in charts[:1] if not chart.empty),
         *_notes((charts[0].partial_note,) if charts and charts[0].partial_note else ()),
@@ -1900,7 +1902,7 @@ def chart_table(model: ChartModel) -> Table:
             "Category",
             *(f"#{series.name}" for series in model.series),
             *(("#Total",) if totals else ()),
-            *(("What changed",) if any(model.notes) else ()),
+            *(("Notes",) if any(model.notes) else ()),
         ),
         tuple(
             TableRow(

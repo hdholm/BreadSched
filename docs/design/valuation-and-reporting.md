@@ -548,9 +548,12 @@ section, the GTK Dashboard **History** dialog, and the printable report all rend
 the same points. `net_worth_charts` draws them on the shared chart model: assets,
 debts, and net worth as lines (slots 1 to 3; a withheld point breaks each line and
 the chart's note names it), and the groups stacked, assets up and debts down, with
-net worth as each column's total (the seven largest groups named, the rest as
+net worth as each column's total. Between them, `net_worth_movement` stacks each point's
+`money_in`, `money_out`, and `value_change`, which sum to its `change`: the net effects
+of the transactions since the point before (`_with_movements`, one read of the splits,
+converted as the change drill-down converts them) and the rest. (In the composition, the seven largest groups named, the rest as
 **Other**; the service asserts each complete column sums to net worth). The GTK
-dialog, the browser section, and the printout show both charts; each point's
+dialog, the browser section, and the printout show all three charts; each point's
 breakdown lists its groups.
 `query_net_worth_change(start, end, today)` explains one change. It values net worth
 at the end of `start - 1` and on `min(end, today)` the way a history point is valued.

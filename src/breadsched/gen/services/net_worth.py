@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from bisect import bisect_right
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from ..db.sqlite import DbSQLite
@@ -55,6 +56,13 @@ class NetWorthPoint:
     #: Withheld (unavailable) with the excluded balances when ``missing`` (#236).
     completeness: Completeness = field(default_factory=Completeness)
     groups: tuple[NetWorthLine, ...] = ()
+    #: Why it changed since the point before: the transactions that raised net worth,
+    #: those that lowered it (negative), and the rest, from prices, exchange rates, and
+    #: assets losing value. They sum exactly to ``change``; ``None`` when it is, or when
+    #: a transaction has no quote.
+    money_in: Money | None = None
+    money_out: Money | None = None
+    value_change: Money | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +239,54 @@ def _net_worth_on(
     return net, missing
 
 
+def _effect(db: DbSQLite, amount: Amount, posted_on: date, reporting: str) -> Money | None:
+    """A transaction's net worth effect at its own date's quote (``None`` without one)."""
+    if amount.commodity == reporting:
+        return amount.value
+    converted = valuation.convert_currency(db, amount, as_of=posted_on, currency=reporting).amount
+    return converted.value if converted is not None else None
+
+
+def _with_movements(
+    db: DbSQLite, accounts: list[Account], points: list[NetWorthPoint], reporting: str
+) -> tuple[NetWorthPoint, ...]:
+    """Each point with what came in, went out, and changed in value since the one before."""
+    if len(points) < 2:
+        return tuple(points)
+    raw: dict[str, Amount] = {}
+    posted: dict[str, date] = {}
+    for account in accounts:
+        for row in db.split_rows(account.handle, start=points[1].start, end=points[-1].valued_on):
+            value = Amount(Money(row["value_num"], row["value_den"]), row["currency"] or reporting)
+            raw[row["txn"]] = ledger._accumulate(raw.get(row["txn"]), value)
+            posted[row["txn"]] = date.fromisoformat(row["post_date"])
+    starts = [point.start for point in points]
+    gains, losses = [Money(0)] * len(points), [Money(0)] * len(points)
+    unknown: set[int] = set()
+    for handle, amount in raw.items():
+        if not amount:
+            continue  # a transfer between the household's own accounts
+        index = bisect_right(starts, posted[handle]) - 1
+        effect = _effect(db, amount, posted[handle], reporting)
+        if effect is None:
+            unknown.add(index)
+        elif effect > 0:
+            gains[index] = gains[index] + effect
+        else:
+            losses[index] = losses[index] + effect
+    return tuple(
+        point
+        if point.change is None or index in unknown
+        else replace(
+            point,
+            money_in=gains[index],
+            money_out=losses[index],
+            value_change=point.change - gains[index] - losses[index],
+        )
+        for index, point in enumerate(points)
+    )
+
+
 def query_net_worth_change(
     db: DbSQLite, start: date, end: date, today: date | None = None
 ) -> ServiceResult[NetWorthChange]:
@@ -292,22 +348,17 @@ def query_net_worth_change(
             mnemonics[amount.commodity] = (
                 commodity.mnemonic if commodity is not None else amount.commodity
             )
-        effect: Money | None = amount.value
-        if amount.commodity != reporting:
-            converted = valuation.convert_currency(
-                db, amount, as_of=posted_on, currency=reporting
-            ).amount
-            effect = converted.value if converted is not None else None
-            if effect is None:
-                missing.append(
-                    Excluded(
-                        "posting",
-                        description or "Untitled",
-                        mnemonics[amount.commodity],
-                        amount.value,
-                        posted_on,
-                    )
+        effect = _effect(db, amount, posted_on, reporting)
+        if effect is None:
+            missing.append(
+                Excluded(
+                    "posting",
+                    description or "Untitled",
+                    mnemonics[amount.commodity],
+                    amount.value,
+                    posted_on,
                 )
+            )
         postings.append(
             NetWorthPosting(
                 handle,
@@ -471,7 +522,8 @@ def query_net_worth_history(
             )
         )
         previous = net
-    return ServiceResult.success(NetWorthHistory(start, end, grouping, as_of, tuple(points)))
+    explained = _with_movements(db, accounts, points, reporting)
+    return ServiceResult.success(NetWorthHistory(start, end, grouping, as_of, explained))
 
 
 #: The most groups a composition chart names; the rest share one "Other".
@@ -487,6 +539,10 @@ def net_worth_charts(history: NetWorthHistory, currency: str = "") -> tuple[Char
     so a column's segments sum to that point's net worth (its ``totals``). Groups
     are ranked by their largest value; past the seventh, the rest are combined as
     "Other". A partial point (valued to date) is marked with an as-of rule.
+
+    With two points or more, one between them says why net worth moved: what came in up
+    from zero, what went out down, and changes in value either way, summing to each
+    period's change (its ``totals``).
     """
     points = history.points
     if not points:
@@ -574,4 +630,24 @@ def net_worth_charts(history: NetWorthHistory, currency: str = "") -> tuple[Char
         partial_note=note,
         totals=tuple(point.net_worth for point in points),
     )
-    return lines, composition
+    explained = points[1:]
+    if not explained:
+        return lines, composition
+    unexplained = [point.label for point in explained if point.money_in is None]
+    movement = ChartModel(
+        "net_worth_movement",
+        "What moved net worth",
+        STACKED,
+        tuple(point.label for point in explained),
+        (
+            ChartSeries("money_in", "Came in", tuple(p.money_in for p in explained), 3),
+            ChartSeries("money_out", "Went out", tuple(p.money_out for p in explained), 2),
+            ChartSeries("value", "Changes in value", tuple(p.value_change for p in explained), 1),
+        ),
+        currency,
+        partial_note=(
+            f"Missing quote, so left out: {', '.join(unexplained)}." if unexplained else ""
+        ),
+        totals=tuple(point.change if point.money_in is not None else None for point in explained),
+    )
+    return lines, movement, composition

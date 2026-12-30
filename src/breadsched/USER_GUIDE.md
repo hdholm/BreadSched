@@ -1724,8 +1724,12 @@ conversion, the charts leave it out and say so instead of drawing zero, and the
 change on either side of it is left blank (see
 [Complete, partial, and unavailable values](#complete-partial-and-unavailable-values)).
 
-Two charts sit above the table: assets, debts, and net worth as lines, and net
-worth's composition, with each group of accounts stacked (assets above zero, debts
+Three charts sit above the table. The first draws assets, debts, and net worth as
+lines. **What moved net worth** shows, for each period after the first, what came in
+above zero, what went out below, and **Changes in value**: prices, exchange rates, and
+assets losing value. A transaction counts by what it changed as a whole, so a paycheck
+is its take-home pay, and moving money between your own accounts counts as nothing. The
+last chart is net worth's composition, with each group of accounts stacked (assets above zero, debts
 below) so every column adds up to that period's net worth. A group is a top-level
 account tree; when all your assets sit under one **Assets** account (or all your
 debts under one **Liabilities** account), its subaccounts are the groups instead,
@@ -2563,7 +2567,9 @@ day instead.
 
 The goal list is charted too: one column per open goal, labelled with its target
 month, with what is set aside, what is still to save, and what has been spent
-stacked, so each column reaches the goal's target.
+stacked, so each column reaches the goal's target. **Needed a month** is what is still
+to save divided by the months left before the target date, this month counting as one
+when the date is in it.
 
 You can add extra money to a goal's jar at any time, for example a bonus. It is set
 aside in full on its date, and later income spreads only what is still missing.

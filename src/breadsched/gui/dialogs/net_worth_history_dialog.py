@@ -100,7 +100,9 @@ class NetWorthHistoryDialog(BoundedWindow):
             "Assets less debts, market-valued at each period end (the last on "
             f"{shown_date(history.as_of)}). A point with a missing quote is left out "
             "of the charts and names the account instead of guessing a conversion. "
-            "The second chart stacks each group of accounts, assets above zero and "
+            "The next shows why it moved: what came in, what went out, and changes in "
+            "prices, exchange rates, and the worth of cars and the like. "
+            "The last stacks each group of accounts, assets above zero and "
             "debts below, so each column adds up to net worth."
         )
         explanation.set_wrap(True)

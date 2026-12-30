@@ -451,7 +451,8 @@ class ModelChartView(Gtk.DrawingArea):
                     amount = self._amount(bar.series, bar.category)
                     if bar.share is not None:
                         return f"{name}, {series.name}: {bar.share:.0f}% ({amount}{currency})"
-                    return f"{name}, {series.name}: {amount}{currency}"
+                    note = self.model.notes[bar.category] if self.model.notes else ""
+                    return f"{name}, {series.name}: {amount}{currency}" + (note and f"\n{note}")
             return None
         xs = self.layout.xs
         if not xs or not (self.layout.left - 6 <= x <= self.layout.left + self.layout.width + 6):

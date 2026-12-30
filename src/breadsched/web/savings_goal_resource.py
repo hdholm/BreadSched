@@ -45,6 +45,7 @@ def goal_json(item: GoalProgress) -> dict[str, object]:
         "from_income": item.from_income,
         "set_aside": item.set_aside,
         "remaining": item.remaining,
+        "monthly": item.monthly,
         "spent": item.spent,
         "payments": item.payments,
         "purchase_account": goal.purchase_account,

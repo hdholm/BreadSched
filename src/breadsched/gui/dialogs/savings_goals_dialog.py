@@ -221,16 +221,17 @@ class SavingsGoalsDialog(BoundedWindow):
             "In the jar",
             "Spent",
             "Still to save",
+            "Needed a month",
             "Status",
             "Scenario changes",
         )
         for column, heading in enumerate(headings):
-            label = Gtk.Label(label=heading, xalign=1 if 3 <= column <= 6 else 0)
+            label = Gtk.Label(label=heading, xalign=1 if 3 <= column <= 7 else 0)
             label.add_css_class("dim")
             self.goal_rows.attach(label, column, 0, 1, 1)
         goals = report.goals if report is not None else ()
         if not goals:
-            self.goal_rows.attach(Gtk.Label(label="No savings goals yet.", xalign=0), 0, 1, 9, 1)
+            self.goal_rows.attach(Gtk.Label(label="No savings goals yet.", xalign=0), 0, 1, 10, 1)
         for row, item in enumerate(goals, start=1):
             cells = (
                 (item.goal.name, False),
@@ -240,6 +241,7 @@ class SavingsGoalsDialog(BoundedWindow):
                 (item.set_aside.format(), True),
                 (item.spent.format(), True),
                 (item.remaining.format(), True),
+                (item.monthly.format() if item.monthly is not None else "—", True),
                 (shown_text(goal_status_text(item)), False),
                 (
                     "\n".join(
@@ -274,7 +276,7 @@ class SavingsGoalsDialog(BoundedWindow):
                 partial(self.delete, handle),
             )
             for offset, button in enumerate((edit, toggle, payments, delete)):
-                self.goal_rows.attach(button, 9 + offset, row, 1, 1)
+                self.goal_rows.attach(button, 10 + offset, row, 1, 1)
         model = goals_chart(goals, view.currency)
         self.chart.set_model(model)
         self.chart.set_visible(not model.empty)

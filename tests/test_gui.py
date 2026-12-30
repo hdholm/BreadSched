@@ -9473,11 +9473,11 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert stored.target_amount == Money(1500) and not stored.excluded
-            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: target 1,500.00"
+            assert dialog.goal_rows.get_child_at(9, 1).get_label() == "Lean: target 1,500.00"
             dialog.override_target.set_text("")
             dialog.override_excluded.set_active(True)
             assert dialog.apply_override()
-            assert dialog.goal_rows.get_child_at(8, 1).get_label() == "Lean: left out"
+            assert dialog.goal_rows.get_child_at(9, 1).get_label() == "Lean: left out"
             dialog.override_excluded.set_active(False)
             assert dialog.apply_override()
             assert app.db.get_scenario(scenario.handle).goal_overrides == {}
@@ -9519,7 +9519,7 @@ class TestDashboardView:
             assert dialog.apply_override()
             stored = app.db.get_scenario(scenario.handle).goal_overrides[goal.handle]
             assert (stored.purchase_on, stored.purchase_account) == (target_date, into)
-            assert "bought on" in dialog.goal_rows.get_child_at(8, 1).get_label()
+            assert "bought on" in dialog.goal_rows.get_child_at(9, 1).get_label()
             # A purchase before the target date is refused and keeps the stored change.
             dialog.purchase_on.set_text(today.isoformat())
             assert not dialog.apply_override()

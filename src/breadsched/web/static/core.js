@@ -806,7 +806,7 @@ function modelChart(model, { collapseTable = false, selected = null, onSelect = 
   };
   const valuesTable = table(["", ...model.series.map((series) => ({ label: series.name, num: true })),
     ...(totals ? [{ label: "Total", num: true }] : []),
-    ...((model.notes || []).some(Boolean) ? ["What changed"] : [])],
+    ...((model.notes || []).some(Boolean) ? ["Notes"] : [])],
     model.categories.map((category, index) => el("tr", { class: index === selected ? "selected" : null },
       el("td", {}, category),
       ...model.series.map((series, position) => cell(series, position, index)),

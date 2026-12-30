@@ -51,6 +51,9 @@ it. Older versions cannot open the upgraded book.
   dates, scenario withdrawals starting, and accounts running out. **Other assets**, such
   as a home or car, are no longer drawn as **Investments**; tables that add the two say
   **Investments and property**.
+- **Net worth history shows why it moved**: what came in, what went out, and changes in
+  prices, exchange rates, and the worth of cars and the like, for each period.
+- **Each savings goal says what it needs a month** to reach its target on time.
 - **The Plan's lowest and ending cash start from today's cash.** They were counted from the
   plan's first day as if everything since had gone to plan, so the lowest point could be a
   day already past, and disagree with the Dashboard and Projection. A Plan starting after
