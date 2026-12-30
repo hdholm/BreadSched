@@ -229,6 +229,17 @@ async function showReports() {
       item.name)));
   const describe = el("p", { class: "note" });
   let run = async () => {};
+  // Only the latest run may show its result: a slower one, of a report since left or of
+  // an earlier range, must not replace it.
+  let latest = 0;
+  const show = async (load) => {
+    const mine = ++latest;
+    output.replaceChildren(el("p", { class: "note" }, "Running…"));
+    try {
+      const found = await load();
+      if (mine === latest) output.replaceChildren(...(found ? [found] : []));
+    } catch (error) { if (mine === latest) fail(error); }
+  };
   const runButton = () => el("button", { class: "action primary", type: "button",
     onclick: () => run() }, "Run");
   const fail = (error) => output.replaceChildren(el("p", { class: "note neg" }, error.message));
@@ -255,25 +266,18 @@ async function showReports() {
           period: value("period"), scenario: state.reportRange?.scenario || null };
         return state.reportRange;
       };
-      run = async () => {
-        output.replaceChildren(el("p", { class: "note" }, "Running…"));
-        try {
-          if (report.section) output.replaceChildren(await report.section(form()));
-          else { output.replaceChildren(); await report.open(form()); }
-        } catch (error) { fail(error); }
-      };
+      run = () => show(async () => {
+        if (report.section) return report.section(form());
+        await report.open(form());
+        return null;
+      });
       controls.replaceChildren(...fields, runButton());
       await run();
       return;
     }
     const form = breadletOptions(report);
-    run = async () => {
-      output.replaceChildren(el("p", { class: "note" }, "Running…"));
-      try {
-        const found = await runBreadlet("report", report.id, form.values());
-        output.replaceChildren(renderDocument(found.document));
-      } catch (error) { fail(error); }
-    };
+    run = () => show(async () =>
+      renderDocument((await runBreadlet("report", report.id, form.values())).document));
     controls.replaceChildren(...form.fields, runButton());
     await run();
   };

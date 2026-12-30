@@ -1545,6 +1545,24 @@ def test_ranged_reports_run_when_opened_from_reports(page):
     assert re.fullmatch(r"\d{4}-\d{2}", start.input_value())
 
 
+def test_a_slow_report_does_not_replace_the_one_chosen_after_it(page):
+    held = []
+    page.route(
+        "**/api/expense-explorer*",
+        lambda route: route.continue_() if held else held.append(route),
+    )
+    _nav(page, "Reports")
+    page.wait_for_selector(".breadlet-output:has-text('Running…')")
+    page.get_by_label("Report").select_option("net-worth")
+    page.wait_for_selector("h2:has-text('Net worth history')")
+    assert held
+    held[0].continue_()
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(1500)
+    assert page.locator("h2:has-text('Net worth history')").count() == 1
+    assert page.locator(".expense-explorer").count() == 0
+
+
 def test_budget_jars_open_from_the_plan_and_print_alone(page, served):
     from breadsched.gen.lib import (
         AccountType,
