@@ -18,7 +18,7 @@ from fractions import Fraction
 from typing import Literal
 
 from ..db.sqlite import DbSQLite
-from ..lib.account import Account, AccountClass, AccountType
+from ..lib.account import Account, AccountClass, AccountType, Depreciation
 from ..lib.formula import FormulaError
 from ..lib.money import Money, Rate, money_sum
 from ..lib.recurrence import add_months
@@ -26,7 +26,7 @@ from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
 from ..lib.schedule_versions import ScheduledVersion, VersionKind, amount_change_dates
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
 from ..lib.transaction import InvestmentActivityKind
-from . import investment, planning, share_prices, valuation
+from . import depreciation, investment, planning, share_prices, valuation
 from . import schedule as schedule_engine
 from .conversion import (
     ReportingConverter,
@@ -207,7 +207,7 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
                 if account.liability.annual_interest
                 else assumption_sources["liability_interest"]
             )
-        if account.investment.annual_return:
+        if account.depreciates or account.investment.annual_return:
             return "Account"
         if account.atype.is_investment:
             return assumption_sources["investment_return"]
@@ -222,6 +222,7 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
         | set(ledger.holding_movements)
         | set(ledger.holding_contributions)
         | set(ledger.investment_growth)
+        | set(ledger.depreciation)
         | set(ledger.closing_holdings),
         key=account_name,
     )
@@ -234,7 +235,8 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
             name=account_name(handle),
             opening=ledger.opening_holdings.get(handle, Money(0)),
             movement=ledger.holding_movements.get(handle, Money(0)),
-            accrual=ledger.investment_growth.get(handle, Money(0)),
+            accrual=ledger.investment_growth.get(handle, Money(0))
+            + ledger.depreciation.get(handle, Money(0)),
             closing=ledger.closing_holdings.get(handle, Money(0)),
             annual_rate=rate,
             annual_rate_source=rate_source(account) if account is not None else "Unavailable",
@@ -305,6 +307,7 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
             amount for amount in ledger.holding_rollovers.values() if amount > 0
         ),
         investment_growth=money_sum(ledger.investment_growth.values()),
+        depreciation=money_sum(ledger.depreciation.values()),
         holdings_close=ledger.holdings_close,
         liabilities_open=ledger.liabilities_open,
         liability_movements=money_sum(item.movement for item in liabilities),
@@ -349,6 +352,8 @@ def _resolve_rate(
             if account.liability.annual_interest
             else assumptions.liability_interest
         )
+    if account.depreciates:
+        return Rate(-account.depreciation.annual_rate)
     if account.investment.annual_return:
         return Rate(account.investment.annual_return)
     if account.atype.is_investment:
@@ -376,6 +381,8 @@ class _EventMonthFlows:
     investment_fees: dict[str, Money] = field(default_factory=dict)
     holding_rollovers: dict[str, Money] = field(default_factory=dict)
     investment_growth: dict[str, Money] = field(default_factory=dict)
+    #: What assets that lose value over time lost (negative).
+    depreciation: dict[str, Money] = field(default_factory=dict)
     liability_interest: dict[str, Money] = field(default_factory=dict)
     liability_movements: dict[str, Money] = field(default_factory=dict)
     debt_payments: dict[str, Money] = field(default_factory=dict)
@@ -438,11 +445,13 @@ def _advance_event_state(
             if rate and balance < 0:
                 # Below zero, a holding has nothing invested to earn on: compounding
                 # it would make a higher return lower the projection.
-                flows.below_zero.add(handle)
+                if not account.depreciates:
+                    flows.below_zero.add(handle)
                 rate = Rate(0)
             growth = (balance * rate).quantize(_PROJECTION_MONEY_DENOMINATOR) if rate else Money(0)
             holdings[handle] = balance + growth
-            flows.investment_growth[handle] = flows.investment_growth.get(handle, Money(0)) + growth
+            accrued = flows.depreciation if account.depreciates else flows.investment_growth
+            accrued[handle] = accrued.get(handle, Money(0)) + growth
             if prices is not None and handle in prices and price_rate:
                 prices[handle] = (prices[handle] + prices[handle] * price_rate).quantize(
                     _PROJECTION_MONEY_DENOMINATOR
@@ -682,6 +691,7 @@ def _apply_event(
     accounts: dict[str, Account],
     cash: Money,
     holdings: dict[str, Money],
+    costs: dict[str, Money],
     debts: dict[str, Money],
     flows: _EventMonthFlows,
     schedule_growth: dict[str, _ScheduleGrowth],
@@ -721,7 +731,19 @@ def _apply_event(
             cash = cash + amount
             flows.cash_flow = flows.cash_flow + amount
         elif cls is AccountClass.ASSET:
-            holdings[account.handle] = holdings.get(account.handle, Money(0)) + amount
+            held = holdings.get(account.handle, Money(0))
+            holdings[account.handle] = held + amount
+            if account.depreciates:
+                # Taking out part of what it cost takes out that part of its value: the
+                # rest of the cost was already lost to depreciation, so it is given back.
+                cost = costs.get(account.handle, Money(0))
+                left = depreciation.after_posting(held, cost, amount).quantize(fraction)
+                costs[account.handle] = cost + amount
+                holdings[account.handle] = left
+                if given_back := left - held - amount:
+                    flows.depreciation[account.handle] = (
+                        flows.depreciation.get(account.handle, Money(0)) + given_back
+                    )
             _record_holding_activity(
                 db,
                 account,
@@ -957,6 +979,8 @@ def _project_events(
 
     cash = Money(0)
     holdings: dict[str, Money] = {}
+    #: What each depreciating holding cost, for a sale to take out.
+    costs: dict[str, Money] = {}
     debts: dict[str, Money] = {}
     accounts: dict[str, Account] = {}
     #: Each security holding's modeled price per share and the shares it holds.
@@ -969,9 +993,11 @@ def _project_events(
             continue
         accounts[account.handle] = _without_rates(account) if flat else account
         opening = scenario.effective_opening_overrides.get(account.handle)
+        cost = opening
         if opening is None:
             valued = valuation.account_value(db, account, as_of=day_before)
             opening = valued.total
+            cost = valued.cost
             if valued.missing_quote and valued.currency is not None:
                 # A foreign-currency balance without a quote is not reporting money.
                 unconverted.append(
@@ -989,6 +1015,7 @@ def _project_events(
             cash = cash + opening
         elif account.account_class is AccountClass.ASSET:
             holdings[account.handle] = opening
+            costs[account.handle] = cost if cost is not None else opening
             opening_price = share_prices.share_values(db, account.handle, day_before)
             if opening_price.get("price"):
                 # A security holding: its value is its shares at a modeled price,
@@ -1303,6 +1330,7 @@ def _project_events(
                 accounts,
                 cash,
                 holdings,
+                costs,
                 debts,
                 flows,
                 schedule_growth,
@@ -1345,6 +1373,7 @@ def _project_events(
             investment_fees=dict(flows.investment_fees),
             holding_rollovers=dict(flows.holding_rollovers),
             investment_growth=dict(flows.investment_growth),
+            depreciation=dict(flows.depreciation),
             liability_interest=dict(flows.liability_interest),
             debt_payments=dict(flows.debt_payments),
             liability_movements=dict(flows.liability_movements),
@@ -1392,6 +1421,7 @@ def _project_events(
                 debt_payments=money_sum(flows.debt_payments.values()),
                 interest_earned=flows.cash_interest,
                 investment_growth=money_sum(flows.investment_growth.values()),
+                depreciation=money_sum(flows.depreciation.values()),
                 interest_charged=money_sum(flows.liability_interest.values()),
                 cash_close=cash,
                 holdings=money_sum(holdings.values()),
@@ -1459,6 +1489,7 @@ def _without_rates(account: Account) -> Account:
     copy.handle = account.handle
     copy.investment.annual_return = Decimal(0)
     copy.liability.annual_interest = Decimal(0)
+    copy.depreciation = Depreciation()
     return copy
 
 

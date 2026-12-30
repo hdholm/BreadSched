@@ -732,7 +732,8 @@ and default household-planning behavior:
 - **Cash** is immediately spendable physical or on-hand money.
 - **Bank** is immediately spendable institutional money and supports statement,
   reconciliation, import, and payment-source workflows.
-- **Asset** is property or non-liquid value included in net worth.
+- **Asset** is property or non-liquid value included in net worth. A car or household
+  goods can [lose value over time](#cars-and-household-goods-that-lose-value).
 - **Investment** holds market-valued securities and investment activity.
 - **Retirement** holds restricted or tax-advantaged savings. Investment children
   inherit the retirement context.
@@ -771,6 +772,85 @@ GnuCash fields under **Details…** (a color or tax code, say). GnuCash is not t
 system of record. A later import keeps what you changed and still brings what
 changed only in GnuCash; a field changed in both keeps your value, and the import
 summary says how many it kept. Account changes are not written back to GnuCash.
+
+### Cars and household goods that lose value
+
+A car, furniture, or an appliance is worth less each year than you paid. Left at its
+price, it makes your net worth look better than it is. Turn on **Loses value over
+time** in an **Asset** account's settings and give a yearly percentage, and BreadSched
+works out what is left ([desktop](guide/desktop.md#accounts),
+[browser](guide/web.md#accounts)). It is off until you turn it on, and it applies only
+to accounts of type Asset.
+
+**How it works.** Each year takes the same percentage of what the thing is *still*
+worth, not of what it cost, so it loses most when it is new and never quite reaches
+zero. A 30,000 car at 15% a year:
+
+| After | Worth | Lost that year |
+|---|---|---|
+| Bought | 30,000 | – |
+| 1 year | 25,500 | 4,500 |
+| 2 years | 21,675 | 3,825 |
+| 5 years | 13,311 | 2,349 |
+
+The value goes down a little every day, not once a year. Anything you add to the
+account later, such as a second car or a new sofa, loses value from its own date.
+
+**Choosing a percentage.** BreadSched proposes 15%, a rough figure for a car. Many
+cars lose more than that in their first year, furniture and appliances often lose
+about 20% a year, and electronics more. These are starting points, not appraisals:
+look up what yours would sell for now and then. If things lose value at different
+rates, give each its own account, such as **Car** and **Household goods**.
+
+**If you know what it is worth.** Enter the **Known value** and the date it was worth
+that, from a price guide or an insurance valuation, say. The value then declines from
+that figure and date. A car worth 14,000 on June 1 at 15% is worth 11,900 a year later,
+whatever it cost. Enter a newer figure whenever you have one; it replaces the last.
+Before that date, the value is still worked out from the purchase, so a known value
+shows in the net worth history as a step. Use a known value also when you have been
+writing the car down with your own entries. Otherwise it would lose value twice: once
+through your entries and once more here.
+
+**What changes, and what does not.** Nothing is posted.
+
+- **Net worth, the Dashboard's groups, and net worth history** use what it is worth on
+  each date, past dates included, so turning it on changes the history too. A car
+  grouped with its loan shows the equity you really have, which can be below zero.
+  A period's change in net worth lists **Depreciation** on its own line, apart from
+  market and exchange-rate changes.
+  For an asset kept in a foreign currency the value is right, but its decline is counted
+  with the exchange-rate changes instead.
+- **Accounts** shows both figures: **Balance** is what you paid, and **Value** what it is
+  worth, with the cost and percentage beside it. In the browser, the table shows the
+  value, and the cost beside it.
+- **Projection** starts from what it is worth and carries on at the same percentage,
+  as **Depreciation**, apart from investment growth. A car a scenario buys, or one a
+  [savings goal](#spending-a-goal) buys there, loses value from the day it is bought.
+- **The register** keeps what you paid, and so do GnuCash exports.
+- **Available, the Plan, Budget jars, and spending reports** do not change. Losing value
+  moves no money, so it is not spending. Saving for the next car is what a
+  [savings goal](#savings-goals) is for.
+
+**Selling it.** The register still holds what you paid, so take all of that out when you
+sell. You sell the 30,000 car after five years for 12,000:
+
+| Account | Amount |
+|---|---|
+| Checking | 12,000 |
+| Loss on sale | 18,000 |
+| Car | (30,000) |
+
+The car's account is then empty and worth nothing. Your net worth falls by 1,311 that day,
+not 18,000, because the other 16,689 had already been taken off as the car aged. If
+**Loss on sale** is an Expense account, the 18,000 shows in that month's spending; use
+an Equity account if you would rather it did not. Taking out part of the cost takes out
+the same part of the value: take out 10,000 of the 30,000 and a third of the value
+goes with it. For a trade-in, enter the old car out and the new one in on the same day.
+
+**When not to use it.** Not for a home, which often gains value; adjust that with an
+entry when you have a new valuation. Not for investments, which have prices of their
+own. And this is not tax depreciation: it follows no tax schedule, and the
+[Tax year](#tax-year) report does not use it.
 
 ### Currencies and exchange rates
 
@@ -1644,7 +1724,9 @@ worth at the end of the day before the period and at its end (or today), and lis
 every transaction in between that changed it. It shows each transaction's asset and
 debt accounts and its effect, converted with the exchange rate applicable on the
 transaction's date. **Market and exchange-rate changes** is the rest of the change:
-price moves on securities and currencies you already held. Postings plus that line
+price moves on securities and currencies you already held. When an asset
+[loses value over time](#cars-and-household-goods-that-lose-value), that is a line of
+its own, **Depreciation**. Postings plus those lines
 always equal the change exactly. Transfers between your own accounts, such as
 paying a credit card from checking, do not change net worth and are only counted. If
 a transaction needs a quote that did not exist on its date, it shows **Missing
@@ -2104,7 +2186,9 @@ and across the whole projection, BreadSched shows four bridges
   interest, equals closing cash.
 - **Investments**: opening investments, plus planned movements (contributions,
   withdrawals and distributions, reinvested income, fees, rollovers), plus
-  investment performance, equals closing investments.
+  investment performance, equals closing investments. An asset that
+  [loses value over time](#cars-and-household-goods-that-lose-value) adds a
+  **Depreciation** line here and in net worth.
 - **Debts**: opening debts, plus principal borrowed less repaid, plus debt
   interest, equals closing debts.
 - **Net worth**: opening net worth, plus the planned events net of transfers, plus
@@ -2899,7 +2983,8 @@ everything GnuCash has a place for:
 What GnuCash has no place for is left out, and BreadSched lists it, with how much of
 it this book has, when it writes the file: the plan and its matches, jars, scenarios,
 savings goals, FSA claims, reimbursable expenses, the Dashboard, tags, a card's
-payment settings or a loan's terms, each account's kind and planning settings,
+payment settings or a loan's terms, how an asset loses value, each account's kind and
+planning settings,
 reconciliation statements, and a schedule's future changes (GnuCash gets the amounts
 in force at its next date) and skipped dates. An estimate becomes a disabled
 scheduled transaction named "(estimate)", which GnuCash keeps but never enters. A

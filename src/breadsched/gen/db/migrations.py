@@ -211,7 +211,8 @@ def _v16_to_v17(_conn: sqlite3.Connection) -> None:
     may now name a goal, so no row changes; the version itself is the step. It keeps a
     release that does not know them (schema 16) from opening the book: that release
     would show a goal's spent money as still set aside, and drop what the goal is for
-    when it saved it.
+    when it saved it. An asset account's optional ``depreciation`` came with the same
+    version, and would be dropped the same way.
     """
 
 

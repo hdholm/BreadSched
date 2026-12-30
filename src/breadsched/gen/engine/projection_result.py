@@ -77,6 +77,8 @@ class MonthLedger:
     #: Signed principal movement in natural debt-balance terms. Positive means
     #: more debt, negative means principal was paid down.
     liability_movements: dict[str, Money] = field(default_factory=dict)
+    #: What assets that lose value over time lost, as negative amounts.
+    depreciation: dict[str, Money] = field(default_factory=dict)
     #: User-facing reasons for escrow recognition in this reporting month.
     escrow_explanations: list[str] = field(default_factory=list)
     #: Exact dated plan events that contributed to this reporting month.
@@ -122,6 +124,7 @@ class MonthLedger:
             "investment_fees": dict(self.investment_fees),
             "holding_rollovers": dict(self.holding_rollovers),
             "investment_growth": dict(self.investment_growth),
+            "depreciation": dict(self.depreciation),
             "liability_interest": dict(self.liability_interest),
             "debt_payments": dict(self.debt_payments),
             "liability_movements": dict(self.liability_movements),
@@ -141,6 +144,7 @@ class MonthLedger:
             set(self.opening_holdings)
             | set(self.holding_movements)
             | set(self.investment_growth)
+            | set(self.depreciation)
             | set(self.closing_holdings)
         )
         for handle in holding_handles:
@@ -148,6 +152,7 @@ class MonthLedger:
                 self.opening_holdings.get(handle, Money(0))
                 + self.holding_movements.get(handle, Money(0))
                 + self.investment_growth.get(handle, Money(0))
+                + self.depreciation.get(handle, Money(0))
             )
             if self.closing_holdings.get(handle, Money(0)) != expected:
                 return False
@@ -201,6 +206,8 @@ class MonthRow:
     #: Projected savings-goal earmarks at month end, and the part held from cash.
     goals_set_aside: Money = field(default_factory=lambda: Money(0))
     goals_held: Money = field(default_factory=lambda: Money(0))
+    #: What assets that lose value over time lost this month (negative).
+    depreciation: Money = field(default_factory=lambda: Money(0))
 
     @property
     def cash_after_goals(self) -> Money:
@@ -246,6 +253,7 @@ class MonthRow:
             "liabilities",
         ):
             data[name] = getattr(self, name)
+        data["depreciation"] = self.depreciation
         data["goals_set_aside"] = self.goals_set_aside
         data["goals_held"] = self.goals_held
         data["cash_after_goals"] = self.cash_after_goals
@@ -309,6 +317,7 @@ class ProjectionMonthDetail:
     holdings: tuple[ProjectionAccountDetail, ...]
     liabilities: tuple[ProjectionAccountDetail, ...]
     escrow_explanations: tuple[str, ...] = ()
+    depreciation: Money = field(default_factory=lambda: Money(0))
 
 
 @dataclass(slots=True)
@@ -442,6 +451,7 @@ class Projection:
             "total_investment_fees": self.total("investment_fees"),
             "total_rollovers": self.total("rollovers"),
             "total_growth": self.total("investment_growth"),
+            "total_depreciation": self.total("depreciation"),
             "first_shortfall": shortfall.label if shortfall else None,
             "ending_goals_set_aside": self.rows[-1].goals_set_aside if self.rows else Money(0),
             "first_goal_shortfall": (

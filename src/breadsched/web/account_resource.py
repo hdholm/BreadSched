@@ -12,10 +12,14 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from ..api.contract import ApiError
+from ..api.fields import optional_date
 from ..gen.engine.cost_basis import shares_text
 from ..gen.lib import Account, AccountType, FsaFundingYear
+from ..gen.lib.account import DEFAULT_DEPRECIATION, Depreciation
 from ..gen.services import SaveAccount
+from ..gen.services.contracts import ServiceError
 from ..gen.services.security_prices import SaveSecurityPrice
+from ..presentation.messages import service_error_message
 from .controls import input_money
 
 if TYPE_CHECKING:
@@ -58,6 +62,7 @@ def accounts(api: Api) -> list[dict]:
                 "source_fields": [field.serialize() for field in account.source_fields],
                 "fsa_dependent_care": account.fsa.dependent_care,
                 "cost_basis_method": account.investment.cost_basis_method,
+                "depreciation": depreciation_json(account),
                 "fsa_years": [
                     {
                         "start": year.start.isoformat(),
@@ -190,6 +195,50 @@ def account_cost_basis_save(api: Api, payload: dict) -> dict:
     account.investment.cost_basis_method = str(payload.get("method", "")).strip()
     api.book.save_account(SaveAccount(account, existing_handle=account.handle, source=source))
     return {"handle": account.handle, "method": account.investment.cost_basis_method}
+
+
+def depreciation_json(account: Account) -> dict[str, object]:
+    """How an ordinary asset loses value, with the rate as a percentage; ``proposed`` is
+    what the editor fills in when it is turned on."""
+    terms = account.depreciation
+    return {
+        "percent": Depreciation.percent_text(terms.annual_rate) if terms.annual_rate else None,
+        "proposed": Depreciation.percent_text(DEFAULT_DEPRECIATION),
+        "stated_value": terms.stated_value,
+        "valued_on": terms.valued_on,
+    }
+
+
+def account_depreciation_save(api: Api, payload: dict) -> dict:
+    """Set how an ordinary asset loses value over time; no percentage turns it off."""
+    handle = str(payload.get("handle", ""))
+    stored = _stored(api, handle)
+    if stored is None:
+        raise KeyError(handle)
+    if stored.atype is not AccountType.ASSET:
+        raise ValueError("only an Asset account can lose value over time")
+    source = Account.from_dict(stored.serialize())
+    account = Account.from_dict(stored.serialize())
+    percent = str(payload.get("percent") or "").strip().removesuffix("%")
+    if not percent:
+        account.depreciation = Depreciation()
+    else:
+        try:
+            rate = Depreciation.rate_from_percent(input_money(payload, percent).to_decimal())
+        except (ValueError, ArithmeticError) as exc:
+            raise ValueError("enter the yearly loss as a percentage, such as 15") from exc
+        if rate == 0:
+            raise ValueError(
+                service_error_message(ServiceError("account.depreciation.rate.invalid"))
+            )
+        value = str(payload.get("stated_value") or "").strip()
+        account.depreciation = Depreciation(
+            rate,
+            input_money(payload, value) if value else None,
+            optional_date(payload, "valued_on"),
+        )
+    api.book.save_account(SaveAccount(account, existing_handle=account.handle, source=source))
+    return {"handle": account.handle, "depreciation": depreciation_json(account)}
 
 
 def account_type_save(api: Api, payload: dict) -> dict:

@@ -104,7 +104,9 @@ An account's type-specific settings are grouped into small records:
 `Account.card` (`CardTerms`: paid in full, usual payment, payment day, paying
 account), `Account.liability` (`LiabilityTerms`: annual interest, the linked asset),
 `Account.fsa` (`FsaPlan`: funding years, dependent care), `Account.investment`
-(`InvestmentSettings`: annual return, cost-basis method), and `Account.planning`
+(`InvestmentSettings`: annual return, cost-basis method), `Account.depreciation`
+(`Depreciation`: the share of its value an ordinary asset loses each year, and a value
+known on a date), and `Account.planning`
 (`PlanningChoices`: left out of projections, the emergency-fund and tax-relevance
 choices). Every account carries all of them, because a type can change and keeps
 its old settings; editors show, and `services.accounts` validates, the record the

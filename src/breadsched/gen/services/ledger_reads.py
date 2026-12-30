@@ -367,7 +367,8 @@ def _held_balance(
             (valuation.quantity_balance(db, item, as_of=as_of) for item in subtree), Money(0)
         )
         return held, account.commodity
-    if value is not None:
+    # An asset losing value over time shows here what its register does: its cost.
+    if value is not None and not all(item.depreciates for item in subtree):
         return value, None
     try:
         total = ledger.balance_recursive_amount(db, account.handle, as_of=as_of)

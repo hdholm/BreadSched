@@ -550,6 +550,11 @@ class ProjectionView(BaseView):
             ("Ending cash", result.ending_cash.format(parens_negative=True) + partial),
             ("Lowest cash", result.minimum_cash.format(parens_negative=True) + partial),
             ("Total growth", result.total("investment_growth").format()),
+            *(
+                [("Depreciation", lost.format(parens_negative=True))]
+                if (lost := result.total("depreciation"))
+                else []
+            ),
             ("Cash runs out", shortfall.label if shortfall else "Never"),
         ]
         self._render_summary(cards, alarm=shortfall is not None)

@@ -327,7 +327,11 @@ In Accounts, **New Account** and **Edit Account** (toolbar icons, the Actions me
 or an account's right-click menu) open the account editor: its name, type, parent,
 code, description, and notes, whether it is a placeholder or hidden, and the
 settings its type has, such as a card's payment terms, a loan's asset, an FSA's
-funding years, or an investment's return and cost method. **Open Register** (or
+funding years, or an investment's return and cost method. For a car or household goods,
+an Asset account has **Loses value over time**, with the percent it loses a year and,
+if you know one, a value and the date it was worth that; see
+[Cars and household goods that lose value](../USER_GUIDE.md#cars-and-household-goods-that-lose-value).
+**Open Register** (or
 double-clicking the account) opens its register. **Delete Account** (on the
 toolbar, in the menus, or in the editor) asks first, and refuses an account the
 book still needs, saying why. The account selected stays selected, and in view,

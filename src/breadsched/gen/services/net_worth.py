@@ -87,12 +87,12 @@ class NetWorthPosting:
 class NetWorthChange:
     """Why net worth moved between the end of ``opening_on`` and ``closing_on``.
 
-    ``posted`` sums the postings; ``revaluation`` is the rest of the change, from
-    market prices and exchange rates, so ``posted + revaluation == change``
-    exactly. Every total is ``None`` when a valuation or conversion it needs is
-    missing, and ``missing`` names what lacked a quote. ``transfers`` counts the
-    transactions left out because they only moved money between the household's
-    own asset and debt accounts.
+    ``posted`` sums the postings; ``depreciation`` is assets losing value over time;
+    ``revaluation`` is the rest of the change, from market prices and exchange rates,
+    so ``posted + depreciation + revaluation == change`` exactly. Every total is
+    ``None`` when a valuation or conversion it needs is missing, and ``missing`` names
+    what lacked a quote. ``transfers`` counts the transactions left out because they
+    only moved money between the household's own asset and debt accounts.
     """
 
     start: date
@@ -110,6 +110,9 @@ class NetWorthChange:
     missing: tuple[str, ...]
     #: Withheld (unavailable) with the excluded balances and postings (#236).
     completeness: Completeness = field(default_factory=Completeness)
+    #: What assets that lose value over time lost (negative), apart from
+    #: ``revaluation``. A sale that takes out a cost already lost gives it back.
+    depreciation: Money = field(default_factory=lambda: Money(0))
 
 
 def _top_level(db: DbSQLite, account: Account, cache: dict[str, str]) -> str:
@@ -252,6 +255,7 @@ def query_net_worth_change(
     }
     opening, opening_missing = _net_worth_on(db, accounts, opening_on, reporting, ledgers)
     names = {account.handle: db.full_name(account) for account in accounts}
+    opening_ledgers = dict(ledgers)
     raw: dict[str, Amount] = {}
     headers: dict[str, tuple[date, str]] = {}
     touched: dict[str, list[str]] = {}
@@ -322,8 +326,9 @@ def query_net_worth_change(
         if all(item.effect is not None for item in postings)
         else None
     )
+    lost = _depreciated(db, accounts, opening_on, closing_on, reporting, opening_ledgers, ledgers)
     revaluation = (
-        change - posted if complete and change is not None and posted is not None else None
+        change - posted - lost if complete and change is not None and posted is not None else None
     )
     return ServiceResult.success(
         NetWorthChange(
@@ -341,8 +346,34 @@ def query_net_worth_change(
             transfers,
             tuple(dict.fromkeys(_missing_names(missing))),
             Completeness.of(dict.fromkeys(missing), policy=Policy.WITHHOLD, as_of=closing_on),
+            lost,
         )
     )
+
+
+def _depreciated(
+    db: DbSQLite,
+    accounts: list[Account],
+    opening_on: date,
+    closing_on: date,
+    reporting: str,
+    opening: dict[str, Amount],
+    closing: dict[str, Amount],
+) -> Money:
+    """How much more (or less) of their cost depreciating accounts had lost at the end.
+
+    An account kept in another currency is left to the exchange-rate changes, which
+    its value mixes with."""
+    total = Money(0)
+    for account in accounts:
+        if not account.depreciates:
+            continue
+        for when, ledgers, sign in ((opening_on, opening, -1), (closing_on, closing, 1)):
+            held = ledgers[account.handle]
+            if held.commodity == reporting:
+                valued = valuation.account_value(db, account, as_of=when, ledger_amount=held)
+                total = total + (valued.total - held.value) * sign
+    return total
 
 
 def query_net_worth_history(

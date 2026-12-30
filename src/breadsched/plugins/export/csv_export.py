@@ -93,6 +93,7 @@ def export_projection(projection: Projection, path: str | Path) -> int:
         "debt_payments",
         "interest_earned",
         "investment_growth",
+        "depreciation",
         "interest_charged",
         "cash_close",
         "holdings",
@@ -142,6 +143,11 @@ def net_worth_change_csv(change: NetWorthChange) -> str:
     for label, when, value in (
         ("Opening net worth", change.opening_on, change.opening),
         ("Postings", change.closing_on, change.posted),
+        *(
+            [("Depreciation", change.closing_on, change.depreciation)]
+            if change.depreciation
+            else []
+        ),
         ("Market and exchange-rate changes", change.closing_on, change.revaluation),
         ("Closing net worth", change.closing_on, change.closing),
         ("Change", change.closing_on, change.change),

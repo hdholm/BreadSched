@@ -47,7 +47,9 @@ checks that no schedule or scenario was added or lost. A release that writes sch
 The 16→17 step lets a split be allocated to a savings goal (an allocation whose
 occurrence is `goal:<handle>`) and a goal name what it is for (`purchase_account`,
 written only when set). It rewrites no row: the version is the change of representation, because a release that writes
-schema 16 would keep the allocations but count the money as still set aside.
+schema 16 would keep the allocations but count the money as still set aside. Schema 17 also lets an
+asset account keep how it loses value (`depreciation`, written only when set), which such
+a release would drop when it saved the account.
 
 An explicit sequential registry (`gen.db.migrations`), a durable migration ledger, a
 transactional runner, and a verified pre-migration backup make that boundary

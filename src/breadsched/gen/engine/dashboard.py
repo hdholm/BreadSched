@@ -1419,13 +1419,14 @@ def _account_group_result(
         elif own.source == "currency" and own.price_date is not None:
             suffix = " · inverse rate" if own.conversion_path == "inverse" else ""
             note = f"{own.price_date} · {own.price_source or 'Unknown source'}{suffix}"
+        note = "; ".join(item for item in (valuation.decline_evidence(own), note) if item)
         members = []
         for child in subtree[1:]:
             line = db.full_name(child) or child.name
             valued = valuation.account_value(db, child, as_of=today)
             if valued.missing_quote:
                 line += ": missing reporting-currency quote"
-            elif valued.price_date is not None and valued.total:
+            elif (valued.price_date is not None or valued.cost) and valued.total:
                 line += f": {valuation.quote_evidence(db, valued)}"
             members.append(line)
         return GroupAccountResult(

@@ -75,8 +75,8 @@ def test_a_new_account_has_its_own_records_with_the_old_defaults():
     assert second.liability == LiabilityTerms()
     assert second.investment.cost_basis_method == "fifo"
     assert second.planning == PlanningChoices()
-    # An unset tax choice is still left out of the stored form.
-    assert "tax_relevant" not in second.serialize()
+    # An unset tax choice or loss of value is still left out of the stored form.
+    assert not {"tax_relevant", "depreciation"} & set(second.serialize())
 
 
 def test_a_carried_card_and_the_emergency_fund_read_the_records():

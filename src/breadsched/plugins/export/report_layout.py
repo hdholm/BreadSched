@@ -1099,6 +1099,11 @@ def projection_layout(
             Card("Ending cash", money_text(result.ending_cash), result.ending_cash < 0),
             Card("Lowest cash", money_text(result.minimum_cash), result.minimum_cash < 0),
             Card("Total growth", money_text(result.total("investment_growth"))),
+            *(
+                [Card("Depreciation", money_text(lost))]
+                if (lost := result.total("depreciation"))
+                else []
+            ),
             Card("Contributions", money_text(result.total("contributions"))),
             Card("Taxable withdrawals", money_text(result.total("withdrawals"))),
             Card("Retirement distributions", money_text(result.total("retirement_distributions"))),
@@ -1540,6 +1545,7 @@ def net_worth_change_layout(change: NetWorthChange) -> ReportDocument:
         (
             (f"Opening net worth ({change.opening_on.isoformat()})", change.opening),
             ("Postings", change.posted),
+            *([("Depreciation", change.depreciation)] if change.depreciation else []),
             ("Market and exchange-rate changes", change.revaluation),
             (f"Closing net worth ({change.closing_on.isoformat()})", change.closing),
             ("Change", change.change),

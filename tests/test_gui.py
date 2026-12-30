@@ -10049,6 +10049,49 @@ class TestAccountDialogConstruction:
         finally:
             reopened.destroy()
 
+    def test_an_asset_account_can_lose_value_over_time(self, app, window, populated_book):
+        from datetime import date
+        from decimal import Decimal
+
+        from breadsched.gen.lib import AccountType, Money
+        from breadsched.gen.lib.account import Depreciation
+        from breadsched.gui.dialogs.account_dialog import AccountDialog
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        app.open_book(populated_book)
+        account = app.db.get_account_by_name("Assets:Checking Account")
+        bank = AccountDialog(window, app.db, account)
+        try:
+            assert not bank.depreciation_box.get_visible()
+        finally:
+            bank.destroy()
+        account.atype = AccountType.ASSET
+        dialog = AccountDialog(window, app.db, account)
+        try:
+            assert dialog.depreciation_box.get_visible()
+            assert not dialog.depreciates_check.get_active()
+            assert dialog.build().depreciation == Depreciation()
+            dialog.depreciates_check.set_active(True)
+            assert dialog.build().depreciation == Depreciation(Decimal("0.15"))
+            dialog.depreciation_rate.set_text("100")
+            assert "less than 100%" in dialog.status.get_text()
+            dialog.depreciation_rate.set_text("12.5")
+            dialog.stated_value.set_text("14,000")
+            assert "or neither" in dialog.status.get_text()
+            dialog.valued_on.set_text(shown_date(date(2026, 6, 1)))
+            account = dialog.build()
+        finally:
+            dialog.destroy()
+        known = Depreciation(Decimal("0.125"), Money(14000), date(2026, 6, 1))
+        assert account.depreciation == known
+        reopened = AccountDialog(window, app.db, account)
+        try:
+            assert reopened.build().depreciation == known
+            reopened.depreciates_check.set_active(False)
+            assert reopened.build().depreciation == Depreciation()
+        finally:
+            reopened.destroy()
+
     def test_security_price_dialog_creates_an_exact_dated_quote(self, app, window, populated_book):
         from breadsched.gui.dialogs.security_price_dialog import SecurityPriceDialog
 

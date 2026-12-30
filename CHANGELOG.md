@@ -8,15 +8,6 @@ GitHub releases.
 
 ## Unreleased
 
-- **A loan's payments end with its term.** The Projection and Plan went on taking the
-  payment from the bank account after the loan was repaid, so later cash was too low by
-  every payment after the last, with a warning that the payment did not balance. A new
-  loan now has a last payment, and one already in your book, or in a scenario, gets it
-  when the book is opened. A payment that includes escrow ends as a whole: schedule the
-  taxes and insurance you will then pay yourself. A schedule given its own end keeps it.
-- **Expense Explorer and Budget Jars open from Reports in the browser.** Both failed with
-  an error unless the Expense Explorer was opened from the Plan first. **From** and
-  **Through** are now months, as in the Plan.
 This version upgrades a book to native schema 17, after writing a verified backup beside
 it. Older versions cannot open the upgraded book.
 
@@ -26,6 +17,11 @@ it. Older versions cannot open the upgraded book.
   estimates in the same category alone. Match from the payment, or with **Payments…**
   beside the goal, on the desktop and in the browser. See **Spending a goal** in the User
   Guide.
+- **A car or household goods can lose value over time.** Give an Asset account a yearly
+  percentage, and net worth, the Dashboard, and the Projection use what it is still
+  worth. Nothing is posted: the register keeps what you paid, and the Plan and spending
+  are unchanged. Enter a known value to continue from there. See **Cars and household
+  goods that lose value** in the User Guide.
 - **A savings goal can say what it is for**, so payments there suggest it.
 - **The Plan spreads estimates over the periods they cover.** An estimate of 300 every
   three months is 100 in each month's column instead of 300 in one month and nothing in
@@ -41,6 +37,15 @@ it. Older versions cannot open the upgraded book.
   Income and spending report, on the desktop and in the browser.
 - **Applying the Plan's controls no longer holds up the desktop window** while the new
   figures are calculated.
+- **A loan's payments end with its term.** The Projection and Plan went on taking the
+  payment from the bank account after the loan was repaid, so later cash was too low by
+  every payment after the last, with a warning that the payment did not balance. A new
+  loan now has a last payment, and one already in your book, or in a scenario, gets it
+  when the book is opened. A payment that includes escrow ends as a whole: schedule the
+  taxes and insurance you will then pay yourself. A schedule given its own end keeps it.
+- **Expense Explorer and Budget Jars open from Reports in the browser.** Both failed with
+  an error unless the Expense Explorer was opened from the Plan first. **From** and
+  **Through** are now months, as in the Plan.
 
 ## 2026.12.28.0
 

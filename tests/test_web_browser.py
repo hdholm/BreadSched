@@ -3582,3 +3582,46 @@ def test_a_payment_is_matched_to_a_savings_goal_and_the_goal_offers_to_close(pag
     page.evaluate(f"openTransactionMatch('{payment.handle}')")
     window.get_by_text("→ Roof").wait_for()
     assert window.locator("optgroup[label='Savings goals'] option", has_text="Roof").count() == 1
+
+
+def test_an_asset_account_is_set_to_lose_value(page, served):
+    """The Accounts page turns it on with 15% filled in; the row then says what it lost,
+    and reopening and saving keeps a known value."""
+    from datetime import date, timedelta
+
+    from breadsched.gen.lib import Account, AccountType, Money, Transaction
+
+    db, _httpd = served
+    today = date.today()
+    assets = next(item for item in db.iter_accounts() if item.name == "Assets")
+    bank = next(item for item in db.iter_accounts() if item.atype is AccountType.BANK)
+    car = Account(name="Car", atype=AccountType.ASSET, parent=assets.handle)
+    bought = Transaction.simple(
+        today - timedelta(days=365), "Car", car.handle, bank.handle, "30000"
+    )
+    with db.transaction("Car") as txn:
+        db.add_account(car, txn)
+        db.add_transaction(bought, txn)
+    _nav(page, "Accounts")
+    row = page.locator("tr", has=page.locator("text=Loss of value…")).filter(has_text="Car")
+    row.get_by_role("button", name="Loss of value…").click()
+    dialog = page.get_by_role("dialog", name="Loss of value")
+    percent = dialog.get_by_label("Percent of its value lost each year")
+    assert percent.input_value() == "15" and percent.is_disabled()
+    dialog.get_by_label("Loses value over time").check()
+    dialog.get_by_role("button", name="Save").click()
+    button = page.get_by_role("button", name="Loses 15% a year…")
+    button.wait_for()
+    row = page.locator("tr", has=button)
+    assert "25,500.00" in row.inner_text() and "Cost 30,000.00" in row.inner_text()
+
+    button.click()
+    dialog.get_by_label("Known value").fill("14,000.50")
+    dialog.get_by_label("Worth that on").fill(today.isoformat())
+    dialog.get_by_role("button", name="Save").click()
+    page.locator("tr", has_text="14,000.50").wait_for()
+    button.click()
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="detached")
+    terms = db.get_account(car.handle).depreciation
+    assert (terms.stated_value, terms.valued_on) == (Money("14000.50"), today)

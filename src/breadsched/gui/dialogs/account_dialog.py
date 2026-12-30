@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 
 from ...api import ApiError
 from ...api.local import book_server
@@ -26,12 +26,14 @@ from ...gen.lib import (
     FsaFundingYear,
     Money,
 )
-from ...gen.lib.account import GnuCashAccountField
+from ...gen.lib.account import DEFAULT_DEPRECIATION, Depreciation, GnuCashAccountField
 from ...gen.services import (
     COST_BASIS_METHODS,
     SaveAccount,
 )
+from ...gen.services.contracts import ServiceError
 from ...gen.utils.amount_input import parse_user_amount
+from ...presentation.messages import service_error_message
 from .. import hidden_accounts
 from ..gi_setup import Gtk
 from ..remote_book import OpenBook
@@ -47,6 +49,11 @@ _TYPES: list[AccountType] = [
     for account_type in AccountType
     if account_type not in {AccountType.ROOT, AccountType.TECHNICAL}
 ]
+
+
+def _refusal(code: str) -> str:
+    """The wording the service refuses with, for the form to give first."""
+    return service_error_message(ServiceError(code))
 
 
 class AccountDialog(BoundedWindow):
@@ -249,6 +256,7 @@ class AccountDialog(BoundedWindow):
             self.cost_basis_picker.set_selected(1)
         self.cost_basis_box.append(self.cost_basis_picker)
         box.append(self.cost_basis_box)
+        self._build_depreciation_controls(box, account)
         if account is not None:
             for funding_year in account.fsa.years:
                 self._add_fsa_year_row(funding_year)
@@ -351,6 +359,75 @@ class AccountDialog(BoundedWindow):
             and (not a.hidden or hidden_accounts.shown() or a.handle == current_payment)
         ]
         self.payment_accounts.sort(key=by_name)
+
+    def _build_depreciation_controls(self, box: Gtk.Box, account: Account | None) -> None:
+        """How an ordinary asset (a car, furniture) loses value; nothing is posted."""
+        terms = account.depreciation if account is not None else Depreciation()
+        self.depreciation_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.depreciation_box.add_css_class("card")
+        self.depreciates_check = Gtk.CheckButton(
+            label="Loses value over time", active=terms.annual_rate > 0
+        )
+        self.depreciates_check.set_tooltip_text(
+            "For a car, furniture, or appliances: net worth, the Dashboard, and the "
+            "Projection use the reduced value; the register keeps what you paid"
+        )
+        self.depreciates_check.connect("toggled", self._on_depreciation_changed)
+        self.depreciation_box.append(self.depreciates_check)
+        self.depreciation_grid = Gtk.Grid(column_spacing=10, row_spacing=6)
+        proposed = terms.annual_rate or DEFAULT_DEPRECIATION
+        self.depreciation_rate = Gtk.Entry(text=Depreciation.percent_text(proposed))
+        self.depreciation_rate.set_tooltip_text(
+            "The percent of what it is still worth that it loses each year. About 15 suits "
+            "many cars; furniture and appliances often lose more"
+        )
+        self.stated_value = Gtk.Entry(placeholder_text="Optional")
+        self.stated_value.set_tooltip_text(
+            "If you know what it was worth on a date, it loses value from there instead"
+        )
+        if terms.stated_value is not None:
+            self.stated_value.set_text(terms.stated_value.format())
+        self.valued_on = attach_date_keys(Gtk.Entry(placeholder_text=date_hint("Date")))
+        if terms.valued_on is not None:
+            self.valued_on.set_text(shown_date(terms.valued_on))
+        for row, (label, entry) in enumerate(
+            (
+                ("Percent a year", self.depreciation_rate),
+                ("Known value", self.stated_value),
+                ("Worth that on", self.valued_on),
+            )
+        ):
+            entry.connect("changed", self._validate)
+            self.depreciation_grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
+            self.depreciation_grid.attach(entry, 1, row, 1, 1)
+        self.depreciation_box.append(self.depreciation_grid)
+        box.append(self.depreciation_box)
+        self.depreciation_grid.set_sensitive(terms.annual_rate > 0)
+
+    def _on_depreciation_changed(self, *_args) -> None:
+        self.depreciation_grid.set_sensitive(self.depreciates_check.get_active())
+        self._validate()
+
+    def _depreciation(self) -> Depreciation:
+        """What the form says; ValueError when it cannot be read."""
+        if not self.depreciates_check.get_active():
+            return Depreciation()
+        try:
+            text = self.depreciation_rate.get_text().strip().removesuffix("%")
+            rate = Depreciation.rate_from_percent(parse_user_amount(text))
+        except (ValueError, ArithmeticError):
+            rate = Decimal(0)
+        if not 0 < rate < 1:
+            raise ValueError(_refusal("account.depreciation.rate.invalid"))
+        value, when = self.stated_value.get_text().strip(), self.valued_on.get_text().strip()
+        try:
+            stated = Money(parse_user_amount(value)) if value else None
+            valued_on = parse_date_text(when) if when else None
+        except (ValueError, ArithmeticError):
+            raise ValueError("enter a valid known value and date") from None
+        if (stated is None) != (valued_on is None):
+            raise ValueError(_refusal("account.depreciation.value.incomplete"))
+        return Depreciation(rate, stated, valued_on)
 
     def _build_loan_controls(self, box: Gtk.Box, account: Account | None) -> None:
         self.loan_box = Gtk.Box(spacing=8)
@@ -566,6 +643,7 @@ class AccountDialog(BoundedWindow):
         self.cost_basis_box.set_visible(
             account_type in {AccountType.INVESTMENT, AccountType.RETIREMENT}
         )
+        self.depreciation_box.set_visible(account_type is AccountType.ASSET)
         self.loan_box.set_visible(account_type is AccountType.LOAN)
         self.card_box.set_visible(account_type is AccountType.CREDIT)
         self._on_card_changed()
@@ -608,6 +686,11 @@ class AccountDialog(BoundedWindow):
                 self._fsa_year_values()
             except (ValueError, InvalidOperation, ArithmeticError) as exc:
                 problems.append(str(exc))
+        if self.selected_type is AccountType.ASSET:
+            try:
+                self._depreciation()
+            except ValueError as exc:
+                problems.append(str(exc))
         self.status.set_text("; ".join(problems).capitalize())
         self.save_button.set_sensitive(not problems)
 
@@ -635,6 +718,8 @@ class AccountDialog(BoundedWindow):
             account.investment.cost_basis_method = COST_BASIS_METHODS[
                 self.cost_basis_picker.get_selected()
             ]
+        if account.atype is AccountType.ASSET:
+            account.depreciation = self._depreciation()
         account.placeholder = self.placeholder_check.get_active()
         account.hidden = self.hidden_check.get_active()
         if self.parents:

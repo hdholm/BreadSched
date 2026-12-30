@@ -76,6 +76,7 @@ def projection_month_report(book: BookApi, scenario: Scenario, month_index: int)
             "fees": detail.investment_fees,
             "rollovers": detail.holding_rollovers,
             "growth": detail.investment_growth,
+            "depreciation": detail.depreciation,
             "closing": detail.holdings_close,
             "accounts": [account_row(item) for item in detail.holdings],
         },

@@ -230,6 +230,7 @@ class NetWorthHistoryDialog(BoundedWindow):
             for label, value in (
                 (f"Opening net worth ({shown_date(change.opening_on)})", change.opening),
                 ("Postings", change.posted),
+                *([("Depreciation", change.depreciation)] if change.depreciation else []),
                 ("Market and exchange-rate changes", change.revaluation),
                 (f"Closing net worth ({shown_date(change.closing_on)})", change.closing),
                 ("Change", change.change),

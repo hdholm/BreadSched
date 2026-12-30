@@ -195,6 +195,30 @@ online quote** fetches one commodity in a `BackgroundJob` and fills the form;
 nothing is stored until **Save price**. Sources are not tried in turn on their own:
 another method could price the same symbol from a different exchange or currency.
 
+## Assets that lose value
+
+An Asset account can lose a share of its value each year (`Account.depreciation`).
+`valuation.account_value` returns the reduced value, computed by
+`engine.depreciation.value_on` from the account's own entries, with `cost` and
+`annual_decline` beside it, so the Dashboard, net worth and its history, the chart of
+accounts, and the Projection's opening balances agree without any of them knowing how.
+
+- **Computed, never posted.** Monthly entries would fill the register, count as
+  spending, reach GnuCash, and need rewriting whenever the rate changed.
+- **A declining balance on the Projection's own year** (365 days), so its months
+  continue the curve the Dashboard is on.
+- **Taking out a share of the cost takes out that share of the value.** A sale
+  that removes the whole cost leaves nothing, whatever the thing was thought to be worth.
+  The Projection keeps each such holding's cost for the same rule; the part of a removed
+  cost already lost is given back on its depreciation line, which keeps every month's
+  ledger reconciled.
+- **A known value replaces the calculated one** from its date, and does not rewrite the
+  value before it.
+
+The Projection records the decline in `MonthLedger.depreciation`, apart from
+`investment_growth`; the bridges show the line only when there is one. The Plan's run of
+the same engine has no rates, so it has no depreciation either.
+
 ## Valuation completeness
 
 `engine/completeness` gives every reporting-currency result one structured
@@ -532,9 +556,10 @@ to zero is a transfer between the household's own accounts; it is counted in
 `transfers` and left out. A foreign-currency effect is converted with
 `valuation.convert_currency` at the posting date. Without an applicable quote the
 effect is `None` and named in `missing`, and `posted` and `revaluation` are
-withheld. Otherwise `revaluation = change - posted`: the price and exchange-rate
+withheld. `depreciation` is how much more of their cost assets that lose value over time
+had lost by the end. Otherwise `revaluation = change - posted - depreciation`: the price and exchange-rate
 movement on holdings, including the gap between a security's cost and its market
-value. So `posted + revaluation == change` exactly, by construction. The CLI
+value. So `posted + depreciation + revaluation == change` exactly, by construction. The CLI
 `net-worth-change` (with `--csv`), web `/api/net-worth-change` (from/through ISO
 dates; the payload carries the shared CSV text for download), the GTK history
 dialog's Change buttons, `html_report.net_worth_change_report`, and

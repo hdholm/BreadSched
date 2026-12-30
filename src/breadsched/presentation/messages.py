@@ -58,6 +58,14 @@ _SERVICE_MESSAGES = {
         "Make each Dashboard item 1 to 4 columns wide and 1 to 8 rows tall"
     ),
     "account.not_found": "The account no longer exists",
+    "account.depreciation.rate.invalid": (
+        "The yearly loss of value must be more than 0% and less than 100%"
+    ),
+    "account.depreciation.value.incomplete": (
+        "Give both the value and the date it was worth that, or neither"
+    ),
+    "account.depreciation.value.invalid": "The known value cannot be negative",
+    "account.depreciation.value.future": "The date of the known value cannot be in the future",
     "account.cost_basis_method.invalid": "Choose first in, first out or average cost",
     "account.name.required": "Give the account a name",
     "account.name.duplicate": "An account with that name already exists under this parent",

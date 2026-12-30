@@ -111,7 +111,10 @@ nothing is written and the guide says why.
 
 In **Accounts**, choose an account to change its settings: its type, a card's
 payment terms, an FSA's funding years, emergency-fund inclusion, or an investment's
-cost method. See [Accounts](../USER_GUIDE.md#accounts).
+cost method. For a car or household goods, **Loss of value…** on an Asset account sets
+the percent it loses a year and, if you know one, a value and the date it was worth
+that; see
+[Cars and household goods that lose value](../USER_GUIDE.md#cars-and-household-goods-that-lose-value). See [Accounts](../USER_GUIDE.md#accounts).
 
 ## Configure the Dashboard
 
