@@ -191,10 +191,14 @@ def _normalized_rows(data: dict) -> tuple[tuple, list[tuple]]:
 class Layout:
     name = ""
     schema = ""
+    #: As the application saves. The test of this script, which checks sizes and not
+    #: times, turns it off.
+    synchronous = "FULL"
 
     def __init__(self, path: Path) -> None:
         self.path = path
         self.conn = sqlite3.connect(path)
+        self.conn.execute(f"PRAGMA synchronous={self.synchronous}")
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(self.schema)
 
