@@ -224,16 +224,28 @@ class TestExpected:
         bridge = {item.kind: item for item in february.cash_bridge}
         assert bridge[CashBridgeKind.EXPENSE].expected == money(-160, -70, -70)
 
-    def test_the_cash_position_keeps_the_estimate_on_its_date(self, february):
+    def test_the_cash_position_counts_what_is_left_of_a_begun_estimate_today(self, february):
         activity = february.activity
         position = february.cash_position
         assert (position.minimum_date, position.closing - position.opening) == (
-            date(2027, 1, 1),
+            date(2027, 2, 14),
             Money(-300),
         )
         assert activity.dated_cash_change == Money(-300)
         assert activity.planned_cash_through_as_of == Money(-300)
         assert activity.unresolved_count == 1
+
+    def test_the_cash_position_does_not_depend_on_the_grouping(self, db, book, quarterly):
+        spend(db, book, date(2027, 1, 12), "160")
+        found = {
+            report(db, date(2027, 2, 14), period=period, dates=QUARTER).cash_position
+            for period in ("week", "month", "quarter", "year")
+        }
+        assert len(found) == 1
+
+    def test_the_cash_position_keeps_a_coming_estimate_whole_on_its_date(self, db, book, quarterly):
+        position = report(db, date(2027, 1, 20), dates=YEAR).cash_position
+        assert (position.minimum_date, position.minimum) == (date(2027, 10, 1), Money(-1200))
 
     def test_spending_the_whole_estimate_expects_no_more(self, db, book, quarterly):
         spend(db, book, date(2027, 1, 12), "320")

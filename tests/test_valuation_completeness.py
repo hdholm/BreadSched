@@ -427,8 +427,10 @@ class TestSurfaces:
         plan = plan_report(report, PlanMeasure.PLANNED, scenario_name="Base scenario")
         board = dashboard_report(dashboard.build(db, as_of=AS_OF))
 
-        assert "Plan totals: Partial: excludes 1 unconverted amount." in plan
-        assert "Add a EUR exchange rate in Accounts to include it." in plan
+        # The schedule, and the foreign cash account: its 10 EUR is not 10 dollars.
+        assert "Plan totals: Partial: excludes 2 unconverted amounts." in plan
+        assert "Balance of Foreign cash 10.00 EUR" in plan
+        assert report.cash_position.opening == Money(0)
         assert "Net worth: Unavailable: 1 amount lacks a quote." in board
         assert "Assets:Foreign cash 10.00 EUR (balance 2026-09-27): no exchange rate" in board
 

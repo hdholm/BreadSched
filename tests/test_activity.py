@@ -1136,6 +1136,52 @@ class TestPlanningFlowClassification:
         assert report.cash_position.minimum_date == date(2026, 1, 5)
         assert report.operating_net_totals(activity.PlanMeasure.PLANNED) == [Money("-200")]
 
+    def test_the_low_point_counts_from_todays_cash_not_a_plan_the_past_did_not_follow(
+        self, db, book
+    ):
+        """Unplanned spending has happened, an overdue bill is still to be paid, and
+        overdue pay has not arrived."""
+
+        def once(name, when, account, amount):
+            return ScheduledTransaction(
+                name=name,
+                recurrence=Recurrence(PeriodType.ONCE, start=when),
+                splits=[
+                    ScheduledSplit(account, Money(amount)),
+                    ScheduledSplit(book.checking, -Money(amount)),
+                ],
+            )
+
+        paid = once("Paid bill", date(2026, 1, 5), book.utilities, "200")
+        with db.transaction("a month under way") as txn:
+            for when, account, amount in (
+                (date(2025, 12, 31), book.opening, "1000"),
+                (date(2026, 1, 8), book.groceries, "-150"),
+            ):
+                db.add_transaction(
+                    Transaction.simple(when, "Posted", book.checking, account, amount), txn
+                )
+            db.add_scheduled(paid, txn)
+            db.add_scheduled(once("Overdue bill", date(2026, 1, 9), book.utilities, "100"), txn)
+            db.add_scheduled(once("Late pay", date(2026, 1, 10), book.salary, "-400"), txn)
+            db.add_scheduled(once("Coming bill", date(2026, 1, 20), book.utilities, "50"), txn)
+            db.add_scheduled(once("Coming pay", date(2026, 1, 25), book.salary, "-500"), txn)
+            bill = Transaction.simple(
+                date(2026, 1, 5), "Paid bill", book.checking, book.utilities, "-200"
+            )
+            bill.scheduled_from = paid.handle
+            bill.occurrence_key = paid.occurrence_key(date(2026, 1, 5))
+            db.add_transaction(bill, txn)
+
+        position = category_report.build_category_report(
+            db, date(2026, 1, 1), date(2026, 1, 31), as_of=date(2026, 1, 15)
+        ).cash_position
+
+        assert position.opening == Money("1000")
+        # 650 today, less the overdue 100, less the 50 to come; then the pay.
+        assert (position.minimum, position.minimum_date) == (Money("500"), date(2026, 1, 20))
+        assert position.closing == Money("1000")
+
     def test_matching_actual_inherits_planning_flow_classification(self, db, book):
         contribution = ScheduledTransaction(
             name="401k contribution",

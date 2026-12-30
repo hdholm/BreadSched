@@ -296,7 +296,7 @@ inside the period. `tests/test_dashboard_cash_flow.py` holds these rules.
 
 Dashboard totals never depend on groups. Net worth, Assets, and Debts are always the
 whole-book reporting-currency valuation of every asset and liability account
-(`valuation.aggregate_value`), and Liquid is always every non-placeholder cash-like
+(`valuation.aggregate_value`), and Cash (`liquid`) is always every non-placeholder cash-like
 account. A missing or incompatible quote withholds the dependent figures with their
 evidence (see [Valuation completeness](#valuation-completeness)). Groups only arrange
 accounts into rows; they never change totals, near-term needs, or the bill and income

@@ -827,7 +827,7 @@ through your entries and once more here.
   as **Depreciation**, apart from investment growth. A car a scenario buys, or one a
   [savings goal](#spending-a-goal) buys there, loses value from the day it is bought.
 - **The register** keeps what you paid, and so do GnuCash exports.
-- **Available, the Plan, Budget jars, and spending reports** do not change. Losing value
+- **Free to spend, the Plan, Budget jars, and spending reports** do not change. Losing value
   moves no money, so it is not spending. Saving for the next car is what a
   [savings goal](#savings-goals) is for.
 
@@ -1776,7 +1776,9 @@ it) is paid in the Plan and in the Projection as its settings say, all of its
 balance or its usual payment, from its payment account, so its spending leaves
 cash and its debt does not grow without end. A card paid in full accrues no
 interest in the Projection. The bridge reconciles to the projected change in
-spendable cash and shows the lowest balance and its date. Each of its cells opens,
+spendable cash. The lowest balance ahead, its date, and the balance at the end start
+from the cash you have today and count what is still to come. What is left of an estimate
+already begun, and any payment due this month and not yet made, count today; for a range that is over, they are what was planned. Each of its cells opens,
 as a category's does, the planned occurrences and recorded transactions it sums,
 each by its share of that row; for transfers, card charges, and card and loan
 payments, each one names the account its cash moved to or came from (**To
@@ -1851,7 +1853,8 @@ paid one counts what remains.
 
 The **opening, ending, and lowest cash**, the projected change, and the figures through
 the as-of date still count each estimate whole on its own date, as the Projection does,
-so spreading never hides a day when cash runs short. The projected change can therefore
+so spreading never hides a day when cash runs short (one already begun counts what is
+left of it today). The projected change can therefore
 differ from the table's total when an estimate reaches past either end of the range.
 Open a cell to see each estimate's whole amount, the dates it covers, and which share
 the cell shows. Expense Explorer and the printed Plan use the same spread amounts.
@@ -2587,13 +2590,13 @@ the final bill:
 | Match the final 3,600 | 400 | 0 |
 | Close the goal | 0 | – |
 
-The roof cost 5,600, and closing the goal releases the 400 left over. **Available** on
+The roof cost 5,600, and closing the goal releases the 400 left over. **Free to spend** on
 the Dashboard does not move when a goal pays: cash falls by 2,000, and so does the
 amount held back for the roof. Until you match the payment, the 2,000 is counted
-twice, once as spent and once as still held, so Available is too low by that much.
+twice, once as spent and once as still held, so Free to spend is too low by that much.
 
 - **Paying before enough is saved.** With 1,000 saved, a 2,500 payment empties the
-  jar, and the other 1,500 comes from your other money, so Available falls by 1,500.
+  jar, and the other 1,500 comes from your other money, so Free to spend falls by 1,500.
   3,500 is then still to save. In all, the goal still costs you 6,000.
 - **Going over the target.** The jar stops at zero, and the goal's status shows how
   far over you went.
@@ -2626,7 +2629,7 @@ what a goal is for, it is listed first for payments there.
   figure. Without the match, the whole roof would be over plan.
 - **Projection.** It starts from what is left in the jar. If a scenario models the
   purchase, what you have already paid is taken off it.
-- **Dashboard.** Only what is left in the jar is kept out of Available.
+- **Dashboard.** Only what is left in the jar is kept out of Free to spend.
 
 **Closing a goal** releases whatever is left in its jar. BreadSched never closes a
 goal for you, because another bill may still be coming; when the whole target has

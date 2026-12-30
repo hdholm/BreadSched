@@ -38,7 +38,12 @@ first, and an amount allocated to an estimate counts for it.
 report (Expense Explorer, print). `/activity`, Budget jars, the Dashboard, and the
 Projection keep dated events. The cash position line and every through-as-of figure use
 the dated events too (`ActivityReport.dated_cash_change`): a cash minimum needs a day,
-and an equal share has none. So planned and expected column totals reconcile with the
+and an equal share has none. While the range is under way, the lowest and closing cash
+start from the ledger's balance on the as-of date and add what is **Expected** after it
+(`category_report._cash_still_to_move`), whole on its own date or on the as-of date if
+that has passed; income due by then and not received is left out. It is worked out by
+month whatever the grouping, so **Group by** never changes it. For a range that is over
+or not begun, the dated plan is the position. So planned and expected column totals reconcile with the
 bridge, not with the dated change, and `PLAN_SPREAD_NOTE` says so on each interface.
 Every `plan_detail.explain_*` takes the period, so a drill-down shows the same share
 (`PlannedEvent.share`) as its cell.
@@ -853,7 +858,7 @@ and estimates.
 
 The Dashboard subtracts `goals_held` from Free to spend (`available`) alongside the liquidity
 requirement: the whole earmark of a goal in a cash-like account, but only the part
-of a non-cash account's earmarks its balance does not yet cover. Liquid, months
+of a non-cash account's earmarks its balance does not yet cover. Cash, months
 covered, and the emergency fund are unchanged. Transfers into a goal's account stay
 transfers and are never projected as expenses.
 

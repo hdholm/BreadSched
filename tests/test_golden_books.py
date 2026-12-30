@@ -92,8 +92,8 @@ def test_cash_timing_rolls_up_without_changing_exact_dated_math(tmp_path):
         report = result.value.report
         assert [period.label for period in report.activity.periods] == ["Q1 2026"]
         assert report.activity.planned_cash_change.to_decimal() == 1300
-        assert report.cash_position.minimum.to_decimal() == 500
-        assert report.cash_position.minimum_date == date(2026, 1, 5)
+        assert report.cash_position.minimum.to_decimal() == 1075
+        assert report.cash_position.minimum_date == date(2026, 2, 5)
     finally:
         db.close()
 

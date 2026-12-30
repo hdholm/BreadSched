@@ -12,7 +12,7 @@ This version upgrades a book to native schema 17, after writing a verified backu
 it. Older versions cannot open the upgraded book.
 
 - **Match a payment to a savings goal** to spend from its jar. The jar holds what was
-  saved less what was spent, so Available does not drop twice for the same purchase, and
+  saved less what was spent, so Free to spend does not drop twice for the same purchase, and
   what a goal paid for counts as planned in the Plan up to the goal's target. It leaves
   estimates in the same category alone. Match from the payment, or with **Payments…**
   beside the goal, on the desktop and in the browser. See **Spending a goal** in the User
@@ -44,6 +44,12 @@ it. Older versions cannot open the upgraded book.
   next pay, says on hover what moved each day, and shows what is kept for goals.
 - **Spending this month shows which categories are running high.** Each has a bar with a
   mark at a usual month's amount, in place of a ring. Tax withheld from pay is left out.
+- **The Plan's lowest and ending cash start from today's cash.** They were counted from the
+  plan's first day as if everything since had gone to plan, so the lowest point could be a
+  day already past, and disagree with the Dashboard and Projection. A Plan starting after
+  a foreign-currency purchase from a cash account no longer fails to open, and cash held
+  in another currency is no longer added as if it were your own: it is converted, or left
+  out and named.
 - **Months covered and the emergency target count everyday spending.** They left out
   estimates, and anything charged to a card you pay in full, so cash seemed to last longer
   than it would. Expect fewer months than before. Clear **Carry in emergency fund** on

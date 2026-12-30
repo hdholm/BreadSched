@@ -18,7 +18,6 @@ from ..lib.account import Account, AccountClass, AccountType
 from ..lib.money import Money, money_sum, optional_money_sum
 from ..lib.scenario import Scenario
 from ..lib.transaction import PlanningFlowKind
-from . import ledger
 from .activity import (
     ActivityReport,
     CashBridgeKind,
@@ -35,6 +34,7 @@ from .activity import (
 )
 from .completeness import Completeness, Policy
 from .conversion import (
+    CurrencyEvidence,
     ReportingConverter,
     UnconvertedActivity,
     conversion_notes,
@@ -42,6 +42,7 @@ from .conversion import (
 )
 from .escrow import recognition as escrow_recognition
 from .planning import (
+    EventSource,
     PlannedSplit,
     plan_events,
 )
@@ -222,6 +223,8 @@ class CashPosition:
     # Foreign events between the as-of date and the horizon start that no quote
     # converts; they are left out of the opening position rather than mixed in.
     unconverted_before: tuple[UnconvertedActivity, ...] = ()
+    #: The quotes its balances and events were converted with.
+    conversions: tuple[CurrencyEvidence, ...] = ()
 
 
 @dataclass(slots=True)
@@ -414,12 +417,62 @@ class CategoryReport:
         return optional_money_sum(self.cash_totals(measure))
 
 
-def _spendable_cash_balance(db: DbSQLite, accounts: dict[str, Account], when: date) -> Money:
-    return money_sum(
-        ledger.balance_amount(db, account, as_of=when).value
-        for account in accounts.values()
-        if account.is_spendable_cash and not account.placeholder
-    )
+def _spendable_cash_balance(
+    db: DbSQLite,
+    accounts: dict[str, Account],
+    when: date,
+    converter: ReportingConverter,
+    unconverted: list[UnconvertedActivity] | None = None,
+) -> Money:
+    """Spendable cash at the end of ``when`` in the reporting currency. What no quote
+    converts is left out, and listed in ``unconverted`` when that is given."""
+    total = Money(0)
+    for account in accounts.values():
+        if not account.is_spendable_cash or account.placeholder:
+            continue
+        for currency, denominator, numerator in db.split_totals(account.handle, end=when):
+            amount = Money(numerator, denominator)
+            source = currency if isinstance(currency, str) and currency else converter.target
+            factor = converter.factor(source)
+            if factor is not None:
+                total = total + amount * factor
+            elif unconverted is not None and amount:
+                unconverted.append(
+                    UnconvertedActivity(
+                        "actual", when, f"Balance of {account.name}", amount, source
+                    )
+                )
+    return total
+
+
+def _cash_still_to_move(
+    activity: ActivityReport, accounts: dict[str, Account], as_of: date
+) -> list[tuple[date, Money]]:
+    """The spendable cash still to come and go after the ledger's ``as_of`` balance.
+
+    That is what ``activity`` (by month) still expects, net of what was spent, and any
+    transaction already entered for a later day. Each event counts whole on its own
+    date, or on ``as_of`` if that has passed. Income due by then does not count: it
+    never arrived. Nor does a payment a card's settings lead to that has come due:
+    nothing links it to the transaction that made it.
+    """
+    found: list[tuple[date, Money]] = []
+    for bucket in activity.periods:
+        for event in bucket.upcoming_events:
+            cash, _income, _expense = split_totals(
+                event.expected_splits, accounts, funded_from_cash=event.funded_from_cash
+            )
+            if event.planned_date <= as_of and (
+                cash > 0 or event.source is EventSource.CARD_PAYMENT
+            ):
+                continue
+            found.append((max(event.planned_date, as_of), cash))
+        found += [
+            (item.post_date, item.cash_change)
+            for item in bucket.actual_transactions
+            if item.post_date > as_of
+        ]
+    return sorted(found, key=lambda item: item[0])
 
 
 def _planned_cash_position(
@@ -429,8 +482,14 @@ def _planned_cash_position(
     accounts: dict[str, Account],
     scenario: Scenario | None,
     as_of: date,
+    activity: ActivityReport,
 ) -> CashPosition:
     """Project exact-event spendable cash from the latest known ledger position.
+
+    While the horizon is under way (``as_of`` in it, before its end), what has
+    happened is known: the lowest and closing positions start from the cash there is
+    on ``as_of`` and count only what is still to come (:func:`_cash_still_to_move`), not
+    a plan the past did not follow.
 
     Event values use the same as-of currency conversion as the activity report;
     an event without an applicable quote does not move the projected position.
@@ -438,7 +497,7 @@ def _planned_cash_position(
     converter = ReportingConverter(db, as_of)
     skipped: list[UnconvertedActivity] = []
     if start > as_of:
-        opening = _spendable_cash_balance(db, accounts, as_of)
+        opening = _spendable_cash_balance(db, accounts, as_of, converter, skipped)
         if as_of < start - timedelta(days=1):
             prior_events = plan_events(
                 db, scenario, as_of + timedelta(days=1), start - timedelta(days=1), today=as_of
@@ -463,26 +522,43 @@ def _planned_cash_position(
                 )
                 opening = opening + cash
     else:
-        opening = _spendable_cash_balance(db, accounts, start - timedelta(days=1))
-
-    current = opening
-    minimum = opening
-    minimum_date = start
-    events = plan_events(db, scenario, start, end, today=as_of)
-    for original in sorted(events, key=lambda item: (item.planned_date, item.key)):
-        event = converter.event(original)
-        if event is None:
-            continue  # listed with the horizon's unconverted activity
-        cash, _income, _expense = split_totals(
-            event.expected_splits,
-            accounts,
-            funded_from_cash=event.funded_from_cash,
+        opening = _spendable_cash_balance(
+            db, accounts, start - timedelta(days=1), converter, skipped
         )
+
+    if start <= as_of < end:
+        current = _spendable_cash_balance(db, accounts, as_of, converter)
+        minimum_date = as_of
+        # By month whatever the display's periods are, which must not change the cash.
+        if activity.period is not ReportingPeriod.MONTH:
+            activity = build_activity_report(
+                db, start, end, scenario=scenario, as_of=as_of, spread=True
+            )
+        moves = _cash_still_to_move(activity, accounts, as_of)
+    else:
+        current = opening
+        minimum_date = start
+        moves = []
+        events = plan_events(db, scenario, start, end, today=as_of)
+        for original in sorted(events, key=lambda item: (item.planned_date, item.key)):
+            event = converter.event(original)
+            if event is None:
+                continue  # listed with the horizon's unconverted activity
+            cash, _income, _expense = split_totals(
+                event.expected_splits,
+                accounts,
+                funded_from_cash=event.funded_from_cash,
+            )
+            moves.append((event.planned_date, cash))
+    minimum = current
+    for when, cash in moves:
         current = current + cash
         if current < minimum:
             minimum = current
-            minimum_date = event.planned_date
-    return CashPosition(opening, current, minimum, minimum_date, tuple(skipped))
+            minimum_date = when
+    return CashPosition(
+        opening, current, minimum, minimum_date, tuple(skipped), tuple(converter.used.values())
+    )
 
 
 def currency_notes(
@@ -490,9 +566,13 @@ def currency_notes(
     report: ActivityReport,
     *,
     before: Sequence[UnconvertedActivity] = (),
+    also: Sequence[CurrencyEvidence] = (),
 ) -> tuple[str, ...]:
     """Disclose the report's quotes and exclusions (see :func:`conversion_notes`)."""
-    return conversion_notes(db, report.conversions, (*before, *report.unconverted), report.as_of)
+    quotes = {item.source_currency: item for item in (*also, *report.conversions)}
+    return conversion_notes(
+        db, tuple(quotes.values()), (*before, *report.unconverted), report.as_of
+    )
 
 
 def _period_variances(
@@ -826,7 +906,7 @@ def build_category_report(
         direct_reimbursable,
         expected.direct,
     )
-    position = _planned_cash_position(db, start, end, accounts, scenario, effective_as_of)
+    position = _planned_cash_position(db, start, end, accounts, scenario, effective_as_of, activity)
     bridge_rows = _cash_bridge_rows(
         periods, planned.bridge, actuals.bridge, expected.bridge, effective_as_of
     )
@@ -851,7 +931,9 @@ def build_category_report(
         planning_flows=flow_rows,
         as_of=effective_as_of,
         unconverted_accounts=unconverted_accounts,
-        currency_notes=currency_notes(db, activity, before=position.unconverted_before),
+        currency_notes=currency_notes(
+            db, activity, before=position.unconverted_before, also=position.conversions
+        ),
         completeness=Completeness.of(
             excluded_activity(db, (*position.unconverted_before, *activity.unconverted)),
             policy=Policy.SUBTOTAL,

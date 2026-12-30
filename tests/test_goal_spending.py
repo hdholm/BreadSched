@@ -100,6 +100,18 @@ def progress(db, home, as_of=TODAY):
     return savings_goals.goal_progress(db, db.get_savings_goal(home.goal.handle), as_of)
 
 
+class TestThePlansCash:
+    def test_a_payment_from_a_goal_leaves_cash_once(self, db, book, home):
+        """One already made is in today's cash; one dated later still has to leave it."""
+        spend(db, book, home, "2000", date(2026, 6, 5))
+        spend(db, book, home, "4500", date(2026, 6, 25))
+        position = build_category_report(
+            db, date(2026, 6, 1), date(2026, 6, 30), as_of=TODAY
+        ).cash_position
+        assert position.closing - position.opening == Money(-6500)
+        assert position.minimum_date == date(2026, 6, 25)
+
+
 class TestTheJar:
     def test_payments_draw_what_was_saved(self, db, book, home):
         """The guide's example: 6,000 saved, 2,000 and 3,600 paid, 400 left to release."""
