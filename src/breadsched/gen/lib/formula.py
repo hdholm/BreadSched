@@ -18,7 +18,7 @@ from typing import Any
 
 from . import finance
 
-__all__ = ["evaluate", "normalise", "FormulaError", "FUNCTIONS"]
+__all__ = ["evaluate", "loan_periods", "normalise", "FormulaError", "FUNCTIONS"]
 
 #: A comma sitting between digits, with three digits and no more after it.
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
@@ -187,6 +187,34 @@ def normalise(expression: str) -> str:
     if len(result) > _MAX_NORMALISED_LENGTH:
         raise FormulaError("normalised formula is too long")
     return result
+
+
+def loan_periods(expression: str, variables: dict[str, Any]) -> int | None:
+    """How many payments the loan in ``expression`` has, or ``None`` if it has no term.
+
+    That is the third argument of ``ipmt`` or ``ppmt`` when the second is ``period``
+    itself, the number a schedule gives each occurrence: past it, neither has a value.
+    """
+    if "pmt" not in expression:
+        return None
+    try:
+        tree = ast.parse(normalise(expression).strip(), mode="eval")
+        _check_complexity(tree)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in {"ipmt", "ppmt"}
+                and len(node.args) >= 3
+                and isinstance(node.args[1], ast.Name)
+                and node.args[1].id == "period"
+            ):
+                periods = evaluate(ast.unparse(node.args[2]), variables)
+                if periods >= 1 and periods == int(periods):
+                    return int(periods)
+    except (FormulaError, SyntaxError, ValueError, ArithmeticError, RecursionError):
+        return None  # an unusable formula is reported where the schedule is used
+    return None
 
 
 def _check_complexity(tree: ast.AST) -> None:

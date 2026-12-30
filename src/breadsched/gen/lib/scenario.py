@@ -355,7 +355,7 @@ class ScenarioSchedule(ScheduleLegs):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ScenarioSchedule:
-        return cls(
+        schedule = cls(
             handle=data.get("handle"),
             name=data.get("name", ""),
             description=data.get("description", ""),
@@ -370,6 +370,8 @@ class ScenarioSchedule(ScheduleLegs):
             skipped=[date.fromisoformat(item) for item in data.get("skipped", [])],
             estimate_evidence=data.get("estimate_evidence"),
         )
+        schedule.end_with_loan()
+        return schedule
 
 
 class Assumptions:

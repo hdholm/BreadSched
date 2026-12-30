@@ -211,7 +211,7 @@ Change **Group by** in the dialog; **Print** prints just the report. See
 Reports, Dashboard items, importers and exporters are all *breadlets*: small
 plug-ins that read the book through the same book server the desktop and command
 line use. **Reports** lists every report breadlet: choose one, set its options (a
-date range, how to group it, a year), and choose **Run**. Each chart has the table
+range of dates or months, how to group it, a year), and choose **Run**. Each chart has the table
 of its exact values below it; hover over a slice or column for its amount. The
 shipped reports are **Spending by category** (each top-level expense category as a
 share of a ring), **Income and spending** (income beside spending for each period,
@@ -548,8 +548,9 @@ with **Inherit again**.
 
 ### Expense Explorer
 
-Apply the Plan controls first, then scroll to **Expense Explorer** on the Plan page,
-below the cash outlook. Choose a period in any **Spending over time** or **Income
+Choose **Expense Explorer** in **Reports**, set the first and last month (**From** and
+**Through**) and **Group by**, and choose **Run**. **Expense Explorer…** on the Plan page
+opens it with the applied Plan's range and scenario instead. Choose a period in any **Spending over time** or **Income
 over time** chart (click it, or Tab to it and press Enter) or in its table to make
 it the comparison period (the **Income detail** list below the income charts shows
 that period's dated income), use **Sort by** to order the category rows, and choose
@@ -726,8 +727,9 @@ and choose **Accept selected**.
 
 ## Print
 
-**Print** prints the current view with navigation and actions removed. On Plan it
-includes the applied Expense Explorer with its selected comparison and detail.
+**Print** prints the current view with navigation and actions removed. On Reports
+it prints the report shown, such as the Expense Explorer with its selected comparison and
+detail.
 
 ## Preferences
 

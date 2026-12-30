@@ -341,6 +341,18 @@ class TestItServes:
             ]
             assert bool(top_level_statements) == (name == "app.js"), name
 
+    def test_reports_ask_for_a_range_of_months(self, client):
+        """The Expense Explorer and Budget Jars take months ("2026-01"), not dates."""
+        _status, body, _headers = client.raw("/reports.js")
+        script = body.decode("utf-8")
+        for name in ("from", "through"):
+            assert f'{{ type: "month", name: "{name}", value: range.{name} }}' in script
+        assert "-01-01`" not in script
+        assert "-12-31`" not in script
+        for path in ("expense-explorer", "budget-jars"):
+            status, _data = client.get(f"/api/{path}?from=2026-01&through=2026-12&period=month")
+            assert status == 200
+
     def test_static_assets_need_no_inline_code_or_html_svg_interpolation(self, client):
         _status, body, _headers = client.raw("/")
         page = body.decode("utf-8")
