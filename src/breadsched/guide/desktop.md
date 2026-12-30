@@ -461,7 +461,7 @@ one; **Print…** prints it. The charted reports are:
 
 - **Spending by category**: where the money went, each top-level expense category
   as its share of a ring (the eighth and later are one *Other* slice).
-- **Income and spending**: income beside spending for each month, quarter or year,
+- **Income and spending**: income beside spending for each period, from a week to a year,
   and what was left over.
 
 **Budget Jars**, **Net Worth History**, **Tax Year**, and **Realized Gains** are
@@ -977,8 +977,9 @@ right-click menu holds those on its row, and the line under the candidates says 
 the available ones do. Without a toolbar icon of its own, Resolve actuals is opened
 from the Plan's **Resolve Actuals…** or **View → Review**. The Plan summary gives planned,
 actual, and variance through the as-of date; **Show** chooses Plan, Period actual,
-or Period variance for the table (see
-[Reporting terms](../USER_GUIDE.md#reporting-terms)). The foreign-currency note sits
+Period variance, or Expected for the table (see
+[How the Plan spreads estimates](../USER_GUIDE.md#how-the-plan-spreads-estimates)).
+After **Apply**, the old figures stay, marked **Updating…**, until the new ones are in. The foreign-currency note sits
 under the Plan summary. A period or cell that leaves out an amount without a quote
 reads **partial**, and its tooltip lists what is left out; Projection, the
 Dashboard, net worth history, and Expense Explorer show the same labels and lists

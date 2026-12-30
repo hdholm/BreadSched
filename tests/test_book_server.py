@@ -3545,7 +3545,7 @@ def test_v1_refuses_what_it_does_not_serve(remote):
         ("GET", "/api/v1/receivables/costs?start=2026-01-01", None, 400, "query.missing"),
         (
             "GET",
-            "/api/v1/activity?start=2026-01-01&end=2026-02-01&period=week",
+            "/api/v1/activity?start=2026-01-01&end=2026-02-01&period=fortnight",
             None,
             400,
             "query.invalid",
@@ -3573,7 +3573,7 @@ def test_v1_refuses_what_it_does_not_serve(remote):
         ("POST", "/api/v1/expense-explorer", {"rollover": "yes"}, 400, "request.invalid"),
         (
             "GET",
-            "/api/v1/net-worth?start=2026-01-01&end=2026-02-01&period=week",
+            "/api/v1/net-worth?start=2026-01-01&end=2026-02-01&period=fortnight",
             None,
             400,
             "query.invalid",

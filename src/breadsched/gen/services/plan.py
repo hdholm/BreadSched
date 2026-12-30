@@ -20,6 +20,17 @@ from .contracts import ServiceError, ServiceResult
 
 BASE_SCENARIO = "__base__"
 
+#: The most columns a Plan grouped by weeks or by two weeks may have: three years of
+#: weeks. A longer range is read better, and drawn far sooner, by month or longer.
+MAX_WEEK_PERIODS = 160
+
+
+def too_many_periods(start: date, end: date, period: ReportingPeriod) -> bool:
+    """Whether a range is too long to group by weeks or by two weeks."""
+    return (
+        period.months is None and period.number(end) - period.number(start) + 1 > MAX_WEEK_PERIODS
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class PlanQuery:
@@ -190,6 +201,8 @@ def query_plan(
         end = min(end, maximum)
         if end < start:
             end = _month_end(start)
+        if too_many_periods(start, end, period):
+            period = ReportingPeriod.MONTH
 
     errors: list[ServiceError] = []
     if start < minimum:
@@ -198,6 +211,8 @@ def query_plan(
         errors.append(ServiceError("plan.end.before_start", ("end", "start")))
     if end > maximum:
         errors.append(ServiceError("plan.end.after_maximum", ("end",)))
+    if too_many_periods(start, end, period):
+        errors.append(ServiceError("plan.period.too_many", ("period", "start", "end")))
     if errors:
         return ServiceResult.failure(*errors)
 
@@ -299,6 +314,8 @@ def save_plan_settings(
     errors = []
     if settings.end < settings.start:
         errors.append(ServiceError("plan.end.before_start", ("end",)))
+    elif too_many_periods(settings.start, settings.end, settings.period):
+        errors.append(ServiceError("plan.period.too_many", ("period", "start", "end")))
     known = {item.handle for item in db.iter_scenarios()} | {BASE_SCENARIO}
     if settings.scenario is not None and settings.scenario not in known:
         errors.append(ServiceError("plan.scenario.not_found", ("scenario",)))

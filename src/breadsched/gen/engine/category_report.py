@@ -52,6 +52,7 @@ __all__ = [
     "CategoryActivity",
     "CategoryReport",
     "MortgagePaymentActivity",
+    "PlanRow",
     "PlanningFlowActivity",
     "build_category_report",
     "cash_bridge_contributions",
@@ -143,20 +144,24 @@ def cash_timing_legs(
     return legs
 
 
-class _Measured:
-    """A Plan row's planned, actual, and variance values by period, as one measure
-    (Plan, Period actual, or Period variance) shows them, and their total."""
+class PlanRow:
+    """A Plan row's planned, actual, variance, and expected values by period, as one
+    measure (Plan, Period actual, Period variance, or Expected) shows them, and their
+    total."""
 
     __slots__ = ()
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
+    expected: list[Money]
 
     def values(self, measure: PlanMeasure) -> Sequence[Money | None]:
         if measure is PlanMeasure.PLANNED:
             return self.planned
         if measure is PlanMeasure.ACTUAL:
             return self.actual
+        if measure is PlanMeasure.EXPECTED:
+            return self.expected
         return self.variance
 
     def total(self, measure: PlanMeasure) -> Money | None:
@@ -164,7 +169,7 @@ class _Measured:
 
 
 @dataclass(slots=True)
-class CategoryActivity(_Measured):
+class CategoryActivity(PlanRow):
     """One income/expense account across the selected display periods."""
 
     account: str
@@ -175,6 +180,7 @@ class CategoryActivity(_Measured):
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
+    expected: list[Money]
     #: Per period, what reimbursements took or are expected to take off this expense
     #: category's gross cost (``actual`` is the net household cost), less write-offs.
     reimbursable: list[Money] = field(default_factory=list)
@@ -194,7 +200,7 @@ class CategoryActivity(_Measured):
 
 
 @dataclass(slots=True)
-class CashBridgeActivity(_Measured):
+class CashBridgeActivity(PlanRow):
     """One signed source or use of spendable cash across display periods."""
 
     kind: CashBridgeKind
@@ -202,6 +208,7 @@ class CashBridgeActivity(_Measured):
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
+    expected: list[Money]
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +225,7 @@ class CashPosition:
 
 
 @dataclass(slots=True)
-class PlanningFlowActivity(_Measured):
+class PlanningFlowActivity(PlanRow):
     """One economically meaningful balance-sheet flow across display periods."""
 
     kind: PlanningFlowKind
@@ -229,10 +236,11 @@ class PlanningFlowActivity(_Measured):
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
+    expected: list[Money]
 
 
 @dataclass(slots=True)
-class MortgagePaymentActivity(_Measured):
+class MortgagePaymentActivity(PlanRow):
     """A whole mortgage cash requirement, separate from its classified components."""
 
     account: str
@@ -242,6 +250,7 @@ class MortgagePaymentActivity(_Measured):
     planned: list[Money]
     actual: list[Money]
     variance: list[Money | None]
+    expected: list[Money]
 
 
 @dataclass(slots=True)
@@ -394,6 +403,8 @@ class CategoryReport:
             return [period.planned_cash_change for period in self.activity.periods]
         if measure is PlanMeasure.ACTUAL:
             return [period.actual_cash_change for period in self.activity.periods]
+        if measure is PlanMeasure.EXPECTED:
+            return [period.expected_cash_change for period in self.activity.periods]
         return [
             period.cash_variance if period.start <= self.as_of else None
             for period in self.activity.periods
@@ -503,10 +514,10 @@ def _category_rows(
     direct_planned: dict[str, list[Money]],
     direct_actual: dict[str, list[Money]],
     as_of: date,
-    direct_reimbursable: dict[str, list[Money]] | None = None,
+    direct_reimbursable: dict[str, list[Money]],
+    direct_expected: dict[str, list[Money]],
 ) -> list[CategoryActivity]:
-    direct_reimbursable = direct_reimbursable or {}
-    active = set(direct_planned) | set(direct_actual)
+    active = set(direct_planned) | set(direct_actual) | set(direct_expected)
     for handle in list(active):
         account = accounts.get(handle)
         while account is not None and account.parent is not None:
@@ -556,6 +567,7 @@ def _category_rows(
                 planned=planned_values,
                 actual=actual_values,
                 variance=_period_variances(planned_values, actual_values, periods, as_of),
+                expected=rolled(handle, direct_expected),
                 reimbursable=reimbursable_values,
                 own_reimbursable=money_sum(direct_reimbursable.get(handle, ())),
             )
@@ -568,13 +580,15 @@ def _cash_bridge_rows(
     periods: Sequence[PeriodActivity],
     planned: dict[CashBridgeKind, list[Money]],
     actual: dict[CashBridgeKind, list[Money]],
+    expected: dict[CashBridgeKind, list[Money]],
     as_of: date,
 ) -> list[CashBridgeActivity]:
     rows: list[CashBridgeActivity] = []
     for kind in CashBridgeKind:
         planned_values = planned.get(kind, [Money(0) for _ in periods])
         actual_values = actual.get(kind, [Money(0) for _ in periods])
-        if not any(planned_values) and not any(actual_values):
+        expected_values = expected.get(kind, [Money(0) for _ in periods])
+        if not any(planned_values) and not any(actual_values) and not any(expected_values):
             continue
         rows.append(
             CashBridgeActivity(
@@ -583,6 +597,7 @@ def _cash_bridge_rows(
                 planned=list(planned_values),
                 actual=list(actual_values),
                 variance=_period_variances(planned_values, actual_values, periods, as_of),
+                expected=list(expected_values),
             )
         )
     return rows
@@ -594,15 +609,17 @@ def _planning_flow_rows(
     periods: Sequence[PeriodActivity],
     planned: dict[tuple[PlanningFlowKind, str], list[Money]],
     actual: dict[tuple[PlanningFlowKind, str], list[Money]],
+    expected: dict[tuple[PlanningFlowKind, str], list[Money]],
     as_of: date,
 ) -> list[PlanningFlowActivity]:
     rows: list[PlanningFlowActivity] = []
-    for flow_kind, handle in set(planned) | set(actual):
+    for flow_kind, handle in set(planned) | set(actual) | set(expected):
         account = accounts.get(handle)
         if account is None:
             continue
         planned_values = planned.get((flow_kind, handle), [Money(0) for _ in periods])
         actual_values = actual.get((flow_kind, handle), [Money(0) for _ in periods])
+        expected_values = expected.get((flow_kind, handle), [Money(0) for _ in periods])
         full_name = db.full_name(account)
         rows.append(
             PlanningFlowActivity(
@@ -614,6 +631,7 @@ def _planning_flow_rows(
                 planned=list(planned_values),
                 actual=list(actual_values),
                 variance=_period_variances(planned_values, actual_values, periods, as_of),
+                expected=list(expected_values),
             )
         )
     rows.sort(key=lambda row: (row.kind.value, row.full_name.casefold()))
@@ -626,15 +644,17 @@ def _mortgage_rows(
     periods: Sequence[PeriodActivity],
     planned: dict[str, list[Money]],
     actual: dict[str, list[Money]],
+    expected: dict[str, list[Money]],
     as_of: date,
 ) -> list[MortgagePaymentActivity]:
     rows: list[MortgagePaymentActivity] = []
-    for handle in set(planned) | set(actual):
+    for handle in set(planned) | set(actual) | set(expected):
         account = accounts.get(handle)
         if account is None:
             continue
         planned_values = planned.get(handle, [Money(0) for _ in periods])
         actual_values = actual.get(handle, [Money(0) for _ in periods])
+        expected_values = expected.get(handle, [Money(0) for _ in periods])
         full_name = db.full_name(account)
         rows.append(
             MortgagePaymentActivity(
@@ -645,10 +665,91 @@ def _mortgage_rows(
                 planned=list(planned_values),
                 actual=list(actual_values),
                 variance=_period_variances(planned_values, actual_values, periods, as_of),
+                expected=list(expected_values),
             )
         )
     rows.sort(key=lambda row: row.full_name.casefold())
     return rows
+
+
+def _amounts[Key](store: dict[Key, list[Money]], key: Key, width: int) -> list[Money]:
+    if key not in store:
+        store[key] = [Money(0)] * width
+    return store[key]
+
+
+class _Measures:
+    """One measure's amounts by period: each category's own, each cash bridge row's,
+    each planning flow's, and each whole mortgage payment's."""
+
+    def __init__(self, accounts: dict[str, Account], width: int) -> None:
+        self.accounts = accounts
+        self.width = width
+        self.direct: dict[str, list[Money]] = {}
+        self.bridge: dict[CashBridgeKind, list[Money]] = {}
+        self.flows: dict[tuple[PlanningFlowKind, str], list[Money]] = {}
+        self.mortgages: dict[str, list[Money]] = {}
+
+    def amounts(self, handle: str) -> list[Money]:
+        return _amounts(self.direct, handle, self.width)
+
+    def include(self, other: _Measures) -> None:
+        """Add another measure's amounts to these."""
+        self._merge(self.direct, other.direct)
+        self._merge(self.bridge, other.bridge)
+        self._merge(self.flows, other.flows)
+        self._merge(self.mortgages, other.mortgages)
+
+    def _merge[Key](self, mine: dict[Key, list[Money]], theirs: dict[Key, list[Money]]) -> None:
+        for key, values in theirs.items():
+            mine[key] = [
+                left + right
+                for left, right in zip(_amounts(mine, key, self.width), values, strict=True)
+            ]
+
+    def add(
+        self, index: int, splits: tuple[PlannedSplit, ...], funded_from_cash: bool = False
+    ) -> None:
+        """Count one event's or transaction's legs in period ``index``."""
+        accounts = self.accounts
+        for kind, value in cash_bridge_contributions(
+            splits, accounts, funded_from_cash=funded_from_cash
+        ).items():
+            if value:
+                values = _amounts(self.bridge, kind, self.width)
+                values[index] = values[index] + value
+        mortgage = mortgage_payment(splits, accounts)
+        if mortgage is not None:
+            handle, cash_required = mortgage
+            values = _amounts(self.mortgages, handle, self.width)
+            values[index] = values[index] + cash_required
+        escrow = escrow_recognition(((split.account, split.amount) for split in splits), accounts)
+        for handle, value in escrow_planning_flows(splits, accounts).items():
+            values = _amounts(self.flows, (PlanningFlowKind.ESCROW_FUNDING, handle), self.width)
+            values[index] = values[index] + value
+        for split in splits:
+            flow_kind = inferred_planning_flow(split, splits, accounts)
+            if flow_kind is PlanningFlowKind.ESCROW_FUNDING:
+                continue
+            if flow_kind is not None:
+                if redundant_cash_flow_split(split, splits, accounts, flow_kind):
+                    continue
+                values = _amounts(self.flows, (flow_kind, split.account), self.width)
+                values[index] = values[index] + flow_kind.plan_amount(split.amount)
+            account = accounts.get(split.account)
+            if account is None:
+                continue
+            values = self.amounts(account.handle)
+            if account.account_class is AccountClass.INCOME:
+                values[index] = values[index] - split.amount
+            elif account.account_class is AccountClass.EXPENSE:
+                values[index] = values[index] + split.amount
+        for handle, amount in escrow.covered_expenses.items():
+            values = self.amounts(handle)
+            values[index] = values[index] - amount
+        for handle, amount in escrow.restored_expenses.items():
+            values = self.amounts(handle)
+            values[index] = values[index] + amount
 
 
 def build_category_report(
@@ -664,38 +765,20 @@ def build_category_report(
 
     Income and expense accounts are the reporting dimension. Asset/liability
     transfers therefore affect projection state but never become planning expense.
-    Parent category rows are roll-ups of their descendants.
+    Parent category rows are roll-ups of their descendants. Estimates are spread over
+    the periods they cover (``estimate_spread``); the cash position is not, and keeps
+    each on its own date.
     """
     effective_as_of = as_of or date.today()
     activity = build_activity_report(
-        db, start, end, period=period, scenario=scenario, as_of=effective_as_of
+        db, start, end, period=period, scenario=scenario, as_of=effective_as_of, spread=True
     )
     accounts = {account.handle: account for account in db.iter_accounts()}
     periods = activity.periods
-    direct_planned: dict[str, list[Money]] = {}
-    direct_actual: dict[str, list[Money]] = {}
+    planned = _Measures(accounts, len(periods))
+    actuals = _Measures(accounts, len(periods))
+    expected = _Measures(accounts, len(periods))
     direct_reimbursable: dict[str, list[Money]] = {}
-    bridge_planned: dict[CashBridgeKind, list[Money]] = {}
-    bridge_actual: dict[CashBridgeKind, list[Money]] = {}
-    flow_planned: dict[tuple[PlanningFlowKind, str], list[Money]] = {}
-    flow_actual: dict[tuple[PlanningFlowKind, str], list[Money]] = {}
-    mortgage_planned: dict[str, list[Money]] = {}
-    mortgage_actual: dict[str, list[Money]] = {}
-
-    def amounts(store: dict[str, list[Money]], handle: str) -> list[Money]:
-        return store.setdefault(handle, [Money(0) for _ in periods])
-
-    def flow_amounts(
-        store: dict[tuple[PlanningFlowKind, str], list[Money]],
-        kind: PlanningFlowKind,
-        account: str,
-    ) -> list[Money]:
-        return store.setdefault((kind, account), [Money(0) for _ in periods])
-
-    def bridge_amounts(
-        store: dict[CashBridgeKind, list[Money]], kind: CashBridgeKind
-    ) -> list[Money]:
-        return store.setdefault(kind, [Money(0) for _ in periods])
 
     unconverted_accounts: list[frozenset[str]] = []
     for period_index, bucket in enumerate(periods):
@@ -709,7 +792,7 @@ def build_category_report(
                 ):
                     continue
                 # Keep the category visible so its incomplete value can be flagged.
-                amounts(direct_planned if item.kind == "planned" else direct_actual, handle)
+                (planned if item.kind == "planned" else actuals).amounts(handle)
                 while account is not None and account.handle not in missing:
                     missing.add(account.handle)
                     parent = accounts.get(account.parent) if account.parent else None
@@ -718,135 +801,45 @@ def build_category_report(
                     account = parent
         unconverted_accounts.append(frozenset(missing))
         for event in bucket.planned_events:
-            for kind, value in cash_bridge_contributions(
-                event.expected_splits,
-                accounts,
-                funded_from_cash=event.funded_from_cash,
-            ).items():
-                values = bridge_amounts(bridge_planned, kind)
-                values[period_index] = values[period_index] + value
-            mortgage = mortgage_payment(event.expected_splits, accounts)
-            if mortgage is not None:
-                handle, cash_required = mortgage
-                values = amounts(mortgage_planned, handle)
-                values[period_index] = values[period_index] + cash_required
-            escrow = escrow_recognition(
-                ((split.account, split.amount) for split in event.expected_splits), accounts
-            )
-            for handle, value in escrow_planning_flows(event.expected_splits, accounts).items():
-                values = flow_amounts(flow_planned, PlanningFlowKind.ESCROW_FUNDING, handle)
-                values[period_index] = values[period_index] + value
-            for planned_split in event.expected_splits:
-                flow_kind = inferred_planning_flow(planned_split, event.expected_splits, accounts)
-                if flow_kind is PlanningFlowKind.ESCROW_FUNDING:
-                    continue
-                if flow_kind is not None:
-                    if redundant_cash_flow_split(
-                        planned_split,
-                        event.expected_splits,
-                        accounts,
-                        flow_kind,
-                    ):
-                        continue
-                    values = flow_amounts(flow_planned, flow_kind, planned_split.account)
-                    values[period_index] = values[period_index] + flow_kind.plan_amount(
-                        planned_split.amount
-                    )
-                account = accounts.get(planned_split.account)
-                if account is None:
-                    continue
-                values = amounts(direct_planned, account.handle)
-                if account.account_class is AccountClass.INCOME:
-                    values[period_index] = values[period_index] - planned_split.amount
-                elif account.account_class is AccountClass.EXPENSE:
-                    values[period_index] = values[period_index] + planned_split.amount
-            for handle, amount in escrow.covered_expenses.items():
-                values = amounts(direct_planned, handle)
-                values[period_index] = values[period_index] - amount
-            for handle, amount in escrow.restored_expenses.items():
-                values = amounts(direct_planned, handle)
-                values[period_index] = values[period_index] + amount
+            planned.add(period_index, event.expected_splits, event.funded_from_cash)
+        for event in bucket.upcoming_events:
+            expected.add(period_index, event.expected_splits, event.funded_from_cash)
         for actual in bucket.actual_transactions:
             # Reporting-currency split values, converted once by the activity report.
-            actual_planned_splits = actual.splits
-            for kind, value in cash_bridge_contributions(
-                actual_planned_splits,
-                accounts,
-            ).items():
-                values = bridge_amounts(bridge_actual, kind)
-                values[period_index] = values[period_index] + value
-            mortgage = mortgage_payment(actual_planned_splits, accounts)
-            if mortgage is not None:
-                handle, cash_required = mortgage
-                values = amounts(mortgage_actual, handle)
-                values[period_index] = values[period_index] + cash_required
-            escrow = escrow_recognition(
-                ((split.account, split.amount) for split in actual_planned_splits), accounts
-            )
-            for handle, value in escrow_planning_flows(actual_planned_splits, accounts).items():
-                values = flow_amounts(flow_actual, PlanningFlowKind.ESCROW_FUNDING, handle)
-                values[period_index] = values[period_index] + value
-            for actual_split in actual_planned_splits:
-                flow_kind = inferred_planning_flow(actual_split, actual_planned_splits, accounts)
-                if flow_kind is PlanningFlowKind.ESCROW_FUNDING:
-                    continue
-                if flow_kind is not None:
-                    if redundant_cash_flow_split(
-                        actual_split,
-                        actual_planned_splits,
-                        accounts,
-                        flow_kind,
-                    ):
-                        continue
-                    values = flow_amounts(flow_actual, flow_kind, actual_split.account)
-                    values[period_index] = values[period_index] + flow_kind.plan_amount(
-                        actual_split.amount
-                    )
-                account = accounts.get(actual_split.account)
-                if account is None:
-                    continue
-                values = amounts(direct_actual, account.handle)
-                if account.account_class is AccountClass.INCOME:
-                    values[period_index] = values[period_index] - actual_split.amount
-                elif account.account_class is AccountClass.EXPENSE:
-                    values[period_index] = values[period_index] + actual_split.amount
-            for handle, amount in escrow.covered_expenses.items():
-                values = amounts(direct_actual, handle)
-                values[period_index] = values[period_index] - amount
-            for handle, amount in escrow.restored_expenses.items():
-                values = amounts(direct_actual, handle)
-                values[period_index] = values[period_index] + amount
+            actuals.add(period_index, actual.splits)
             for adjustment in actual.reimbursable_splits:
                 account = accounts.get(adjustment.account)
                 if account is not None and account.account_class is AccountClass.EXPENSE:
-                    values = amounts(direct_reimbursable, account.handle)
+                    values = _amounts(direct_reimbursable, account.handle, len(periods))
                     values[period_index] = values[period_index] - adjustment.amount
+
+    # What was spent, plus what is still expected.
+    expected.include(actuals)
 
     rows = _category_rows(
         db,
         accounts,
         periods,
-        direct_planned,
-        direct_actual,
+        planned.direct,
+        actuals.direct,
         effective_as_of,
         direct_reimbursable,
+        expected.direct,
     )
     position = _planned_cash_position(db, start, end, accounts, scenario, effective_as_of)
-    bridge_rows = _cash_bridge_rows(periods, bridge_planned, bridge_actual, effective_as_of)
+    bridge_rows = _cash_bridge_rows(
+        periods, planned.bridge, actuals.bridge, expected.bridge, effective_as_of
+    )
     flow_rows = _planning_flow_rows(
-        db,
-        accounts,
-        periods,
-        flow_planned,
-        flow_actual,
-        effective_as_of,
+        db, accounts, periods, planned.flows, actuals.flows, expected.flows, effective_as_of
     )
     mortgage_rows = _mortgage_rows(
         db,
         accounts,
         periods,
-        mortgage_planned,
-        mortgage_actual,
+        planned.mortgages,
+        actuals.mortgages,
+        expected.mortgages,
         effective_as_of,
     )
     report = CategoryReport(
@@ -865,7 +858,7 @@ def build_category_report(
             as_of=effective_as_of,
         ),
     )
-    for measure in (PlanMeasure.PLANNED, PlanMeasure.ACTUAL):
+    for measure in (PlanMeasure.PLANNED, PlanMeasure.ACTUAL, PlanMeasure.EXPECTED):
         if report.cash_bridge_totals(measure) != report.cash_totals(measure):
             raise AssertionError(f"cash bridge does not reconcile for {measure.value}")
     return report

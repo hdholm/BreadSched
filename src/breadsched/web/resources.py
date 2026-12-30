@@ -9,7 +9,7 @@ from decimal import InvalidOperation
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote
 
-from ..gen.engine.activity import CashBridgeKind
+from ..gen.engine.activity import CashBridgeKind, ReportingPeriod
 from ..gen.lib.money import Money
 from .account_resource import (
     account_card_save,
@@ -545,6 +545,7 @@ def _plan_detail(api: Api, query: QueryParams) -> object:
     scenario = query.text("scenario")
     flow_kind = query.text("flow_kind")
     requirement_kind = query.text("requirement_kind")
+    period = query.choice("period", tuple(item.value for item in ReportingPeriod), "")
     query.finish()
     assert start is not None and end is not None
     return plan_detail_report(
@@ -556,6 +557,7 @@ def _plan_detail(api: Api, query: QueryParams) -> object:
         flow_kind,
         requirement_kind,
         bridge_kind=bridge_kind,
+        period=ReportingPeriod(period) if period else None,
     )
 
 

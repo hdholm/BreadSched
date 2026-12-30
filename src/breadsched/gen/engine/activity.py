@@ -10,14 +10,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from enum import Enum
 from fractions import Fraction
 
 from ..db.sqlite import DbSQLite
 from ..lib.account import Account, AccountClass, AccountType
 from ..lib.money import Money, money_sum
-from ..lib.recurrence import add_months
 from ..lib.scenario import Scenario
 from ..lib.scheduled import ScheduledTransaction
 from ..lib.transaction import PlanningFlowKind, PlanningResolution, Transaction
@@ -30,7 +29,9 @@ from .conversion import (
     excluded_activity,
 )
 from .escrow import recognition as escrow_recognition
+from .estimate_spread import Spread, spread_estimates, still_expected
 from .fsa_flows import FsaFlowKind
+from .periods import ReportingPeriod
 from .planning import (
     EventStatus,
     PlannedEvent,
@@ -60,20 +61,14 @@ __all__ = [
 ]
 
 
-class ReportingPeriod(str, Enum):
-    """Calendar bucket used only to display event-driven activity."""
-
-    MONTH = "month"
-    QUARTER = "quarter"
-    YEAR = "year"
-
-
 class PlanMeasure(str, Enum):
     """Which derived amount a Plan table displays."""
 
     PLANNED = "planned"
     ACTUAL = "actual"
     VARIANCE = "variance"
+    #: What was spent, plus what the plan still expects (``estimate_spread``).
+    EXPECTED = "expected"
 
 
 class CashBridgeKind(str, Enum):
@@ -222,6 +217,12 @@ class ActualActivity:
         }
 
 
+def _met(event: PlannedEvent) -> bool:
+    if event.share is not None:
+        return event.share.matched
+    return event.status is EventStatus.ACTUALIZED
+
+
 @dataclass(slots=True)
 class PeriodActivity:
     """One display bucket assembled from exact-dated expectations and actuals."""
@@ -240,8 +241,14 @@ class PeriodActivity:
     planned_events: list[PlannedEvent] = field(default_factory=list)
     actual_transactions: list[ActualActivity] = field(default_factory=list)
     unconverted: list[UnconvertedActivity] = field(default_factory=list)
-    #: Planned cash change of the expectations dated on or before the report's
-    #: as-of date (whole dated events; nothing is prorated).
+    #: What the plan still expects in the period (Expected): each event's legs are
+    #: only what is left of it. Filled only when estimates are spread.
+    upcoming_events: list[PlannedEvent] = field(default_factory=list)
+    expected_cash_change: Money = field(default_factory=lambda: Money(0))
+    #: Planned cash change of the expectations dated in the period, each whole on its
+    #: own date even when the period's own figures spread it.
+    dated_cash_change: Money = field(default_factory=lambda: Money(0))
+    #: The same for those dated on or before the report's as-of date.
     planned_cash_through_as_of: Money = field(default_factory=lambda: Money(0))
     #: Whether this period's figures include every foreign amount (#236).
     completeness: Completeness = field(default_factory=Completeness)
@@ -264,12 +271,18 @@ class PeriodActivity:
 
     @property
     def unresolved(self) -> tuple[PlannedEvent, ...]:
-        return tuple(event for event in self.planned_events if event.status is EventStatus.EXPECTED)
+        """Dated expectations with no actual; a spread estimate counts once, on its date."""
+        return tuple(event for event in self._dated() if not _met(event))
 
     @property
     def resolved(self) -> tuple[PlannedEvent, ...]:
-        return tuple(
-            event for event in self.planned_events if event.status is EventStatus.ACTUALIZED
+        return tuple(event for event in self._dated() if _met(event))
+
+    def _dated(self) -> Iterable[PlannedEvent]:
+        return (
+            event
+            for event in self.planned_events
+            if event.share is None or self.start <= event.planned_date <= self.end
         )
 
     @property
@@ -351,6 +364,12 @@ class ActivityReport:
     @property
     def cash_variance(self) -> Money:
         return self.actual_cash_change - self.planned_cash_change
+
+    @property
+    def dated_cash_change(self) -> Money:
+        """Planned cash change with every estimate whole on its own date, as the cash
+        position counts it."""
+        return money_sum(period.dated_cash_change for period in self.periods)
 
     @property
     def through_as_of_applies(self) -> bool:
@@ -565,49 +584,19 @@ def mortgage_payment(
     return next(iter(loans)), cash_required
 
 
-def _period_start(when: date, period: ReportingPeriod) -> date:
-    if period is ReportingPeriod.MONTH:
-        return when.replace(day=1)
-    if period is ReportingPeriod.QUARTER:
-        month = ((when.month - 1) // 3) * 3 + 1
-        return date(when.year, month, 1)
-    return date(when.year, 1, 1)
-
-
-def _next_period(start: date, period: ReportingPeriod) -> date:
-    months = {
-        ReportingPeriod.MONTH: 1,
-        ReportingPeriod.QUARTER: 3,
-        ReportingPeriod.YEAR: 12,
-    }[period]
-    return add_months(start, months, day=1)
-
-
-def _period_label(start: date, period: ReportingPeriod) -> str:
-    if period is ReportingPeriod.MONTH:
-        return f"{start:%b %Y}"
-    if period is ReportingPeriod.QUARTER:
-        return f"Q{(start.month - 1) // 3 + 1} {start.year}"
-    return str(start.year)
-
-
 def _make_periods(
     start: date,
     end: date,
     period: ReportingPeriod,
 ) -> list[PeriodActivity]:
     found: list[PeriodActivity] = []
-    cursor = _period_start(start, period)
-    while cursor <= end:
-        nxt = _next_period(cursor, period)
+    for number in range(period.number(start), period.number(end) + 1):
+        first = max(start, period.start(number))
         found.append(
             PeriodActivity(
-                start=max(start, cursor),
-                end=min(end, nxt - timedelta(days=1)),
-                label=_period_label(cursor, period),
+                start=first, end=min(end, period.end(number)), label=period.heading(first)
             )
         )
-        cursor = nxt
     return found
 
 
@@ -616,13 +605,6 @@ def reporting_periods(
 ) -> list[tuple[date, date, str]]:
     """The ``(start, end, label)`` display buckets Plan uses for this range."""
     return [(item.start, item.end, item.label) for item in _make_periods(start, end, period)]
-
-
-def _index_for(periods: list[PeriodActivity], when: date) -> PeriodActivity | None:
-    for period in periods:
-        if period.start <= when <= period.end:
-            return period
-    return None
 
 
 def _gross(splits: tuple[PlannedSplit, ...]) -> Money:
@@ -765,6 +747,15 @@ def redundant_cash_flow_split(
     )
 
 
+def _moves_money(splits: tuple[PlannedSplit, ...], accounts: dict[str, Account]) -> bool:
+    """Whether an estimate moves money between accounts, whatever it also costs: a loan
+    payment or a retirement distribution. The Plan keeps those on their dates."""
+    if mortgage_payment(splits, accounts) is not None:
+        return True
+    flows = economic_planning_flow_amounts(splits, accounts)
+    return PlanningFlowKind.DEBT_PRINCIPAL in flows or PlanningFlowKind.RETIREMENT_INCOME in flows
+
+
 def build_activity_report(
     db: DbSQLite,
     start: date,
@@ -773,6 +764,7 @@ def build_activity_report(
     period: ReportingPeriod | str = ReportingPeriod.MONTH,
     scenario: Scenario | None = None,
     as_of: date | None = None,
+    spread: bool = False,
 ) -> ActivityReport:
     """Aggregate exact-dated planned and actual activity for display.
 
@@ -780,6 +772,9 @@ def build_activity_report(
     ledger transactions are placed in the period containing their posting date.
     Consequently an event planned for 31 January but posted on 1 February produces
     a January expectation and a February actual, faithfully exposing cash timing.
+
+    ``spread`` shows each income or expense estimate as equal shares of the periods it
+    covers, and adds what each period still expects (``estimate_spread``): the Plan.
 
     Foreign-currency values are converted to the reporting currency with the one
     quote applicable on ``as_of`` (default today) for each currency, recorded in
@@ -795,17 +790,32 @@ def build_activity_report(
     effective_as_of = as_of or date.today()
     converter = ReportingConverter(db, effective_as_of)
 
+    first_number = grouping.number(start)
     planned = plan_events(db, scenario, start, end, today=effective_as_of)
-    for event in planned:
-        bucket = _index_for(periods, event.planned_date)
-        if bucket is None:
-            continue
+    if spread:
+        placed = spread_estimates(
+            db,
+            scenario,
+            planned,
+            start,
+            end,
+            grouping,
+            accounts,
+            lambda splits: _moves_money(splits, accounts),
+            effective_as_of,
+        )
+    else:
+        placed = Spread(
+            [(grouping.number(event.planned_date) - first_number, event) for event in planned]
+        )
+    for index, event in placed.planned:
+        bucket = periods[index]
         converted = converter.event(event)
         if converted is None:
             bucket.unconverted.append(
                 UnconvertedActivity(
                     "planned",
-                    event.planned_date,
+                    max(event.planned_date, bucket.start),
                     event.description,
                     event.expected_amount,
                     event.expected_currency or converter.target,
@@ -822,16 +832,23 @@ def build_activity_report(
         bucket.planned_events.append(event)
         bucket.planned_amount = bucket.planned_amount + event.expected_amount
         bucket.planned_cash_change = bucket.planned_cash_change + cash
-        if event.planned_date <= effective_as_of:
-            bucket.planned_cash_through_as_of = bucket.planned_cash_through_as_of + cash
         bucket.planned_income = bucket.planned_income + income
         bucket.planned_expense = bucket.planned_expense + expense
+    for event in planned:
+        converted = converter.event(event)
+        if converted is None:
+            continue
+        cash, _income, _expense = split_totals(
+            converted.expected_splits, accounts, funded_from_cash=event.funded_from_cash
+        )
+        bucket = periods[grouping.number(event.planned_date) - first_number]
+        bucket.dated_cash_change = bucket.dated_cash_change + cash
+        if event.planned_date <= effective_as_of:
+            bucket.planned_cash_through_as_of = bucket.planned_cash_through_as_of + cash
 
     adjustments = plan_adjustments(db)
     for transaction in db.iter_transactions(start=start, end=end):
-        bucket = _index_for(periods, transaction.post_date)
-        if bucket is None:
-            continue
+        bucket = periods[grouping.number(transaction.post_date) - first_number]
         currency = transaction.currency
         factor = converter.factor(currency)
         if factor is None:
@@ -861,6 +878,27 @@ def build_activity_report(
         bucket.actual_cash_change = bucket.actual_cash_change + actual.cash_change
         bucket.actual_income = bucket.actual_income + actual.income
         bucket.actual_expense = bucket.actual_expense + actual.expense
+
+    if spread:
+        for index, event in still_expected(
+            db,
+            placed,
+            ((item.post_date, item.splits) for b in periods for item in b.actual_transactions),
+            start,
+            end,
+            grouping,
+            accounts,
+            converter,
+            effective_as_of,
+        ):
+            cash, _income, _expense = split_totals(
+                event.expected_splits, accounts, funded_from_cash=event.funded_from_cash
+            )
+            bucket = periods[index]
+            bucket.upcoming_events.append(event)
+            bucket.expected_cash_change = bucket.expected_cash_change + cash
+        for bucket in periods:
+            bucket.expected_cash_change = bucket.expected_cash_change + bucket.actual_cash_change
 
     for bucket in periods:
         bucket.completeness = Completeness.of(

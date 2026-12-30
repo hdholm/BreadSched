@@ -118,6 +118,14 @@ def plan_goal_text(milestone: PlanGoalMilestone) -> str:
     )
 
 
+#: What a Plan says about estimates, beside its table and in print.
+PLAN_SPREAD_NOTE = (
+    "An income or expense estimate is spread evenly over the periods it covers; a scheduled "
+    "payment stays on its date. Expected is what was spent so far plus what the plan still "
+    "expects. The opening, ending, and lowest cash, the projected change, and the figures "
+    "through the as-of date count each estimate whole on its own date."
+)
+
 #: Heading for the Plan's reimbursable-expense notes in every interface.
 PLAN_REIMBURSABLE_HEADING = "Reimbursable expenses: gross and net cost"
 

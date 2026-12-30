@@ -57,6 +57,7 @@ pytestmark = [
 
 from breadsched import APP_ID  # noqa: E402
 from breadsched.gen.db.sqlite import DbSQLite  # noqa: E402
+from breadsched.gen.engine.periods import ReportingPeriod  # noqa: E402
 from breadsched.gen.lib import (  # noqa: E402
     Account,
     AccountType,
@@ -6103,7 +6104,7 @@ class TestDerivedPlanView:
             shown = dialog.change_table.get_child_at(4, rows).get_label()
             assert total[1] == "Change"
             assert shown == ("Missing quote" if change.change is None else Money(total[4]).format())
-            dialog.grouping.set_selected(2)
+            dialog.grouping.set_selected(list(ReportingPeriod).index(ReportingPeriod.YEAR))
             assert dialog.history.period.value == "year"
             assert dialog.change is None
         finally:
@@ -6424,8 +6425,9 @@ class TestDerivedPlanView:
         monthly_planned = monthly.activity.planned_cash_change
         monthly_actual = monthly.activity.actual_cash_change
 
-        view.period.set_selected(1)
+        view.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
         view.apply_button.emit("clicked")
+        assert window.wait_for_background()
         quarterly = view._report
         assert quarterly.activity.period.value == "quarter"
         assert quarterly.activity.planned_cash_change == monthly_planned
@@ -6441,7 +6443,7 @@ class TestDerivedPlanView:
         window.show_category("plan")
         view = window._views["plan"]
 
-        view.period.set_selected(1)
+        view.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
         view.measure.set_selected(2)
         view.apply_button.emit("clicked")
 
@@ -6925,7 +6927,7 @@ class TestDerivedPlanView:
             assert tip.startswith(f"{draws.model.categories[bar.category]}, Planned: ")
             assert value.format(parens_negative=True) in tip
             assert draws.tooltip_at(1, 1) is None
-            dialog.period_choice.set_selected(1)
+            dialog.period_choice.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
             assert dialog.period is ReportingPeriod.QUARTER and len(dialog.report.labels) == 1
             dialog.print_report()
             [document] = printed
@@ -10241,7 +10243,7 @@ class TestNoGtkCriticals:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
-        view.period.set_selected(1)
+        view.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.QUARTER))
         assert criticals == []
 
     def test_changing_the_dashboard_horizons_is_quiet(self, app, window, populated_book, criticals):
@@ -14284,6 +14286,47 @@ class TestBackgroundRedraw:
         window.show_category("plan")
         assert drawn == []
         assert not plan.updating_label.get_visible()
+
+    def test_apply_calculates_the_plan_in_the_background(self, app, window, populated_book):
+        """Apply calculated the Plan in place, freezing the window until it was done. A
+        second Apply while the first is read is shown too, not dropped."""
+        app.open_book(populated_book)
+        window.present()
+        assert _spin(window.get_mapped)
+        window.show_category("plan")
+        plan = window._views["plan"]
+        assert _spin(plan.get_mapped)
+        assert _spin(lambda: window._prefill_source is None and not window.snapshot_reader.busy)
+        assert window.wait_for_background()
+        drawn: list[str] = []
+        plan.refresh = lambda: drawn.append("in place")
+        before = plan._report
+        groupings = list(ReportingPeriod)
+        plan.period.set_selected(groupings.index(ReportingPeriod.QUARTER))
+        plan.apply_button.emit("clicked")
+        assert plan.refreshing_in_background and plan._report is before
+        plan.period.set_selected(groupings.index(ReportingPeriod.BIWEEK))
+        plan.measure.set_selected(3)
+        plan.apply_button.emit("clicked")
+        assert _spin(lambda: plan._report.activity.period is ReportingPeriod.BIWEEK)
+        assert window.wait_for_background()
+        assert plan._report.activity.period is ReportingPeriod.BIWEEK
+        assert plan._measure().value == "expected"
+        assert drawn == [] and plan.is_current()
+
+    def test_a_long_plan_by_weeks_is_refused_before_it_is_applied(
+        self, app, window, populated_book
+    ):
+        app.open_book(populated_book)
+        window.show_category("plan")
+        plan = window._views["plan"]
+        plan.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.WEEK))
+        assert plan.apply_button.get_sensitive()
+        plan.end_year.set_value(date.today().year + 6)
+        assert not plan.apply_button.get_sensitive()
+        assert "about three years" in plan.control_status.get_text()
+        plan.period.set_selected(list(ReportingPeriod).index(ReportingPeriod.MONTH))
+        assert plan.apply_button.get_sensitive()
 
     def test_the_shown_plan_keeps_its_report_while_it_updates(self, app, window, populated_book):
         from breadsched.gen.lib import Transaction

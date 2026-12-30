@@ -3284,6 +3284,26 @@ def test_a_finished_card_statement_offers_its_payment(page, served):
     assert db.get_reconciliation(opened.handle).minimum_payment == Money(5)
 
 
+def test_the_plan_shows_expected_by_weeks_and_explains_a_cell(page):
+    """Weeks and Expected are choices like the others, and a cell opens on both."""
+    page.wait_for_selector("text=Pending bills")
+    _nav(page, "Plan")
+    page.wait_for_selector("td:has-text('Spendable cash bridge')")
+    assert page.locator(".plan-method-note:has-text('spread evenly')").count() == 1
+    form = page.locator("form.toolbar")
+    form.locator("select[name=period]").select_option(label="Week")
+    form.locator("select[name=measure]").select_option(label="Expected")
+    form.get_by_role("button", name="Apply").click()
+    # 14 months of weeks, beside the name and the total.
+    page.locator(".plan-summary thead th").nth(62).wait_for()
+    cell = page.locator("button.plan-cell-button[title^='Explain Income received — ']").first
+    shown = cell.inner_text().removeprefix("+")
+    cell.click()
+    dialog = page.locator(".detail-dialog")
+    card = dialog.locator(".card", has_text="Expected")
+    assert card.locator(".value").inner_text() == shown
+
+
 def test_a_plan_cash_bridge_cell_opens_what_it_sums(page):
     """The bridge's cells explain themselves as a category's do."""
     page.wait_for_selector("text=Pending bills")

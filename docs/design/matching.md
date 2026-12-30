@@ -94,6 +94,9 @@ Goals are not matched to actuals. A goal's earmark is released by closing it.
 - **What remains is still expected.** Within the period, the remaining amount (when
   positive) is what Projection, the Dashboard's needs, and Budget jars still count,
   instead of the whole estimate or nothing.
+- **The Plan spreads it.** A period longer than the Plan's columns is shared among them,
+  and what remains moves to the columns still to come
+  ([Spreading estimates](planning.md#spreading-estimates-over-the-plans-periods)).
 - **After the period ends, the remainder lapses.** The occurrence closes
   without an action. Its variance shows what happened (under or over budget), and
   nothing carries into the next period, in either direction:

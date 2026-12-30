@@ -507,10 +507,12 @@ application on the computer that serves the book, while anyone else the book is 
 with keeps their own.
 The Plan response carries a `currency` object with the conversion evidence shown in
 the foreign-currency note. The summary cards give planned change, actual, and
-variance through the as-of date; **Show** chooses Plan, Period actual, or Period
-variance for the table (see [Reporting terms](../USER_GUIDE.md#reporting-terms)).
+variance through the as-of date; **Show** chooses Plan, Period actual, Period
+variance, or Expected for the table (see
+[How the Plan spreads estimates](../USER_GUIDE.md#how-the-plan-spreads-estimates)).
 Value details follow the chosen scenario; a cash bridge value opens one too
-(`GET /api/plan/detail?bridge_kind=transfers&start=…&end=…`, with no `account`),
+(`GET /api/plan/detail?bridge_kind=transfers&start=…&end=…`, with no `account`; `period`
+names the grouping, so that the detail shows the same share of an estimate as its cell),
 and each transfer in it names the account its cash moved to. A card, period, or cell that leaves out an
 amount without a quote carries a **Partial** label; expand the label under the
 cards to see each excluded amount and the rate or price to add. Projection, the

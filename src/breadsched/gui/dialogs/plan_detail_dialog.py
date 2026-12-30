@@ -69,7 +69,8 @@ class PlanDetailDialog(BoundedWindow):
             label=(
                 f"Plan {detail.planned.format(parens_negative=True)}   ·   "
                 f"Actual {detail.actual.format(parens_negative=True)}   ·   "
-                f"Variance {variance}"
+                f"Variance {variance}   ·   "
+                f"Expected {detail.expected.format(parens_negative=True)}"
             ),
             xalign=0,
         )
@@ -137,6 +138,7 @@ class PlanDetailDialog(BoundedWindow):
                 item.expected.format(parens_negative=True),
                 "—" if item.actual is None else item.actual.format(parens_negative=True),
                 "—" if item.variance is None else item.variance.format(parens_negative=True),
+                item.still_expected.format(parens_negative=True),
             )
             for item in detail.planned_events
         ]
@@ -152,6 +154,7 @@ class PlanDetailDialog(BoundedWindow):
                 "Expected",
                 "Actual",
                 "Variance",
+                "Still expected",
             ),
             rows,
             numeric_start=5,

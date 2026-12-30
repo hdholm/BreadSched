@@ -11,9 +11,41 @@ the actual transaction currency to agree before comparing gross numeric amounts.
 For an already linked actual with a different currency, occurrence variance is
 unavailable; this does not convert Plan period totals or scenario estimates.
 A month is a reporting window, not a stored planning cell. This is important for
-cash flow: an annual insurance premium, weekly groceries, and a twice-monthly pay
-schedule retain their real timing instead of being converted into fictional monthly
-transactions.
+cash flow: an annual insurance premium and a twice-monthly pay schedule retain their
+real timing instead of being converted into fictional monthly transactions. An estimate
+has no real timing within its period, so the Plan's table spreads it (next section);
+nothing stored changes.
+
+### Spreading estimates over the Plan's periods
+
+`engine/periods.ReportingPeriod` names the groupings (week, two weeks, month, quarter,
+year) with their labels and calendar arithmetic; every picker lists the enum. Weeks run
+Monday through Sunday, and two-week periods are counted from one fixed Monday so that a
+column does not move when the range does.
+
+`engine/estimate_spread.spread_estimates` places the Plan's events in periods.
+Commitments, transfers, one-time estimates, and estimates repeating at least as often as
+the period stay whole on their dates. Any other income or expense estimate is shared
+equally over its window, from the period of its nominal date to the one before the
+period of its next, in whole cents that add up exactly. `still_expected` then answers
+**Expected**: a finished period expects nothing more; within a window, each open period
+gets an equal part of what is left, never less than it already spent (a water-fill).
+Spending is what is posted to the category or below it and not matched to a commitment;
+overlapping estimates divide a period's spending, those covering the fewest periods
+first, and an amount allocated to an estimate counts for it.
+
+`build_activity_report(spread=True)` turns this on, for the Plan and what reads its
+report (Expense Explorer, print). `/activity`, Budget jars, the Dashboard, and the
+Projection keep dated events. The cash position line and every through-as-of figure use
+the dated events too (`ActivityReport.dated_cash_change`): a cash minimum needs a day,
+and an equal share has none. So planned and expected column totals reconcile with the
+bridge, not with the dated change, and `PLAN_SPREAD_NOTE` says so on each interface.
+Every `plan_detail.explain_*` takes the period, so a drill-down shows the same share
+(`PlannedEvent.share`) as its cell.
+
+`plan.MAX_WEEK_PERIODS` bounds the columns of a plan by weeks, which are drawn as
+widgets. **Apply** calculates in the background from a snapshot, like any other redraw
+of the Plan.
 
 Plan presentation state is per-book metadata because its selected horizon and saved
 scenario refer to that book. GTK and web share the same From, Through, reporting

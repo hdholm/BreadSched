@@ -34,6 +34,7 @@ from ...gen.services.plan import PlanGoalMilestone
 from ...gen.services.transaction_search import FindResult, FoundGroup
 from ...presentation import (
     PLAN_REIMBURSABLE_HEADING,
+    PLAN_SPREAD_NOTE,
     currency_totals_text,
     goal_status_text,
     plan_goal_text,
@@ -891,8 +892,8 @@ def plan_layout(
             ),
             Card(
                 "Projected change in spendable cash",
-                signed_money_text(activity.planned_cash_change),
-                activity.planned_cash_change < 0,
+                signed_money_text(activity.dated_cash_change),
+                activity.dated_cash_change < 0,
             ),
             Card(
                 f"Planned change through {report.as_of.isoformat()}",
@@ -999,6 +1000,7 @@ def plan_layout(
     total_column = (Column("Total", True),)
     lead: list[Block] = [
         cards,
+        Paragraph(PLAN_SPREAD_NOTE),
         *_completeness(report.completeness, "Plan totals"),
         *_notes(report.currency_notes),
     ]

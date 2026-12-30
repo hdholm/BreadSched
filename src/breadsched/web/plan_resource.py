@@ -9,14 +9,31 @@ from typing import TYPE_CHECKING
 from ..api.contract import ApiError
 from ..api.protocol import BookApi
 from ..gen.engine.activity import PlanMeasure, PlanSettings, ReportingPeriod
+from ..gen.engine.category_report import PlanRow
 from ..gen.engine.completeness import combine
 from ..gen.lib import AccountClass, Money
 from ..gen.services import PlanQuery
-from ..presentation import PLAN_REIMBURSABLE_HEADING, plan_goal_text, plan_reimbursable_text
+from ..presentation import (
+    PLAN_REIMBURSABLE_HEADING,
+    PLAN_SPREAD_NOTE,
+    plan_goal_text,
+    plan_reimbursable_text,
+)
 from .controls import ResourceError
 
 if TYPE_CHECKING:
     from .context import Api
+
+
+def _expected(row: PlanRow, other: PlanRow | None) -> dict[str, list[Money]]:
+    """A compared row's expected values, and what the active scenario's differ by."""
+    values = other.expected if other is not None else [Money(0) for _ in row.expected]
+    return {
+        "expected": values,
+        "expected_delta": [
+            value - alternate for value, alternate in zip(row.expected, values, strict=True)
+        ],
+    }
 
 
 def plan_report(
@@ -73,7 +90,7 @@ def plan_report(
             status,
             error.code,
             error.fields,
-            messages.get(error.code, error.code),
+            messages.get(error.code, str(error)),
         ) from None
     start = plan.start
     end = plan.end
@@ -107,7 +124,7 @@ def plan_report(
             # A difference is only as complete as both of its inputs (#236).
             "completeness": combine(report.completeness, compare_report.completeness).as_dict(),
             "summary": {
-                "planned_cash": compare_report.activity.planned_cash_change,
+                "planned_cash": compare_report.activity.dated_cash_change,
                 "planned_cash_through_as_of": compare_report.planned_cash_through_as_of,
                 "actual_cash": compare_report.actual_cash_through_as_of,
                 "variance": compare_report.cash_variance_through_as_of,
@@ -116,7 +133,7 @@ def plan_report(
                 "minimum_cash": compare_report.cash_position.minimum,
                 "minimum_cash_date": compare_report.cash_position.minimum_date,
                 "planned_cash_delta": (
-                    totals.planned_cash_change - compare_report.activity.planned_cash_change
+                    totals.dated_cash_change - compare_report.activity.dated_cash_change
                 ),
                 "actual_cash_delta": (
                     report.actual_cash_through_as_of - compare_report.actual_cash_through_as_of
@@ -150,6 +167,7 @@ def plan_report(
                     "planned": bridge_planned,
                     "actual": bridge_actual,
                     "variance": bridge_variance,
+                    **_expected(bridge_row, other_bridge),
                     "planned_delta": [
                         value - alternate
                         for value, alternate in zip(bridge_row.planned, bridge_planned, strict=True)
@@ -180,6 +198,7 @@ def plan_report(
                     "planned": other_planned,
                     "actual": other_actual,
                     "variance": other_variance,
+                    **_expected(row, other),
                     "planned_delta": [
                         value - alternate
                         for value, alternate in zip(row.planned, other_planned, strict=True)
@@ -208,6 +227,7 @@ def plan_report(
                     "planned": other_planned,
                     "actual": other_actual,
                     "variance": payment_variance,
+                    **_expected(payment, other_payment),
                     "planned_delta": [
                         value - alternate
                         for value, alternate in zip(payment.planned, other_planned, strict=True)
@@ -237,6 +257,7 @@ def plan_report(
                     "planned": other_flow_planned,
                     "actual": other_flow_actual,
                     "variance": other_flow_variance,
+                    **_expected(flow_row, other_flow),
                     "planned_delta": [
                         value - alternate
                         for value, alternate in zip(
@@ -257,6 +278,7 @@ def plan_report(
             )
 
     return {
+        "spread_note": PLAN_SPREAD_NOTE,
         "controls": {
             "from": start.strftime("%Y-%m"),
             "through": end.strftime("%Y-%m"),
@@ -311,7 +333,7 @@ def plan_report(
             "through_as_of": report.completeness_through_as_of.as_dict(),
         },
         "summary": {
-            "planned_cash": totals.planned_cash_change,
+            "planned_cash": totals.dated_cash_change,
             "planned_cash_through_as_of": report.planned_cash_through_as_of,
             "actual_cash": report.actual_cash_through_as_of,
             "variance": report.cash_variance_through_as_of,
@@ -336,6 +358,7 @@ def plan_report(
                 "planned": row.planned,
                 "actual": row.actual,
                 "variance": row.variance,
+                "expected": row.expected,
                 "totals": {item.value: row.total(item) for item in PlanMeasure},
             }
             for row in report.cash_bridge
@@ -350,6 +373,7 @@ def plan_report(
                 "planned": row.planned,
                 "actual": row.actual,
                 "variance": row.variance,
+                "expected": row.expected,
                 "totals": {item.value: row.total(item) for item in PlanMeasure},
                 "complete": [
                     report.cell_complete(row.account, index) for index in range(len(row.planned))
@@ -366,6 +390,7 @@ def plan_report(
                 "planned": row.planned,
                 "actual": row.actual,
                 "variance": row.variance,
+                "expected": row.expected,
                 "totals": {item.value: row.total(item) for item in PlanMeasure},
             }
             for row in report.mortgage_payments
@@ -380,6 +405,7 @@ def plan_report(
                 "planned": row.planned,
                 "actual": row.actual,
                 "variance": row.variance,
+                "expected": row.expected,
                 "totals": {item.value: row.total(item) for item in PlanMeasure},
             }
             for row in report.planning_flows

@@ -238,11 +238,14 @@ that have started. The summary instead stops both operands at the same date:
 `planned_cash_through_as_of` sums the cash change of expectations dated on or before
 the as-of date, `actual_cash_through_as_of` sums postings on or before it, and
 `cash_variance_through_as_of` is their difference, so the summary never compares an
-actual that stops at the as-of date with a variance that does not. Expectations count whole on their
+actual that stops at the as-of date with a variance that does not. In the summary,
+expectations count whole on their
 dates rather than being prorated across a period: proration would invent daily
-spending for bills that fall on one date, and it would differ between month, quarter,
-and year grouping, whereas dated expectations give the same through-as-of figures
-under every grouping. The accepted consequence is that a bill paid before its planned
+spending for bills that fall on one date, and it would differ between
+groupings, whereas dated expectations give the same through-as-of figures
+under every grouping. The table's cells do spread estimates, never commitments, over
+whole periods ([Spreading estimates](planning.md#spreading-estimates-over-the-plans-periods)),
+and **expected** adds to a period's actual what its plan still expects. The accepted consequence is that a bill paid before its planned
 date reads as spending ahead of plan until that date. Period actual keeps
 future-dated postings so that a period's column still reconciles to its register,
 and a posting's detail says when it is counted in period figures but not through

@@ -51,7 +51,7 @@ def expense_report(
             rollover,
         )
     except ApiError as error:
-        raise ResourceError(400, error.code, error.fields, error.code) from None
+        raise ResourceError(400, error.code, error.fields, str(error)) from None
 
     def period_value(item):
         return {

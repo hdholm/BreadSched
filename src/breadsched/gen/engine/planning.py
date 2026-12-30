@@ -41,6 +41,7 @@ from .plan_allocations import (
 from .reimbursement_outlook import scenario_receipts
 
 __all__ = [
+    "EstimateShare",
     "EventSource",
     "EventStatus",
     "MatchCandidate",
@@ -55,6 +56,7 @@ __all__ = [
     "occurrence_actuals",
     "period_end",
     "remainder_event",
+    "schedule_occurrence",
     "reject_candidate",
     "skip_occurrence",
     "unresolved_events",
@@ -110,6 +112,24 @@ class PlannedSplit:
 
 
 @dataclass(frozen=True, slots=True)
+class EstimateShare:
+    """Which equal part of an estimate a Plan period shows (``estimate_spread``)."""
+
+    #: This part, from 1, of how many.
+    part: int
+    parts: int
+    #: The whole estimate, in its own currency.
+    whole: Money
+    #: The days the estimate is spread over.
+    begins: date
+    ends: date
+    #: "monthly", "weekly": the periods it is spread over.
+    adjective: str
+    #: Whether anything is matched to the estimate, in this period or another.
+    matched: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class PlannedEvent:
     """One dated financial expectation, optionally resolved to an actual.
 
@@ -145,6 +165,8 @@ class PlannedEvent:
     closed_early: bool = False
     #: For a remainder event: the occurrence it is what is left of.
     remainder_of: str | None = None
+    #: For an estimate the Plan spread: the part of it these legs are.
+    share: EstimateShare | None = None
 
     @property
     def matchable(self) -> bool:
@@ -531,6 +553,25 @@ def _scenario_schedule_event(
         actual_date=actual.post_date,
         actual_splits=actual_splits,
         actual_amount=_positive_total(actual_splits),
+    )
+
+
+def schedule_occurrence(
+    scenario: Scenario | None,
+    schedule: ScheduledTransaction | ScenarioSchedule,
+    when: date,
+    linked: dict[str, list[OccurrenceActual]],
+    reporting_currency: str,
+    today: date,
+) -> PlannedEvent:
+    """One occurrence of a book schedule, or of one that belongs to ``scenario``."""
+    if isinstance(schedule, ScheduledTransaction):
+        parts = tuple(linked.get(schedule.occurrence_key(when), ()))
+        return _scheduled_event(schedule, when, parts, reporting_currency, today)
+    assert scenario is not None
+    found = linked.get(schedule.occurrence_key(scenario.handle, when))
+    return _scenario_schedule_event(
+        scenario, schedule, when, found[0].transaction if found else None
     )
 
 

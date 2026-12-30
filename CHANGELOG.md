@@ -17,6 +17,20 @@ GitHub releases.
 - **Expense Explorer and Budget Jars open from Reports in the browser.** Both failed with
   an error unless the Expense Explorer was opened from the Plan first. **From** and
   **Through** are now months, as in the Plan.
+- **The Plan spreads estimates over the periods they cover.** An estimate of 300 every
+  three months is 100 in each month's column instead of 300 in one month and nothing in
+  the next two, so each month's variance says whether that month ran ahead or behind.
+  Scheduled payments stay on their dates, and so do the opening, ending, and lowest cash,
+  the Projection, and the Dashboard. Expense Explorer and the printed Plan follow the
+  Plan. See **How the Plan spreads estimates** in the User Guide.
+- **Show has a fourth choice, Expected**: what was spent, plus what is left of each
+  estimate shared among the periods still to come. Spend 160 of that 300 in January and
+  February and March show 70 each. Opening a cell shows the share and what is still
+  expected.
+- **Group by Week or Two weeks**, in the Plan, Budget jars, Net worth history, and the
+  Income and spending report, on the desktop and in the browser.
+- **Applying the Plan's controls no longer holds up the desktop window** while the new
+  figures are calculated.
 
 ## 2026.12.28.0
 

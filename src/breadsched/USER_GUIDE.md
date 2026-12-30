@@ -516,11 +516,13 @@ The Plan is built from events with dates:
 - scheduled estimates;
 - scenario-specific additions, replacements, and suppressions.
 
-Changing Plan from Month to Quarter or Year only changes how those events are
-grouped. It does not move an event or manufacture a monthly allocation. For example,
-a weekly grocery estimate produces occurrences on its weekly cadence, a
-semi-monthly paycheck produces two dated occurrences, and an annual insurance bill
-remains on its due date even in a monthly report.
+Changing how Plan is grouped, from Week to Year, never moves a scheduled
+transaction: a semi-monthly paycheck produces two dated occurrences, and an annual
+insurance bill remains on its due date even in a monthly report. An estimate has no
+real date of its own, since it stands for spending over a stretch of time, so the
+Plan's table spreads one over the periods it covers (see
+[How the Plan spreads estimates](#how-the-plan-spreads-estimates)). The Projection and
+the Dashboard keep every estimate on its date.
 
 ### Commitments and estimates
 
@@ -647,8 +649,9 @@ every scheduled estimate (such as groceries) is a jar, and so is every
    commitments and estimates that are filling now; the Plan compares planned and actual amounts
    by category; [Budget jars](#budget-jars) shows each jar's fills, planned and
    actual draws, and level by period and account; and the Projection carries
-   scheduled payments, estimates, and goals forward. Grouping by month, quarter, or
-   year only gathers dated events; nothing is spread into monthly cells.
+   scheduled payments, estimates, and goals forward. Grouping only gathers dated
+   events, except in the Plan's table, which
+   [spreads estimates](#how-the-plan-spreads-estimates) over the periods they cover.
 
 **Worked example.** A paycheck of 1,000 arrives on the 1st and the 15th, and an
 estimate, starting in June, plans about 600 of groceries on the 20th of each month.
@@ -1595,7 +1598,7 @@ ledger.
 ### Net worth history
 
 Net worth history shows how net worth has moved: assets, debts, and net worth
-valued at the end of each month, quarter, or year, with the change from the
+valued at the end of each week, two weeks, month, quarter, or year, with the change from the
 previous period. It uses the same whole-book valuation as the Dashboard's Net
 worth, including market prices for securities and exchange rates as they were on
 each date. The period containing today is valued on today and marked **to date**;
@@ -1633,7 +1636,12 @@ carry the same totals as the screen.
 Choose From, Through, Group by, Show, scenario, and comparison values, then apply
 them. These controls are your own for this book, shared between the desktop
 application and the browser on the computer that keeps the book; anyone else the
-book is shared with keeps their own. To compare assumptions, select a different saved
+book is shared with keeps their own. **Group by** offers **Week** (Monday through
+Sunday), **Two weeks**, **Month**, **Quarter**, and **Year**; a column of weeks is
+headed by its first day, and one at either end of the range covers only the days inside
+it. Weeks can cover about three years and two weeks about six; a longer range needs a
+longer **Group by**. **Show** chooses **Plan**, **Period actual**, **Period variance**,
+or **Expected**, described next. To compare assumptions, select a different saved
 scenario or Base as the comparison and apply the controls. The comparison shows
 amounts for both cases and differences for matching categories, cash-bridge entries,
 mortgage requirements, and planning flows; the original scenarios and recorded
@@ -1662,6 +1670,74 @@ expenses. Balance-sheet classifications are informational and deliberately have 
 mixed grand total. Mortgage cash requirements show the whole payment while the
 interest, escrow, principal, and fee components retain their classifications; never
 add the whole-payment row to its components.
+
+### How the Plan spreads estimates
+
+An income or expense estimate stands for spending over a stretch of time, not for a
+bill on one day. When it repeats less often than **Group by**, the Plan's table shares
+it equally among the periods it covers: an estimate of 300 every three months is 300 in
+a quarter's column, 100 in each month's, and about 23 in each week's. A yearly one is a
+twelfth in each month. A **scheduled payment is never spread**, since you know when it
+will be paid: enter one annual bill as a scheduled transaction rather than an estimate.
+Transfers you plan as estimates (savings, loan payments) are not spread either.
+
+The four choices in **Show** each answer one question:
+
+| Show | Answers | For an estimate |
+|---|---|---|
+| **Plan** | What did I set out to spend? | An equal share in each period; spending never changes it |
+| **Period actual** | What have I spent? | What was posted in the period |
+| **Period variance** | How far off plan am I? | Period actual less Plan: positive means more spent |
+| **Expected** | Where will I end up, given what I have spent so far? | What was spent, plus the rest of the estimate shared among the periods still to come |
+
+**Example.** Car repairs are estimated at 300 a quarter, starting January 1. By the
+middle of February you have spent 160 in January and 20 so far in February:
+
+| | January | February | March | Quarter |
+|---|---|---|---|---|
+| Plan | 100 | 100 | 100 | 300 |
+| Period actual | 160 | 20 | 0 | 180 |
+| Period variance | 60 | (80) | — | |
+| Expected | 160 | 70 | 70 | 300 |
+
+January cost 60 more than its share, so Expected leaves 140 of the 300 for the other two
+months, 70 each. February's 20 counts toward its 70. The quarter still comes to 300.
+
+- **Overspent.** 320 in January uses up the whole estimate: Expected is 320, 0, and 0,
+  and January's variance is 220.
+- **Underspent.** 40 in January, once January is over, moves the 60 left forward:
+  Expected is 40, 130, and 130.
+- **Finished.** When the quarter ends, whatever is left lapses, and Expected is exactly
+  what was spent.
+
+**Why spread at all?** If the whole 300 counted on its date, the same household would
+see this instead:
+
+| | January | February | March | Quarter |
+|---|---|---|---|---|
+| Plan on its date | 300 | 0 | 0 | 300 |
+| Period actual | 160 | 20 | 0 | 180 |
+| Variance | (140) | 20 | — | |
+
+January would look 140 under plan when it was running at more than half again its
+share, February would look overspent for buying anything at all, and nothing would say
+what the rest of the quarter can bear. Spread, a month's variance says whether that
+month ran ahead or behind, and Expected says what is left for the others.
+
+What counts as spending against an estimate is everything posted to its category (or a
+category under it) that is not matched to a scheduled payment, so a purchase counts
+before you match it. If several estimates cover the same category and period, spending
+fills the ones covering the fewest periods first. A purchase you match to an estimate
+counts toward that one.
+In **Expected**, a scheduled payment counts on its date until it is paid, and a partly
+paid one counts what remains.
+
+The **opening, ending, and lowest cash**, the projected change, and the figures through
+the as-of date still count each estimate whole on its own date, as the Projection does,
+so spreading never hides a day when cash runs short. The projected change can therefore
+differ from the table's total when an estimate reaches past either end of the range.
+Open a cell to see each estimate's whole amount, the dates it covers, and which share
+the cell shows. Expense Explorer and the printed Plan use the same spread amounts.
 
 ### Budget jars
 
@@ -1698,16 +1774,17 @@ these terms with one meaning each. The **as-of date** defaults to today.
 
 | Measure | Time window | Operands and sign | Dated after the as-of date | Shown as **—** or not applicable |
 |---|---|---|---|---|
-| **Plan** | Every occurrence dated in the period or horizon | Expected amounts of scheduled occurrences and estimates, as positive income or expense | Included: it is the plan | Never; zero when nothing is planned |
+| **Plan** | Every scheduled occurrence dated in the period or horizon, and the share of each estimate that falls in it | Expected amounts of scheduled occurrences and [shares of estimates](#how-the-plan-spreads-estimates), as positive income or expense | Included: it is the plan | Never; zero when nothing is planned |
 | **Period actual** | Every posting dated in the period | Recorded splits; refunds reduce it; income and expense are positive magnitudes | Included | Never; zero when nothing is posted |
 | **Period variance** | Periods that have started by the as-of date | Period actual less Plan: positive means more spent (expense) or more received (income) | Included, because Period actual includes it | Periods that start after the as-of date |
-| **Planned through as-of** | Occurrences dated on or before the as-of date | Planned change in spendable cash (income adds, spending subtracts); occurrences count whole on their dates, never prorated | Excluded | Horizons that start after the as-of date |
+| **Expected** | The period | Everything posted, plus what scheduled payments and estimates still expect in it | Included | Never; a period that has ended shows its actual |
+| **Planned through as-of** | Occurrences dated on or before the as-of date | Planned change in spendable cash (income adds, spending subtracts); each occurrence, estimates too, counts whole on its date | Excluded | Horizons that start after the as-of date |
 | **Actual through as-of** | Postings dated on or before the as-of date | Actual change in spendable cash, same signs | Excluded | Horizons that start after the as-of date |
 | **Variance** (Plan summary) | Through the as-of date | Actual through as-of less planned through as-of: positive means more cash than planned | Excluded on both sides | Horizons that start after the as-of date |
 | **Remaining** (Expense Explorer) | The full period, with optional carry-in | Carry-in plus Plan less actuals posted through the as-of date; negative means overspent | Excluded until that date passes | Future periods, and categories with an unconverted currency |
 
 None of these is a bank balance. A matched occurrence
-counts once on each side: its expected amount stays in Plan on its planned date and
+counts once on each side: its expected amount stays in Plan as it was planned and
 the matching transaction counts as actual on its posting date, so the two never add
 up to twice the bill. An unresolved occurrence and an estimate both remain in Plan
 until their dates, whether or not an actual arrives. Amounts in another currency with
@@ -1719,7 +1796,7 @@ entered ahead for September 25, and an as-of date of September 15, the September
 column shows a period actual of 140 and a period variance of 140. The summary shows
 planned 0.00, actual (40.00), and variance (40.00) through September 15, and the
 detail for the September 25 transaction says it is counted in the period figures
-but not through as-of. Because occurrences count whole on their dates, a bill paid
+but not through as-of. Because the summary counts occurrences whole on their dates, a bill paid
 before its planned date shows as spending ahead of plan until that date passes.
 Through-as-of summaries are not applicable, rather than zero, when the whole
 horizon starts after the as-of date.
@@ -1746,8 +1823,8 @@ the selected Plan or ledger.
 
 ### Expense Explorer
 
-Expense Explorer uses the applied Plan horizon, **Group by** period (month,
-quarter, or year), and scenario; changing them changes the periods and planned
+Expense Explorer uses the applied Plan horizon, **Group by** period, and scenario,
+with estimates [spread](#how-the-plan-spreads-estimates) as in the Plan; changing them changes the periods and planned
 amounts it shows. Actuals are recorded transactions, with the same treatment of
 refunds and other special flows as Plan. Remaining uses only actuals posted through
 the as-of date. Open it from Plan or Reports

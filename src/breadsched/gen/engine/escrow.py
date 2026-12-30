@@ -173,6 +173,12 @@ def recognition(
         elif account.atype is AccountType.LOAN and amount > 0:
             debt_principal = debt_principal + amount
 
+    if not movements:
+        # Most events touch no escrow account: there is nothing to allocate.
+        return EscrowRecognition(
+            combined_debt_principal=debt_principal, combined_expense=ordinary_expense
+        )
+
     positive = {handle: amount for handle, amount in movements.items() if amount > 0}
     negative = {handle: -amount for handle, amount in movements.items() if amount < 0}
 

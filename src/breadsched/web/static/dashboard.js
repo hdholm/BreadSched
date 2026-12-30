@@ -254,7 +254,7 @@ async function netWorthHistory() {
   const points = data.points;
   const choose = el("select", { onchange: (event) => {
     state.netWorthPeriod = event.target.value; render();
-  } }, [["month", "Month"], ["quarter", "Quarter"], ["year", "Year"]].map(([value, label]) =>
+  } }, GROUPINGS.map(([value, label]) =>
     el("option", { value, selected: value === period ? "selected" : null }, label)));
   const amount = (value) => value === null ? "Missing quote" : money(value);
   const slot = el("div", { class: "net-worth-change-slot" });

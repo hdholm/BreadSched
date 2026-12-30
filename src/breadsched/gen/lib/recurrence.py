@@ -298,6 +298,19 @@ class Recurrence:
                 return adjusted
         return None
 
+    def nominal_window(self, when: date) -> tuple[date, date | None]:
+        """The nominal date of the occurrence firing on ``when``, and that of the one
+        after it, before any weekend adjustment. The next one is where the rule would
+        go on, even past its end or count; None for a rule that fires once."""
+        details = self.occurrence_details(when, since=when)
+        nominal = details[0].nominal if details else when
+        if self.period is PeriodType.ONCE:
+            return nominal, None
+        for _number, raw in self._numbered_raw_occurrences(nominal):
+            if raw > nominal:
+                return nominal, raw
+        return nominal, None  # pragma: no cover - a repeating rule never ends here
+
     def last_occurrence(self) -> date | None:
         """The final adjusted firing, or ``None`` for an unbounded rule."""
         if self.period is not PeriodType.ONCE and self.end is None and self.count is None:

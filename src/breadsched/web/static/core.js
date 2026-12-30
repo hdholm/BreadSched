@@ -71,6 +71,9 @@ const signedMoney = (value) => {
   const rendered = money(value);
   return Number(value) > 0 ? `+${rendered}` : rendered;
 };
+// The Group by choices every report offers, as ReportingPeriod names them.
+const GROUPINGS = [["week", "Week"], ["biweek", "Two weeks"], ["month", "Month"],
+  ["quarter", "Quarter"], ["year", "Year"]];
 const cls = (value) => (Number(value) < 0 ? "num neg" : "num");
 // Valuation completeness (#236): a textual label beside a partial or withheld
 // value, and an expandable list of what was left out and how to include it.

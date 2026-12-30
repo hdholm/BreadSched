@@ -8,6 +8,7 @@ that a tool with no authentication refuses to listen on anything but loopback.
 
 from __future__ import annotations
 
+import calendar
 import json
 import re
 import socket
@@ -666,7 +667,7 @@ class TestItServes:
             "net_cash",
         }
         for row in plan["categories"]:
-            assert set(row["totals"]) == {"planned", "actual", "variance"}
+            assert set(row["totals"]) == {"planned", "actual", "variance", "expected"}
 
     def test_account_type_can_be_changed_without_losing_source_type(self, client):
         _status, accounts = client.get("/api/accounts")
@@ -2642,6 +2643,7 @@ class TestPlanApi:
             "goal_milestones",
             "reimbursable",
             "completeness",
+            "spread_note",
         }
         assert payload["completeness"]["horizon"]["status"] == "complete"
         assert all(period["completeness"]["status"] == "complete" for period in payload["periods"])
@@ -2669,6 +2671,74 @@ class TestPlanApi:
             payload["column_totals"]["cash_bridge"]["planned"]
             == payload["column_totals"]["net_cash"]["planned"]
         )
+
+    @pytest.fixture
+    def spread_estimate(self, client):
+        """A year's estimate of $1,200 from January, with $160 spent in January."""
+        db = client.database
+        rent = db.get_account_by_name("Expenses:Rent")
+        checking = db.get_account_by_name("Assets:Checking")
+        year = date.today().year + 1
+        with db.transaction("estimate") as txn:
+            repairs = Account(name="Repairs", atype=AccountType.EXPENSE, parent=rent.parent)
+            db.add_account(repairs, txn)
+            estimate = ScheduledTransaction(
+                name="Repairs",
+                recurrence=Recurrence(PeriodType.YEAR, 1, start=date(year, 1, 1)),
+                splits=[
+                    ScheduledSplit(repairs.handle, "1200"),
+                    ScheduledSplit(checking.handle, "-1200"),
+                ],
+            )
+            estimate.placeholder = True
+            db.add_scheduled(estimate, txn)
+            db.add_transaction(
+                Transaction.simple(
+                    date(year, 1, 9), "Plumber", repairs.handle, checking.handle, "160"
+                ),
+                txn,
+            )
+        return repairs.handle, year
+
+    def test_an_estimate_is_spread_and_expected_follows_what_was_spent(
+        self, client, spread_estimate
+    ):
+        account, year = spread_estimate
+        status, plan = client.get(f"/api/plan?from={year}-01&through={year}-12&measure=expected")
+        assert status == 200 and plan["controls"]["measure"] == "expected"
+        assert "spread evenly" in plan["spread_note"]
+        row = next(item for item in plan["categories"] if item["account"] == account)
+        assert [Money(value) for value in row["planned"]] == [Money(100)] * 12
+        expected = [Money(value) for value in row["expected"]]
+        assert expected[0] == Money(160) and Money(row["totals"]["expected"]) == Money(1200)
+        assert len(set(expected[1:])) <= 2  # equal but for a cent
+        # The cell opens on the same figures, and says what share it is.
+        for period, start, end, planned in (
+            ("month", f"{year}-02-01", f"{year}-02-28", Money(100)),
+            ("quarter", f"{year}-01-01", f"{year}-03-31", Money(300)),
+        ):
+            if period == "month" and calendar.isleap(year):
+                end = f"{year}-02-29"
+            _status, detail = client.get(
+                f"/api/plan/detail?account={account}&start={start}&end={end}&period={period}"
+            )
+            assert Money(detail["summary"]["planned"]) == planned
+            assert "spread evenly" in detail["planned"][0]["explanation"][0]
+            if period == "month":
+                assert Money(detail["summary"]["expected"]) == expected[1]
+                assert Money(detail["planned"][0]["still_expected"]) == expected[1]
+
+    def test_the_plan_groups_by_weeks_up_to_three_years(self, client):
+        year = date.today().year + 1
+        status, plan = client.get(f"/api/plan?from={year}-01&through={year}-12&period=biweek")
+        assert status == 200 and 26 <= len(plan["periods"]) <= 28
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            client.get(f"/api/plan?from={year}-01&through={year + 4}-12&period=week")
+        problem = json.loads(caught.value.read())
+        assert (caught.value.code, problem["code"]) == (400, "plan.period.too_many")
+        assert "about three years" in problem["error"]
+        status, _plan = client.get(f"/api/plan?from={year}-01&through={year + 4}-12&period=biweek")
+        assert status == 200
 
     def test_a_posting_after_today_changes_period_actual_but_not_the_summary(self, client):
         # #235: the summary variance stops actual and plan at the as-of date (today).
@@ -8709,7 +8779,7 @@ class TestBudgetJars:
     def test_rejected_queries(self, client):
         for query in (
             "from=June",
-            "period=week",
+            "period=fortnight",
             "from=2026-08&through=2026-06",
             "extra=1",
         ):

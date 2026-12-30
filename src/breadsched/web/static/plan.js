@@ -212,10 +212,11 @@ async function showPlan() {
     min: data.controls.minimum, max: data.controls.maximum,
   });
   const period = el("select", { name: "period" },
-    [["month", "Month"], ["quarter", "Quarter"], ["year", "Year"]].map(([value, label]) =>
+    GROUPINGS.map(([value, label]) =>
       el("option", { value, selected: value === currentPlan.period ? "selected" : null }, label)));
   const measure = el("select", { name: "measure" },
-    [["planned", "Plan"], ["actual", "Period actual"], ["variance", "Period variance"]].map(([value, label]) =>
+    [["planned", "Plan"], ["actual", "Period actual"], ["variance", "Period variance"],
+      ["expected", "Expected"]].map(([value, label]) =>
       el("option", { value, selected: value === currentPlan.measure ? "selected" : null }, label)));
 
   const controls = el("form", { class: "toolbar", onsubmit: async (event) => {
@@ -502,6 +503,7 @@ async function showPlan() {
     el("p", { class: "note plan-method-note" },
       `Showing ${data.controls.from} through ${data.controls.through}. `
       + "Changes to the controls take effect only when Apply is pressed."),
+    el("p", { class: "note plan-method-note" }, data.spread_note),
     el("p", { class: "note plan-method-note" },
       "Income and expense values are derived from exact-dated scheduled/estimated "
       + "and actual transaction splits; reporting periods do not store planning values. "
@@ -543,6 +545,8 @@ async function openPlanDetail(
     : { account: category.account, start: period.start, end: period.end });
   if (scenarioHandle) params.set("scenario", scenarioHandle);
   if (flowKind) params.set("flow_kind", flowKind);
+  // The Group by, whose periods the Plan spreads each estimate over.
+  if (state.plan?.period) params.set("period", state.plan.period);
   if (requirementKind) params.set("requirement_kind", requirementKind);
   try {
     const data = await get(`/api/plan/detail?${params}`);
@@ -565,7 +569,8 @@ async function openPlanDetail(
       el("td", { class: item.actual == null ? "num muted" : cls(item.actual) },
         item.actual == null ? "—" : money(item.actual)),
       el("td", { class: item.variance == null ? "num muted" : cls(item.variance) },
-        item.variance == null ? "—" : money(item.variance))));
+        item.variance == null ? "—" : money(item.variance)),
+      el("td", { class: cls(item.still_expected) }, money(item.still_expected))));
     const actualRows = data.actuals.map((item) => el("tr", {},
       el("td", {}, item.date),
       el("td", {}, item.description,
@@ -592,7 +597,8 @@ async function openPlanDetail(
         el("button", { class: "action", type: "button", onclick: () => backdrop.remove() },
           "Close")),
       el("div", { class: "cards detail-summary" },
-        [["Plan", summary.planned], ["Actual", summary.actual], ["Variance", summary.variance]]
+        [["Plan", summary.planned], ["Actual", summary.actual], ["Variance", summary.variance],
+          ["Expected", summary.expected]]
           .map(([label, value]) => el("div", { class: "card" },
             el("div", { class: "label" }, label),
             el("div", { class: `value ${value != null && Number(value) < 0 ? "neg" : ""}` },
@@ -602,7 +608,7 @@ async function openPlanDetail(
       plannedRows.length
         ? table(["Planned", "Description", "Source", "Status",
             {label:"Expected",num:true}, {label:"Matched actual",num:true},
-            {label:"Variance",num:true}], plannedRows)
+            {label:"Variance",num:true}, {label:"Still expected",num:true}], plannedRows)
         : el("p", { class: "note" }, "No planned occurrences contribute to this cell."),
       el("h3", {}, "Actual transactions"),
       actualRows.length
@@ -627,7 +633,7 @@ async function openBudgetJars(from, through, period) {
   const choice = el("select", { "aria-label": "Group by",
     onchange: () => openBudgetJars(data.from, data.through, choice.value)
       .catch((error) => say(error.message, "error")) },
-    ...["month", "quarter", "year"].map((value) => el("option", { value }, value)));
+    ...GROUPINGS.map(([value, label]) => el("option", { value }, label)));
   choice.value = data.period;
   const num = (label) => ({ label, num: true });
   const periodTable = (periods) => table(
