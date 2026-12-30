@@ -78,8 +78,8 @@ jobs:
         run: make typecheck-extended
 
       - name: Test core in parallel
-        # A Windows runner's own temporary folder is on its slow system disk, where the
-        # books the tests save made this step take 17 minutes instead of 3.
+        # A Windows runner's own temporary folder is on its slow system disk, where saving
+        # the tests' books took most of this step's time.
         run: >-
           pytest -n auto -m "not gui and not performance"
           --cov=breadsched --cov-report=term-missing

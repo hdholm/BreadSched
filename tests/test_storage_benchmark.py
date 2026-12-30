@@ -18,6 +18,7 @@ def _benchmark():
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.Layout.synchronous = "OFF"
     return module
 
 

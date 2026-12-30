@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -623,3 +625,18 @@ class TestCommitChecks:
             i.code for i in db._verify_changed_object("txn", MISSING, dict(data, handle=MISSING))
         ]
         conn.rollback()
+
+
+def test_a_real_book_waits_for_the_disk(tmp_path):
+    """The suite turns this off for its own books, so ask an application started afresh."""
+    script = (
+        "import sys; from breadsched.gen.db.sqlite import DbSQLite; db = DbSQLite(); "
+        "db.load(sys.argv[1]); print(db._require().execute('PRAGMA synchronous').fetchone()[0])"
+    )
+    shown = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "real.breadsched")],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert shown.stdout.strip() == "2"  # FULL

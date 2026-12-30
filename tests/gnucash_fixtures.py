@@ -198,6 +198,7 @@ def create_book(
     """
     path = Path(path)
     conn = sqlite3.connect(path)
+    conn.execute("PRAGMA synchronous=OFF")
     conn.executescript(GNUCASH_SCHEMA)
 
     currency = write_commodity(conn, new_guid())

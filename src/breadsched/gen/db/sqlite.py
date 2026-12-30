@@ -48,6 +48,9 @@ LOG = get_logger(__name__)
 __all__ = ["DbSQLite", "is_portal_book", "migration_backup_path", "stored_schema_version"]
 
 SCHEMA_VERSION = 17
+#: Every commit reaches the disk before it returns, so a power cut cannot lose or tear a
+#: saved book. Only the test suite, whose books are thrown away, turns it off.
+SYNCHRONOUS = "FULL"
 T = TypeVar("T", bound=PrimaryObject)
 
 _SCHEMA = """
@@ -291,7 +294,7 @@ class DbSQLite(ChangeVerification):
             # ``-wal`` and ``-shm`` companions beside it. SQLite may create a temporary
             # ``-journal`` during a write, but removes it after a successful commit.
             self._conn.execute("PRAGMA journal_mode=DELETE")
-            self._conn.execute("PRAGMA synchronous=FULL")
+            self._conn.execute(f"PRAGMA synchronous={SYNCHRONOUS}")
 
         try:
             if not self.readonly and not existing_book:

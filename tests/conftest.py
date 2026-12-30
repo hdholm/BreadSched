@@ -11,6 +11,7 @@ from __future__ import annotations
 import gzip
 import logging
 import os
+import socketserver
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -72,6 +73,25 @@ def isolate_user_directory(tmp_path_factory):
         patch.setattr("breadsched.api.discovery.runtime_directory", lambda: folder / "run")
         # Breadlet packages a test adds go here, never into the account's own store.
         patch.setattr("breadsched.gen.plug._store.store_directory", lambda: folder / "breadlets")
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def books_need_not_survive_a_power_cut():
+    """Test books skip waiting for the disk, which on GitHub's slower Windows machines was
+    most of the suite's time. ``test_a_real_book_waits_for_the_disk`` holds the application
+    to waiting."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("breadsched.gen.db.sqlite.SYNCHRONOUS", "OFF")
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def servers_stop_promptly():
+    """A server notices that it was asked to stop only every half second, which every test
+    with a server of its own would wait for as it ends."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socketserver.BaseServer.serve_forever, "__defaults__", (0.02,))
         yield
 
 
@@ -383,6 +403,7 @@ def gnucash_sqlite_writer():
 def write_gnucash_sqlite(path):
     """Write the GnuCash book ``gnucash_sqlite_path`` gives at ``path``; its path and ids."""
     conn = sqlite3.connect(path)
+    conn.execute("PRAGMA synchronous=OFF")
     conn.executescript(GNUCASH_SCHEMA)
 
     usd = new_guid()
@@ -503,6 +524,7 @@ def gnucash_account_matrix_path(tmp_path):
     """One readable GnuCash chart spanning the account forms BreadSched promises."""
     path = tmp_path / "account-matrix.gnucash"
     conn = sqlite3.connect(path)
+    conn.execute("PRAGMA synchronous=OFF")
     conn.executescript(GNUCASH_SCHEMA)
     usd = write_commodity(conn, new_guid())
     security = write_commodity(
