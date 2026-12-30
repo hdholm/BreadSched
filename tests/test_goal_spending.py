@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import date
 from types import SimpleNamespace
 
@@ -399,7 +400,7 @@ def test_a_schema_16_book_opens_with_its_goals_and_older_versions_refuse_the_res
         goal = SavingsGoal("Roof", savings.handle, Money(6), date(2026, 6, 1), date(2026, 1, 1))
         db.add_savings_goal(goal, txn)
     db.close()
-    with sqlite3.connect(path) as raw:
+    with closing(sqlite3.connect(path)) as raw, raw:
         raw.execute("UPDATE metadata SET value = '16' WHERE key = 'schema_version'")
     db = DbSQLite()
     db.load(str(path))

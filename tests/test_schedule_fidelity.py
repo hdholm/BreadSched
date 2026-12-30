@@ -8,6 +8,7 @@ realistic definition remains coherent after persistence or source refresh.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -84,7 +85,7 @@ def test_native_schedule_matrix_round_trips_without_normalization(db, book):
 def test_sqlite_import_matrix_preserves_bounds_flags_formulas_and_adjustment(
     db, gnucash_sqlite_path
 ):
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute(
             "UPDATE schedxactions SET auto_create=0, adv_creation=9, "
             "end_date='20260301', num_occur=4"
@@ -192,7 +193,7 @@ def test_gnucash_advanced_recurrence_import_is_editable_and_convergent(
     if source_kind == "sqlite":
         path = gnucash_sqlite_path.path
         handle = gnucash_sqlite_path.ids.sched
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "UPDATE recurrences SET recurrence_period_type=?, recurrence_period_start=?",
                 (period_name, start),
@@ -254,7 +255,7 @@ def test_any_imported_interval_is_an_ordinary_editable_rule(
     if source_kind == "sqlite":
         path = gnucash_sqlite_path.path
         handle = gnucash_sqlite_path.ids.sched
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "UPDATE recurrences SET recurrence_mult=?, recurrence_period_type=?, "
                 "recurrence_period_start='20260106'",
@@ -319,7 +320,7 @@ def test_multiple_source_recurrences_are_preserved_but_never_executed(
     if source_kind == "sqlite":
         path = gnucash_sqlite_path.path
         handle = gnucash_sqlite_path.ids.sched
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "INSERT INTO recurrences (obj_guid,recurrence_mult,"
                 "recurrence_period_type,recurrence_period_start,"
@@ -359,7 +360,7 @@ def _second_rule(source_kind, db, tmp_path, gnucash_sqlite_path, period, mult, s
     if source_kind == "sqlite":
         path = gnucash_sqlite_path.path
         handle = gnucash_sqlite_path.ids.sched
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "INSERT INTO recurrences (obj_guid,recurrence_mult,"
                 "recurrence_period_type,recurrence_period_start,"
@@ -455,7 +456,7 @@ def test_source_refresh_retains_only_breadsched_owned_schedule_state(db, gnucash
     with db.transaction("add local schedule state") as txn:
         db.commit_scheduled(imported, txn)
 
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute(
             "UPDATE schedxactions SET name='Rent refreshed by source', enabled=0, adv_creation=12"
         )
@@ -488,7 +489,7 @@ def test_imported_formula_edits_round_trip_and_source_refresh_respects_ownership
     if source_kind == "sqlite":
         path = gnucash_sqlite_path.path
         handle = gnucash_sqlite_path.ids.sched
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             for split_guid, value in conn.execute(
                 "SELECT guid, value_num FROM splits WHERE account_guid=?",
                 (gnucash_sqlite_path.ids.template,),

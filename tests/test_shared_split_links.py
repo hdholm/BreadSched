@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 from breadsched.gen.db.sqlite import DbSQLite
@@ -69,7 +70,7 @@ def _schema_11_book(path) -> dict[str, str]:
         "reserve": [0, 1],
         "minimum_bill": [0, 1],
     }
-    with sqlite3.connect(path) as raw:
+    with closing(sqlite3.connect(path)) as raw, raw:
         raw.execute(
             "INSERT OR REPLACE INTO metadata VALUES ('dashboard', ?)", (json.dumps(config),)
         )

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -131,7 +132,7 @@ def test_a_schema_14_book_is_brought_forward_with_a_backup(tmp_path):
     db = DbSQLite()
     db.load(str(path))
     db.close()
-    with sqlite3.connect(path) as raw:
+    with closing(sqlite3.connect(path)) as raw, raw:
         raw.execute("UPDATE metadata SET value=? WHERE key='schema_version'", (json.dumps(14),))
         raw.execute("DELETE FROM schema_migration")
         raw.execute("INSERT INTO schema_migration(version, applied_at) VALUES (14, 'old')")

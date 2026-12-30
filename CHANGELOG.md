@@ -8,6 +8,11 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.30.0
+
+The twenty-fifth beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are not code-signed, so check them against `SHA256SUMS`.
+
 This version upgrades a book to native schema 17, after writing a verified backup beside
 it. Older versions cannot open the upgraded book.
 
@@ -26,9 +31,9 @@ it. Older versions cannot open the upgraded book.
 - **The Plan spreads estimates over the periods they cover.** An estimate of 300 every
   three months is 100 in each month's column instead of 300 in one month and nothing in
   the next two, so each month's variance says whether that month ran ahead or behind.
-  Scheduled payments stay on their dates, and so do the opening, ending, and lowest cash,
-  the Projection, and the Dashboard. Expense Explorer and the printed Plan follow the
-  Plan. See **How the Plan spreads estimates** in the User Guide.
+  Scheduled payments stay on their dates, and spreading does not change the Plan's cash
+  figures, the Projection, or the Dashboard. Expense Explorer and the printed Plan follow
+  the Plan. See **How the Plan spreads estimates** in the User Guide.
 - **Show has a fourth choice, Expected**: what was spent, plus what is left of each
   estimate shared among the periods still to come. Spend 160 of that 300 in January and
   February and March show 70 each. Opening a cell shows the share and what is still
@@ -67,7 +72,6 @@ it. Older versions cannot open the upgraded book.
   estimates, and anything charged to a card you pay in full, so cash seemed to last longer
   than it would. Expect fewer months than before. Clear **Carry in emergency fund** on
   an account you would stop spending on.
-
 - **A loan's payments end with its term.** The Projection and Plan went on taking the
   payment from the bank account after the loan was repaid, so later cash was too low by
   every payment after the last, with a warning that the payment did not balance. A new

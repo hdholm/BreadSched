@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -34,7 +35,7 @@ def test_match_key_ignores_case_punctuation_and_reference_numbers(description, k
 
 
 def _downgrade(path, *, transaction: str, groceries: str, dining: str) -> None:
-    with sqlite3.connect(path) as raw:
+    with closing(sqlite3.connect(path)) as raw, raw:
         raw.execute("CREATE TABLE payee (handle TEXT PRIMARY KEY, name TEXT NOT NULL, blob TEXT)")
         for handle, name, keys in (
             ("p-grocer", "Corner Grocer", ["corner grocer", "grocer outlet"]),

@@ -38,9 +38,20 @@ from breadsched.gen.lib.schedule_versions import ScheduledVersion
 from breadsched.gen.services.imports import ImportBook, import_book
 from breadsched.plugins.export.gnucash_book import GnuCashExportError, export_gnucash_book
 
+#: The books the running test imported, closed when it ends.
+_IMPORTED: list[DbSQLite] = []
+
+
+@pytest.fixture(autouse=True)
+def close_imported_books():
+    yield
+    while _IMPORTED:
+        _IMPORTED.pop().close()
+
 
 def _imported(path: Path) -> DbSQLite:
     db = DbSQLite.create_memory()
+    _IMPORTED.append(db)
     found = import_book(db, ImportBook(source=str(path), notify=False))
     assert found.value is not None, found.errors
     return db

@@ -7,6 +7,7 @@ against anything this codebase produces.
 
 import sqlite3
 import xml.etree.ElementTree as ET
+from contextlib import closing
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -235,7 +236,7 @@ class TestSqliteImport:
             for account in (brokerage, house, mortgage, fsa, fund, claims):
                 db.commit_account(account, txn)
 
-        with sqlite3.connect(source.path) as gnc:
+        with closing(sqlite3.connect(source.path)) as gnc, gnc:
             gnc.execute(
                 "UPDATE accounts SET name=?, hidden=1, commodity_scu=1000 WHERE guid=?",
                 ("Balanced Allocation Fund", source.ids.fund),
@@ -300,7 +301,7 @@ class TestSqliteImport:
         assert account.commodity_scu == 100
 
     def test_retains_typed_account_fields_without_interpreting_them(self, db, gnucash_sqlite_path):
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE accounts SET non_std_scu=1 WHERE guid=?",
                 (gnucash_sqlite_path.ids.checking,),
@@ -332,7 +333,7 @@ class TestSqliteImport:
         account.notes = "Local planning note"
         with db.transaction("Local account note") as txn:
             db.commit_account(account, txn)
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE slots SET string_val=? WHERE obj_guid=? AND name='notes'",
                 ("Refreshed source note", gnucash_sqlite_path.ids.checking),
@@ -349,7 +350,7 @@ class TestSqliteImport:
         self, db, gnucash_sqlite_path
     ):
         gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE slots SET string_val=? WHERE obj_guid=? AND name='notes'",
                 ("Refreshed source note", gnucash_sqlite_path.ids.checking),
@@ -369,7 +370,7 @@ class TestSqliteImport:
         account.notes = "Local planning note"
         with db.transaction("Local account note") as txn:
             db.commit_account(account, txn)
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE slots SET string_val=? WHERE obj_guid=? AND name='notes'",
                 ("Refreshed source note", gnucash_sqlite_path.ids.checking),
@@ -411,7 +412,7 @@ class TestSqliteImport:
 
     def test_historical_and_unknown_source_types_are_not_lost(self, db, gnucash_sqlite_path):
         unknown_guid = new_guid()
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE accounts SET account_type=? WHERE guid=?",
                 ("MONEYMRKT", gnucash_sqlite_path.ids.checking),
@@ -460,7 +461,7 @@ class TestSqliteImport:
         before = len(list(db.iter_accounts()))
 
         new_parent = new_guid()
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             write_account(
                 source,
                 new_parent,
@@ -516,7 +517,7 @@ class TestSqliteImport:
         escrow_guid = new_guid()
         funding_guid = new_guid()
         draw_guid = new_guid()
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             write_account(
                 source,
                 escrow_guid,
@@ -589,7 +590,7 @@ class TestSqliteImport:
         price_guid = new_guid()
         account_guid = new_guid()
         transaction_guid = new_guid()
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             write_commodity(
                 source,
                 security_guid,
@@ -686,7 +687,7 @@ class TestSqliteImport:
             item for item in db.iter_transactions() if item.description == "Supermarket"
         )
 
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute("DELETE FROM splits WHERE tx_guid=?", (transaction.handle,))
             source.execute("DELETE FROM transactions WHERE guid=?", (transaction.handle,))
 
@@ -716,7 +717,7 @@ class TestSqliteImport:
         )
         with db.transaction("Protect imported transaction") as txn:
             db.add_reconciliation(reconciliation, txn)
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute("DELETE FROM splits WHERE tx_guid=?", (transaction.handle,))
             source.execute("DELETE FROM transactions WHERE guid=?", (transaction.handle,))
 
@@ -746,7 +747,7 @@ class TestSqliteImport:
         )
         with db.transaction("Link imported transaction") as txn:
             db.add_fsa_claim(claim, txn)
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute("DELETE FROM splits WHERE tx_guid=?", (transaction.handle,))
             source.execute("DELETE FROM transactions WHERE guid=?", (transaction.handle,))
 
@@ -765,7 +766,7 @@ class TestSqliteImport:
         )
         moved = tmp_path / "renamed-source.gnucash"
         Path(gnucash_sqlite_path.path).rename(moved)
-        with sqlite3.connect(moved) as source:
+        with closing(sqlite3.connect(moved)) as source, source:
             source.execute("DELETE FROM splits WHERE tx_guid=?", (transaction.handle,))
             source.execute("DELETE FROM transactions WHERE guid=?", (transaction.handle,))
 
@@ -828,7 +829,7 @@ class TestSqliteImport:
             db.commit_account(account, db_txn)
             db.commit_account(card, db_txn)
 
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE accounts SET description=?, account_type=? WHERE guid=?",
                 ("Updated source description", "ASSET", gnucash_sqlite_path.ids.checking),
@@ -864,7 +865,7 @@ class TestSqliteImport:
         with db.transaction("Set account type") as txn:
             db.commit_account(account, txn)
 
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE accounts SET account_type=? WHERE guid=?",
                 ("LIABILITY", account.handle),
@@ -879,7 +880,7 @@ class TestSqliteImport:
         assert any("retained its BreadSched type" in warning for warning in result.warnings)
 
     def test_reimport_preserves_breadsched_owned_annotations(self, db, gnucash_sqlite_path):
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.row_factory = sqlite3.Row
             source_guid = source.execute(
                 "SELECT guid FROM transactions WHERE description = 'Supermarket'"
@@ -905,7 +906,7 @@ class TestSqliteImport:
         with db.transaction("Annotate imported transaction") as db_txn:
             db.commit_transaction(transaction, db_txn)
 
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.execute(
                 "UPDATE slots SET string_val=? WHERE obj_guid=? AND name='notes'",
                 ("Revised imported note", transaction.handle),
@@ -968,7 +969,7 @@ class TestSqliteImport:
         kept = db.get_transaction(native.handle)
         assert kept is not None
         assert kept.description == "component A"
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             assert (
                 source.execute(
                     "SELECT COUNT(*) FROM transactions WHERE guid=?", (native.handle,)
@@ -1005,7 +1006,7 @@ class TestSqliteScheduledImport:
         assert accounts == {gnucash_sqlite_path.ids.rent, gnucash_sqlite_path.ids.checking}
 
     def test_supported_template_formulas_remain_dynamic(self, db, gnucash_sqlite_path):
-        with sqlite3.connect(gnucash_sqlite_path.path) as source:
+        with closing(sqlite3.connect(gnucash_sqlite_path.path)) as source, source:
             source.row_factory = sqlite3.Row
             targets = {
                 row["guid_val"]: row["obj_guid"]

@@ -8,6 +8,7 @@ explicit, atomic, batched decision instead of being applied.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -71,7 +72,7 @@ def reconciled(db, gnucash_sqlite_path):
 
 
 def _set_source(path, sql, *params):
-    with sqlite3.connect(path) as source:
+    with closing(sqlite3.connect(path)) as source, source:
         source.execute(sql, params)
 
 
@@ -333,7 +334,7 @@ def test_xml_reimport_uses_the_same_hold_rule(db, tmp_path, gnucash_xml_path):
 
 
 def _delete_in_source(path, guid):
-    with sqlite3.connect(path) as source:
+    with closing(sqlite3.connect(path)) as source, source:
         rows = source.execute("SELECT * FROM splits WHERE tx_guid=?", (guid,)).fetchall()
         header = source.execute("SELECT * FROM transactions WHERE guid=?", (guid,)).fetchone()
         source.execute("DELETE FROM splits WHERE tx_guid=?", (guid,))
@@ -342,7 +343,7 @@ def _delete_in_source(path, guid):
 
 
 def _restore_in_source(path, header, rows):
-    with sqlite3.connect(path) as source:
+    with closing(sqlite3.connect(path)) as source, source:
         source.execute("INSERT INTO transactions VALUES (?,?,?,?,?,?)", header)
         for row in rows:
             source.execute("INSERT INTO splits VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", row)

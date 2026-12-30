@@ -14,6 +14,7 @@ Three defects are pinned here, all of which reached a user:
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -193,7 +194,7 @@ class TestXmlScheduledTransactions:
 
 @pytest.mark.parametrize("inactive", [0, "n", "false"])
 def test_inactive_sqlite_schedule_survives_reimport(db, gnucash_sqlite_path, inactive):
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE schedxactions SET enabled=?", (inactive,))
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     sched = next(iter(db.iter_scheduled()))
@@ -201,11 +202,11 @@ def test_inactive_sqlite_schedule_survives_reimport(db, gnucash_sqlite_path, ina
     assert schedule.due_occurrences(db, as_of=date(2026, 3, 15)) == []
     assert schedule.forecast_occurrences(db, date(2026, 3, 1), date(2026, 4, 30)) == []
 
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE schedxactions SET enabled=1")
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     assert db.get_scheduled(sched.handle).enabled is True
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE schedxactions SET enabled=?", (inactive,))
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     assert db.get_scheduled(sched.handle).enabled is False
@@ -213,7 +214,7 @@ def test_inactive_sqlite_schedule_survives_reimport(db, gnucash_sqlite_path, ina
 
 
 def test_sqlite_once_recurrence_accepts_gnucashs_zero_multiplier(db, gnucash_sqlite_path):
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE recurrences SET recurrence_mult=0, recurrence_period_type='once'")
 
     result = gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
@@ -228,7 +229,7 @@ def test_sqlite_once_recurrence_accepts_gnucashs_zero_multiplier(db, gnucash_sql
 
 
 def test_sqlite_unknown_recurrence_is_preserved_but_does_not_fire(db, gnucash_sqlite_path):
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE recurrences SET recurrence_period_type='custom-cycle'")
 
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
@@ -342,7 +343,7 @@ def _run_by_gnucash(path: str, ids, *dates: date) -> list[str]:
     does: a transaction for each, named on a ``from-sched-xaction`` slot, and the
     last one as the schedule's last occurrence."""
     created = []
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         for when in dates:
             guid = write_transaction(
                 conn,
@@ -404,14 +405,14 @@ def test_importing_again_repairs_a_book_imported_before(db, gnucash_sqlite_path)
     ids = gnucash_sqlite_path.ids
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     created = _run_by_gnucash(gnucash_sqlite_path.path, ids, date(2026, 2, 1), date(2026, 3, 1))
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE schedxactions SET last_occur=NULL")
         conn.execute("UPDATE slots SET name='unrelated' WHERE name='from-sched-xaction'")
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)
     assert db.get_transaction(created[0]).scheduled_from is None
     assert len(schedule.due_occurrences(db, as_of=date(2026, 3, 15))) == 3
 
-    with sqlite3.connect(gnucash_sqlite_path.path) as conn:
+    with closing(sqlite3.connect(gnucash_sqlite_path.path)) as conn, conn:
         conn.execute("UPDATE schedxactions SET last_occur='20260301'")
         conn.execute("UPDATE slots SET name='from-sched-xaction' WHERE name='unrelated'")
     gnucash_sqlite.import_book(db, gnucash_sqlite_path.path)

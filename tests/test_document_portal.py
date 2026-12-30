@@ -13,6 +13,7 @@ Flatpak sandbox.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -71,7 +72,7 @@ def test_a_migration_backup_of_a_portal_book_goes_to_the_data_folder(portal):
     assert expected.is_file()
     # Only the book itself is left in the portal directory.
     assert sorted(item.name for item in document.iterdir()) == ["older.breadsched"]
-    with sqlite3.connect(expected) as raw:
+    with closing(sqlite3.connect(expected)) as raw, raw:
         row = raw.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()
     assert row == ("13",)
 

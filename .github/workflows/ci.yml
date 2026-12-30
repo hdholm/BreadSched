@@ -44,7 +44,7 @@ jobs:
         python: ["3.12", "3.13", "3.14", "3.15"]
         # Windows users run the installer, which carries its own Python (MSYS2's,
         # built and exercised by the windows-installer job). A pip install there is
-        # tested on the newest Python only: each Windows run takes about 20 minutes.
+        # tested on the newest Python only.
         exclude:
           - os: windows-latest
             python: "3.12"
@@ -78,7 +78,12 @@ jobs:
         run: make typecheck-extended
 
       - name: Test core in parallel
-        run: pytest -n auto -m "not gui and not performance" --cov=breadsched --cov-report=term-missing
+        # A Windows runner's own temporary folder is on its slow system disk, where the
+        # books the tests save made this step take 17 minutes instead of 3.
+        run: >-
+          pytest -n auto -m "not gui and not performance"
+          --cov=breadsched --cov-report=term-missing
+          ${{ runner.os == 'Windows' && format('--basetemp={0}/pytest', runner.temp) || '' }}
 
       - name: Run the demo end to end
         run: python examples/demo.py
@@ -575,9 +580,21 @@ jobs:
             *) exit 1 ;;
           esac
 
-  gui:
-    name: GTK4 interface
+  gui-suite:
+    name: GTK ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The serial run is split because a process slows as it builds windows: whole,
+        # it took 28 minutes, most of it in the later tests (tests/suite_parts.py).
+        include:
+          - {name: "serial 1 of 4", suite: serial, part: "1/4"}
+          - {name: "serial 2 of 4", suite: serial, part: "2/4"}
+          - {name: "serial 3 of 4", suite: serial, part: "3/4"}
+          - {name: "serial 4 of 4", suite: serial, part: "4/4"}
+          - {name: "session bus", suite: bus}
+          - {name: "core with a display", suite: core}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -614,20 +631,35 @@ jobs:
           PY
 
       - name: Build and drive every view under a virtual display
+        if: matrix.suite == 'serial'
+        env:
+          BREADSCHED_TEST_PART: ${{ matrix.part }}
         run: xvfb-run -a .venv/bin/pytest -m gui -v
 
-      - name: Repeat in two parallel workers with a session bus present
+      - name: Repeat in parallel workers with a session bus present
+        if: matrix.suite == 'bus'
         # A CI runner has no D-Bus session, but a developer's desktop does, and
         # GApplication behaves differently when it can export itself on the bus.
-        # Without this step that difference is only ever found by a user. Two
+        # Without this step that difference is only ever found by a user. The
         # xdist workers share the bus and the display, which proves each test's
-        # application identity, settings, and book stay its own; the serial run
-        # above remains the deterministic diagnostic path.
-        run: dbus-run-session -- xvfb-run -a .venv/bin/pytest -m gui -n 2
+        # application identity, settings, and book stay its own; the serial parts
+        # remain the deterministic diagnostic path.
+        run: dbus-run-session -- xvfb-run -a .venv/bin/pytest -m gui -n 4
 
       - name: Core suite with a display present
-        # The steps above ran every GTK test twice; this one adds the rest of the
+        if: matrix.suite == 'core'
+        # The other jobs run every GTK test twice; this one adds the rest of the
         # suite with a display present, so it leaves them out rather than running
         # them a third time, serially. Performance tests time themselves and run
         # alone in their own job.
         run: xvfb-run -a .venv/bin/pytest -m "not gui and not performance" -n auto
+
+  gui:
+    # Branch protection requires this name, so it stands for all of the jobs above.
+    name: GTK4 interface
+    needs: gui-suite
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every GTK job passed
+        run: test "${{ needs.gui-suite.result }}" = success
