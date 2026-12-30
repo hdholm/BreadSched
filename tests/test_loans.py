@@ -9,6 +9,7 @@ good anchor test.
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal, localcontext
@@ -16,9 +17,17 @@ from decimal import Decimal, localcontext
 import pytest
 
 from breadsched.gen.engine.loans import LoanTerms, build_schedule, create_loan, schedule_preview
-from breadsched.gen.lib import Assumptions, Money, PlanningFlowKind, ScheduledSplit
+from breadsched.gen.lib import (
+    Assumptions,
+    Money,
+    PlanningFlowKind,
+    ScenarioSchedule,
+    ScheduledSplit,
+    ScheduledTransaction,
+)
 from breadsched.gen.lib.finance import amortisation_schedule, fv, ipmt, nper, pmt, ppmt, pv
 from breadsched.gen.lib.formula import FormulaError, evaluate, normalise
+from breadsched.gen.lib.schedule_versions import ScheduledVersion
 from breadsched.gen.services import SaveLoan, save_loan
 
 
@@ -353,6 +362,126 @@ class TestLoanSetup:
         )
         assert interest.planned == [Money("1000.00")]
         assert principal.planned[0].quantize(100) == Money("199.10")
+
+
+class TestLoanEnd:
+    """A loan's payments stop when its term does."""
+
+    @pytest.fixture
+    def terms(self, book):
+        return LoanTerms(
+            name="Car loan",
+            principal=Money("8000.00"),
+            annual_rate=Decimal("0.06"),
+            years=2,
+            start=date(2026, 1, 8),
+            liability=book.card,
+            interest_account=book.utilities,
+            payment_account=book.checking,
+        )
+
+    @staticmethod
+    def _without_an_end(schedule):
+        """The schedule as BreadSched stored it before a loan had a last payment."""
+        data = schedule.serialize()
+        data["recurrence"]["count"] = None
+        return data
+
+    def _project(self, db, years=5):
+        from breadsched.gen.engine import projection
+        from breadsched.gen.lib import Scenario
+
+        flat = Assumptions(
+            income_growth="0",
+            expense_inflation="0",
+            investment_return="0",
+            cash_interest="0",
+            liability_interest="0",
+        )
+        scenario = Scenario(name="Flat", start=date(2026, 1, 1), years=years, assumptions=flat)
+        return projection.project(db, scenario)
+
+    def test_a_new_loan_has_one_payment_for_each_period(self, terms):
+        dates = build_schedule(terms).recurrence.occurrences(date(2040, 1, 1))
+        assert len(dates) == 24
+        assert dates[-1] == date(2027, 12, 8)
+
+    def test_a_projection_stops_paying_when_the_loan_is_repaid(self, db, terms):
+        create_loan(db, terms)
+        result = self._project(db)
+        cash = [row.cash_close for row in result.rows]
+        assert cash[22] - cash[23] == terms.payment()
+        assert set(cash[23:]) == {cash[23]}
+        assert abs(result.rows[-1].liabilities) <= Money("0.05")
+        assert not any("does not balance" in warning for warning in result.warnings)
+
+    def test_a_loan_stored_without_an_end_stops_too(self, db, terms):
+        schedule = create_loan(db, terms)
+        expected = [row.cash_close for row in self._project(db).rows]
+        db._conn.execute(
+            "UPDATE scheduled SET blob = ? WHERE handle = ?",
+            (json.dumps(self._without_an_end(schedule)), schedule.handle),
+        )
+        assert db.get_scheduled(schedule.handle).recurrence.count == 24
+        assert [row.cash_close for row in self._project(db).rows] == expected
+
+    def test_a_scenario_copy_stored_without_an_end_stops_too(self, terms):
+        copy = ScenarioSchedule.from_scheduled(build_schedule(terms))
+        assert ScenarioSchedule.from_dict(self._without_an_end(copy)).recurrence.count == 24
+
+    def test_an_end_already_chosen_is_kept(self, terms):
+        data = build_schedule(terms).serialize()
+        data["recurrence"]["count"] = 12
+        assert ScheduledTransaction.from_dict(data).recurrence.count == 12
+
+    def test_an_escrow_change_leaves_the_loan_ending_with_its_term(self, terms):
+        schedule = build_schedule(terms)
+        changed = [ScheduledSplit.from_dict(split.serialize()) for split in schedule.splits]
+        schedule.versions = [ScheduledVersion("from", changed, start=date(2026, 7, 8))]
+        loaded = ScheduledTransaction.from_dict(self._without_an_end(schedule))
+        assert loaded.recurrence.count == 24
+
+    def test_a_version_with_amounts_of_its_own_may_outlast_the_term(self, terms):
+        """A payment re-agreed as a fixed amount no longer follows the loan's term."""
+        schedule = build_schedule(terms)
+        schedule.versions = [
+            ScheduledVersion(
+                "from",
+                [
+                    ScheduledSplit(terms.liability, Money("100")),
+                    ScheduledSplit(terms.payment_account, Money("-100")),
+                ],
+                start=date(2027, 1, 8),
+            )
+        ]
+        loaded = ScheduledTransaction.from_dict(self._without_an_end(schedule))
+        assert loaded.recurrence.count is None
+
+    @pytest.mark.parametrize("term", ["24", "2 * 12", "years * 12"])
+    def test_a_term_written_in_the_formula_ends_the_schedule(self, terms, term):
+        """As the schedule editor suggests: ipmt(rate/12, period, 360, principal)."""
+        schedule = build_schedule(terms)
+        schedule.variables["years"] = "2"
+        schedule.splits[0].formula = f"ppmt(rate, period, {term}, principal)"
+        loaded = ScheduledTransaction.from_dict(self._without_an_end(schedule))
+        assert loaded.recurrence.count == 24
+
+    @pytest.mark.parametrize(
+        ("formula", "variables"),
+        [
+            # A loan taken over part way: its first occurrence is not payment one.
+            ("ppmt(rate, period + 12, periods, principal)", {"periods": "24"}),
+            ("ppmt(rate, period, periods, principal)", {"periods": "23.5"}),
+            ("ppmt(rate, period, unknown, principal)", {}),
+            ("periods * 2", {"periods": "24"}),
+        ],
+    )
+    def test_only_a_plain_loan_term_ends_a_schedule(self, terms, formula, variables):
+        schedule = build_schedule(terms)
+        schedule.splits = [ScheduledSplit(terms.liability, formula=formula)]
+        schedule.variables = {"rate": "0.005", "principal": "8000", **variables}
+        loaded = ScheduledTransaction.from_dict(self._without_an_end(schedule))
+        assert loaded.recurrence.count is None
 
 
 class TestGnuCashMortgageFormulas:

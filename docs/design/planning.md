@@ -430,6 +430,14 @@ atomic schedule/opening-balance mutation. The stored schedule uses `ipmt`/`ppmt`
 formulas and an optional opening liability rather than freezing the preview into
 fixed splits.
 
+A loan ends with its term: `build_schedule` sets the recurrence `count` to the number
+of payments. Schedules stored without one get it when loaded
+(`ScheduleLegs.end_with_loan`, for a book's schedule and a scenario's), from the third
+argument of an `ipmt` or `ppmt` whose second is `period`, so every consumer of the
+recurrence sees the same end and no migration is needed. It leaves alone an end already
+chosen, a loan whose latest `from` version is all fixed amounts, and an imported GnuCash
+loan, whose formulas number the payment `i` and whose end GnuCash states.
+
 A mortgage payment is one balanced transaction described along several financial
 dimensions. BreadSched must show the complete amount leaving the payment account
 because that is the household's dated liquidity requirement, while also classifying

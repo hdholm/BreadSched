@@ -206,13 +206,15 @@ const INTERACTIVE_REPORTS = [
     open: () => openTaxYear(null) },
 ];
 
-// The months a range may cover, from the book's first month (Plan bounds).
+// This year's months ("2026-01"), from the book's first month (Plan bounds). The Plan
+// opens these reports with its own range of months, so both use the same form.
 async function reportRange() {
   const bounds = await get("/api/v1/plan/bounds");
   const today = new Date();
-  const first = `${today.getFullYear()}-01-01`;
-  const from = first < bounds.minimum ? bounds.minimum : first;
-  return { from, through: `${today.getFullYear()}-12-31`, period: "month" };
+  const first = `${today.getFullYear()}-01`;
+  const minimum = bounds.minimum.slice(0, 7);
+  const from = first < minimum ? minimum : first;
+  return { from, through: `${today.getFullYear()}-12`, period: "month" };
 }
 
 async function showReports() {
@@ -240,8 +242,8 @@ async function showReports() {
       state.reportRange = range;
       const ranged = report.id === "expense-explorer" || report.id === "budget-jars";
       const fields = ranged ? [
-        el("label", {}, "From ", el("input", { type: "date", name: "from", value: range.from })),
-        el("label", {}, "Through ", el("input", { type: "date", name: "through", value: range.through })),
+        el("label", {}, "From ", el("input", { type: "month", name: "from", value: range.from })),
+        el("label", {}, "Through ", el("input", { type: "month", name: "through", value: range.through })),
         el("label", {}, "Group by ", el("select", { name: "period" },
           ...[["month", "Month"], ["quarter", "Quarter"], ["year", "Year"]].map(([value, label]) =>
             el("option", { value, selected: value === range.period ? "selected" : null }, label)))),

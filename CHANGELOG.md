@@ -8,6 +8,16 @@ GitHub releases.
 
 ## Unreleased
 
+- **A loan's payments end with its term.** The Projection and Plan went on taking the
+  payment from the bank account after the loan was repaid, so later cash was too low by
+  every payment after the last, with a warning that the payment did not balance. A new
+  loan now has a last payment, and one already in your book, or in a scenario, gets it
+  when the book is opened. A payment that includes escrow ends as a whole: schedule the
+  taxes and insurance you will then pay yourself. A schedule given its own end keeps it.
+- **Expense Explorer and Budget Jars open from Reports in the browser.** Both failed with
+  an error unless the Expense Explorer was opened from the Plan first. **From** and
+  **Through** are now months, as in the Plan.
+
 ## 2026.12.28.0
 
 The twenty-fourth beta, published as a GitHub pre-release; its Windows installer and

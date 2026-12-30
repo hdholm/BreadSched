@@ -104,7 +104,9 @@ def build_schedule(terms: LoanTerms) -> ScheduledTransaction:
     schedule = ScheduledTransaction(
         name=terms.name,
         description=f"{terms.name} payment",
-        recurrence=Recurrence(period=terms.frequency, interval=1, start=terms.start),
+        recurrence=Recurrence(
+            period=terms.frequency, interval=1, start=terms.start, count=terms.periods
+        ),
         auto_create=False,
     )
     schedule.variables = {

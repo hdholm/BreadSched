@@ -1454,6 +1454,12 @@ and the first year of principal/interest allocation before saving. BreadSched
 creates one formula schedule and can record the opening liability
 ([desktop](guide/desktop.md#scheduled-activity)).
 
+The schedule ends with the last payment of the term, so the Plan and Projection stop
+taking it from your cash once the loan is repaid. A loan created by an older version
+ends the same way. If the payment also covers escrow, that ends with it: schedule the
+taxes and insurance you will then pay yourself. To end a loan sooner, give its schedule
+its own end.
+
 ## Dashboard and near-term cash
 
 The Dashboard is where a book opens. On the desktop it is always the first tab and

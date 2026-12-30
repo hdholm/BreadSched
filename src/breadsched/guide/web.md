@@ -211,7 +211,7 @@ Change **Group by** in the dialog; **Print** prints just the report. See
 Reports, Dashboard items, importers and exporters are all *breadlets*: small
 plug-ins that read the book through the same book server the desktop and command
 line use. **Reports** lists every report breadlet: choose one, set its options (a
-date range, how to group it, a year), and choose **Run**. Each chart has the table
+range of dates or months, how to group it, a year), and choose **Run**. Each chart has the table
 of its exact values below it; hover over a slice or column for its amount. The
 shipped reports are **Spending by category** (each top-level expense category as a
 share of a ring), **Income and spending** (income beside spending for each period,

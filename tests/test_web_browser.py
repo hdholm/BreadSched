@@ -1519,6 +1519,32 @@ def test_the_tax_year_marks_accounts_and_tags_and_prints_alone(page, served):
     page.emulate_media(media="screen")
 
 
+def test_ranged_reports_run_when_opened_from_reports(page):
+    """Chosen from Reports, not from the Plan, both take a range of months."""
+    _nav(page, "Reports")
+    page.wait_for_selector("h3:has-text('Spending over time')")
+    assert page.get_by_label("Report").evaluate("(node) => node.value") == "expense-explorer"
+    start = page.locator(".breadlet-options input[name=from]")
+    through = page.locator(".breadlet-options input[name=through]")
+    assert re.fullmatch(r"\d{4}-\d{2}", start.input_value())
+    assert through.input_value() == f"{date.today().year}-12"
+    # The range chosen is the range asked for.
+    last = through.input_value()
+    start.fill(last)
+    with page.expect_response(lambda reply: f"from={last}&through={last}&" in reply.url) as reply:
+        page.locator(".breadlet-options").get_by_role("button", name="Run", exact=True).click()
+    assert reply.value.ok
+    page.get_by_label("Report").select_option("budget-jars")
+    page.wait_for_selector(".jars-backdrop")
+    page.locator(".jars-backdrop").get_by_role("button", name="Close", exact=True).click()
+    # The Plan's range carries over, so the fields are filled in rather than blank.
+    _nav(page, "Plan")
+    page.get_by_role("button", name="Expense Explorer…", exact=True).click()
+    page.wait_for_function("() => document.body.dataset.view === 'Reports'")
+    page.wait_for_selector("h3:has-text('Spending over time')")
+    assert re.fullmatch(r"\d{4}-\d{2}", start.input_value())
+
+
 def test_budget_jars_open_from_the_plan_and_print_alone(page, served):
     from breadsched.gen.lib import (
         AccountType,

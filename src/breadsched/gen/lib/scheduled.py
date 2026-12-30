@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..utils.logs import get_logger
 from .base import PrimaryObject
-from .formula import FormulaError, evaluate
+from .formula import FormulaError, evaluate, loan_periods
 from .money import Money
 from .recurrence import Recurrence
 from .schedule_versions import (
@@ -286,6 +286,27 @@ class ScheduleLegs:
     variables: dict[str, Any]
     recurrence: Recurrence
     share_values: Callable[[date | None], dict[str, Any]] | None
+
+    def end_with_loan(self) -> None:
+        """Give a loan stored without a last payment the one its term sets.
+
+        BreadSched once stored every loan so, and past its term the ``ipmt`` and
+        ``ppmt`` legs have no value, so the payment went on leaving the bank account
+        without repaying anything. An end already chosen is kept, and so is a loan
+        whose payment in force has become fixed amounts, which can outlast the term.
+        """
+        if self.recurrence.count is not None or self.recurrence.end is not None:
+            return
+        dated = [version for version in self.versions if version.kind is VersionKind.FROM]
+        if dated and not any(split.formula for split in dated[-1].splits):
+            return
+        terms = [
+            periods
+            for split in self.splits
+            if split.formula and (periods := loan_periods(split.formula, self.variables))
+        ]
+        if terms:
+            self.recurrence.count = max(terms)
 
     def context(
         self, when: date | None = None, variables: dict[str, Any] | None = None
@@ -628,6 +649,7 @@ class ScheduledTransaction(ScheduleLegs, PrimaryObject):
         self.num = str(data.get("num", "") or "")
         self.notes = str(data.get("notes", "") or "")
         self.attachments = [str(item) for item in data.get("attachments", []) or []]
+        self.end_with_loan()
 
     def __repr__(self) -> str:
         return f"<ScheduledTransaction {self.name!r} {self.recurrence.describe()}>"
