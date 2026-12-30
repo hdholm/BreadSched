@@ -505,6 +505,9 @@ When nothing is offered, the page says why.
 
 ## Plan and projection
 
+A chart of the cash through the plan sits above the tables, which open at the period
+that holds today.
+
 Set the Plan controls and apply them; they are yours, shared with the desktop
 application on the computer that serves the book, while anyone else the book is shared
 with keeps their own.
