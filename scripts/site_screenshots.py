@@ -27,7 +27,7 @@ SHOTS = (
     ("scheduled", "Scheduled", None),
     ("plan", "Plan", None),
     ("reports", "Reports", "spending"),
-    ("projection", "Projection", None),
+    ("projection", "Projection", "result"),
 )
 
 
@@ -77,6 +77,12 @@ def main() -> int:
                         )
                         page.get_by_role("button", name="Run", exact=True).click()
                         page.wait_for_selector(".breadlet-document svg")
+                    if step == "result":
+                        # The settings fill the first screen; show what they lead to.
+                        page.locator("#view .shortfall-rule").evaluate(
+                            "(rule) => window.scrollTo(0,"
+                            " rule.getBoundingClientRect().top + window.scrollY - 70)"
+                        )
                     page.wait_for_timeout(400)
                     page.screenshot(path=str(OUT / f"{stem}.png"))
                     print(f"wrote {OUT / f'{stem}.png'}")
