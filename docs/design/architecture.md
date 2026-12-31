@@ -187,6 +187,9 @@ through it. Each file-backed GET opens its own read-only snapshot (see
 global request lock; closing it neither
 acquires nor releases the writer's book lock. In-memory books cannot be reopened, so
 their GET requests deliberately fall back to the serialized writer connection.
+Request threads are not joined, so stopping the server (`shutdown`, then
+`server_close`) refuses work not yet begun with `server.stopping` (503) and waits for
+work in progress; only then may the caller close the books.
 
 Console diagnostics resolve stderr when emitted, since a captured stream can
 close while a web request thread remains active. Unexpected web failures send

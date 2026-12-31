@@ -21,6 +21,8 @@ GitHub releases.
   choose **Apply** to calculate them together; nothing is recalculated or saved before.
 - **Type a percentage beside its slider**, including one past the slider's end, which the
   desktop used to cut back to the end.
+- **Stopping `breadsched serve` or `breadsched web` waits for a request in progress**, such as
+  a long projection, before it closes the book. It could crash instead.
 
 ## 2026.12.30.0
 
