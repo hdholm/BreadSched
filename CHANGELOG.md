@@ -8,6 +8,13 @@ GitHub releases.
 
 ## Unreleased
 
+## 2026.12.31.0
+
+The twenty-sixth beta, published as a GitHub pre-release; its Windows installer and
+Linux packages are not code-signed, so check them against `SHA256SUMS`.
+
+The native schema stays 17, so a book opened with 2026.12.30.0 needs no upgrade.
+
 - **A projection no longer lets cash fall without end while investments grow.** In a month
   short of cash, contributions paid from cash pause, then investments are sold (taxable
   accounts first, retirement accounts only from a date you give), and what is still
