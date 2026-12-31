@@ -26,7 +26,7 @@ from ..lib.scenario import Assumptions, Drawdown, Scenario, ScenarioSchedule
 from ..lib.schedule_versions import ScheduledVersion, VersionKind, amount_change_dates
 from ..lib.scheduled import ScheduledTransaction, ScheduleGrowthPolicy
 from ..lib.transaction import InvestmentActivityKind
-from . import depreciation, investment, planning, share_prices, valuation
+from . import depreciation, investment, planning, share_prices, shortfall, valuation
 from . import schedule as schedule_engine
 from .conversion import (
     ReportingConverter,
@@ -38,6 +38,7 @@ from .currency import commodity_fraction, reporting_fraction
 from .escrow import recognition as escrow_recognition
 from .goal_projection import project_goals
 from .projection_result import (
+    UNFUNDED,
     CashRunway,
     ComparisonRow,
     MonthLedger,
@@ -46,6 +47,7 @@ from .projection_result import (
     ProjectionAccountDetail,
     ProjectionMonthDetail,
     ProjectionProgress,
+    ShortfallCover,
     compare,
     projection_balances_chart,
     projection_chart,
@@ -79,7 +81,7 @@ def projected_account_names(db: DbSQLite, result: Projection) -> dict[str, str]:
         for row in result.rows
         for handle in (*row.ledger.closing_holdings, *row.ledger.closing_liabilities)
     }
-    return {handle: db.full_name(handle) for handle in handles}
+    return {handle: db.full_name(handle) or handle for handle in handles}
 
 
 _ONE = Decimal(1)
@@ -272,6 +274,10 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
     for handle in liability_handles:
         account = db.get_account(handle)
         rate = _resolve_rate(assumptions, account).decimal if account is not None else Decimal(0)
+        source = rate_source(account) if account is not None else "Unavailable"
+        if handle == UNFUNDED:
+            rate = assumptions.shortfall.borrowing_rate.decimal
+            source = result.scenario.shortfall_source()
         movement = ledger.liability_movements.get(handle)
         if movement is None:
             movement = -ledger.debt_payments.get(handle, Money(0))
@@ -283,7 +289,7 @@ def explain_month(db: DbSQLite, result: Projection, index: int) -> ProjectionMon
             accrual=ledger.liability_interest.get(handle, Money(0)),
             closing=ledger.closing_liabilities.get(handle, Money(0)),
             annual_rate=rate,
-            annual_rate_source=rate_source(account) if account is not None else "Unavailable",
+            annual_rate_source=source,
         )
         if any((detail.opening, detail.movement, detail.accrual, detail.closing)):
             liabilities.append(detail)
@@ -413,9 +419,12 @@ def _advance_event_state(
     flows: _EventMonthFlows,
     schedule_driven_liabilities: set[str],
     prices: dict[str, Money] | None = None,
+    borrowing: Rate | None = None,
 ) -> Money:
     """Accrue state from one event date to the next without inventing cash events.
 
+    ``borrowing`` is the yearly rate on what is unfunded, when short months are covered:
+    cash below zero between two of a month's events then earns nothing and costs nothing.
     ``prices`` holds the modeled price of each security holding; it grows at the
     holding's own rate, so a holding's value stays its shares times that price."""
     points = [start, *timeline.boundaries_between(start, end), end]
@@ -427,7 +436,9 @@ def _advance_event_state(
 
         cash_rate = _period_growth_rate(assumptions.cash_interest, days)
         cash_growth = (
-            (cash * cash_rate).quantize(_PROJECTION_MONEY_DENOMINATOR) if cash_rate else Money(0)
+            (cash * cash_rate).quantize(_PROJECTION_MONEY_DENOMINATOR)
+            if cash_rate and (borrowing is None or cash > 0)
+            else Money(0)
         )
         cash = cash + cash_growth
         flows.cash_interest = flows.cash_interest + cash_growth
@@ -460,11 +471,12 @@ def _advance_event_state(
                 )
 
         for handle, owed in list(debts.items()):
-            account = accounts[handle]
             rate = _period_growth_rate(
-                _resolve_rate(
+                borrowing or Rate(0)
+                if handle == UNFUNDED
+                else _resolve_rate(
                     assumptions,
-                    account,
+                    accounts[handle],
                     schedule_driven_liabilities=schedule_driven_liabilities,
                 ),
                 days,
@@ -881,6 +893,13 @@ class _Drawdowns:
         self._depleted: set[str] = set()
         self._started: set[str] = set()
 
+    def state(self) -> tuple[dict[str, tuple[int, Decimal]], set[str], set[str]]:
+        """What sizing withdrawals has changed, for ``restore``."""
+        return dict(self._escalation), set(self._depleted), set(self._started)
+
+    def restore(self, state: tuple[dict[str, tuple[int, Decimal]], set[str], set[str]]) -> None:
+        self._escalation, self._depleted, self._started = state
+
     def due(self, month: date) -> list[tuple[date, Drawdown]]:
         found: list[tuple[date, Drawdown]] = []
         for drawdown in self.scenario.effective_drawdowns:
@@ -991,6 +1010,11 @@ class _ProjectionRun:
             _flat_scenario(scenario) if flat else scenario, self.start, self.end
         )
         self.fraction = reporting_fraction(db)
+        #: What covers a month short of cash; None in the Plan, which shows it short.
+        rule = scenario.effective_assumptions().shortfall
+        self.rule = rule if rule.enabled and not flat else None
+        if self.rule is not None:
+            self.result.cover = ShortfallCover()
         # Foreign values use the quote known on the opening valuation date, once.
         self.converter = ReportingConverter(db, self.day_before)
         self.unconverted: list[UnconvertedActivity] = []
@@ -1022,6 +1046,8 @@ class _ProjectionRun:
         #: The month under way: its effects, and the date the state has reached.
         self.flows = _EventMonthFlows()
         self.cursor = self.start
+        #: What each of the month's events moved into or out of cash.
+        self.cash_moves: list[tuple[str, Money]] = []
 
     def run(self) -> Projection:
         self._open_balances()
@@ -1268,11 +1294,35 @@ class _ProjectionRun:
         cash_open = self.cash
         holdings_open = dict(self.holdings)
         liabilities_open = dict(self.debts)
+        last_day = next_month - timedelta(days=1)
+        # What is over happened as recorded, short or not.
+        covered = self.rule is not None and last_day >= self.today
+        before = self._state() if covered else {}
+        self._play_month(month, next_month)
+        if covered and self._short() > 0:
+            assert self.result.cover is not None
+            if not self.result.cover.largest_payments:
+                self.result.cover.largest_payments = shortfall.largest_payments(self.cash_moves)
+            if any(self._pausable(event) for event in self.flows.events):
+                self._restore(before)
+                self._play_month(month, next_month, pausing=True)
+                self.result.cover.paused_from = self.result.cover.paused_from or month
+            self._cover_shortfall(last_day)
+        elif covered and self.debts.get(UNFUNDED):
+            self._repay_unfunded(last_day)
+        self._close_month(index, month, cash_open, holdings_open, liabilities_open)
+
+    def _play_month(self, month: date, next_month: date, *, pausing: bool = False) -> None:
+        """Take the month's events in order; ``pausing`` skips contributions from cash."""
         self.flows = _EventMonthFlows()
+        self.cash_moves = []
         self.cursor = month
         for when, item in self._due(month, next_month - timedelta(days=1)):
             event = self._event(when, item)
             if event is None:
+                continue
+            if pausing and self._pausable(event):
+                self.flows.events.append(shortfall.paused(event))
                 continue
             _report_progress(
                 self.progress, event.when, self.start, self.end, "Applying scheduled events"
@@ -1285,9 +1335,128 @@ class _ProjectionRun:
                 and event.source is not planning.EventSource.RECORDED
             ):
                 event = self._within_what_is_held(event)
+            held = self.cash
             self._apply(event)
+            self.cash_moves.append((event.description, self.cash - held))
         self._advance(next_month)
-        self._close_month(index, month, cash_open, holdings_open, liabilities_open)
+
+    # ---------------------------------------------------- a month short of cash
+
+    def _state(self) -> dict[str, object]:
+        """A copy of everything a month changes, to play it again from its start."""
+        return {
+            "cash": self.cash,
+            **{
+                name: getattr(self, name).copy()
+                for name in ("holdings", "costs", "debts", "prices", "shares", "emptied")
+            },
+            "drawdowns": self.drawdowns.state(),
+            "result": {
+                name: getattr(self.result, name).copy()
+                for name in ("warnings", "planned_events", "depletions", "withdrawals")
+            },
+        }
+
+    def _restore(self, state: dict) -> None:
+        self.drawdowns.restore(state.pop("drawdowns"))
+        for name, value in state.pop("result").items():
+            setattr(self.result, name, value)
+        for name, value in state.items():
+            setattr(self, name, value)
+
+    def _pausable(self, event: planning.PlannedEvent) -> bool:
+        return event.when >= self.today and shortfall.pausable(event, self.accounts)
+
+    def _short(self) -> Money:
+        """What the month needs to end at the minimum with nothing unfunded."""
+        assert self.rule is not None
+        return self.rule.minimum_cash + self.debts.get(UNFUNDED, Money(0)) - self.cash
+
+    def _cover_shortfall(self, when: date) -> None:
+        """Sell investments for what the month is short, and borrow what they cannot pay."""
+        assert self.rule is not None and self.result.cover is not None
+        cover = self.result.cover
+        sellable, locked = shortfall.sale_order(
+            self.db, self.rule, self.accounts, self.holdings, when
+        )
+        for account in sellable:
+            if (needed := self._short()) <= 0:
+                break
+            tax = shortfall.sale_tax(self.db, self.rule, account)
+            held = _whole(self.holdings[account.handle], self.fraction)
+            gross = min(shortfall.gross_sale(needed, tax, self.fraction), held)
+            if gross <= 0:
+                continue
+            self._apply(
+                self._cover_event(
+                    when,
+                    account.handle,
+                    f"Sale from {account.name} to cover bills",
+                    gross,
+                    planning.PlannedSplit(account.handle, -gross),
+                )
+            )
+            # Rounded down, so what is left always covers what was needed.
+            if paid := _whole(gross * tax, self.fraction):
+                self.cash = self.cash - paid
+                self.flows.cash_flow = self.flows.cash_flow - paid
+                self.flows.expense = self.flows.expense + paid
+                self.flows.events.append(
+                    self._cover_event(
+                        when, f"{account.handle}:tax", f"Tax on selling from {account.name}", paid
+                    )
+                )
+            cover.sold = cover.sold + gross
+            cover.tax = cover.tax + paid
+            cover.untaxed = cover.untaxed or not tax
+            cover.sales_from = cover.sales_from or when.replace(day=1)
+            if gross == held and account.handle not in self.emptied:
+                self.emptied.add(account.handle)
+                self.result.depletions.append((account.name, when))
+        self._repay_unfunded(when)
+        if self.cash < 0:
+            if cover.unfunded_from is None:
+                cover.unfunded_from = when.replace(day=1)
+                cover.retirement_held = money_sum(
+                    self.holdings[account.handle] for account in locked
+                ).quantize(self.fraction)
+            self._borrow(when, -self.cash, "Bills that nothing covers")
+
+    def _repay_unfunded(self, when: date) -> None:
+        """Pay what is unfunded from cash above the minimum."""
+        assert self.rule is not None
+        spare = min(self.debts.get(UNFUNDED, Money(0)), self.cash - self.rule.minimum_cash)
+        if spare > 0:
+            self._borrow(when, -spare, "Unfunded bills paid off")
+
+    def _borrow(self, when: date, amount: Money, description: str) -> None:
+        """Add ``amount`` to cash and to what is unfunded (a repayment when negative)."""
+        self.cash = self.cash + amount
+        self.debts[UNFUNDED] = self.debts.get(UNFUNDED, Money(0)) + amount
+        self.flows.cash_flow = self.flows.cash_flow + amount
+        self.flows.liability_movements[UNFUNDED] = (
+            self.flows.liability_movements.get(UNFUNDED, Money(0)) + amount
+        )
+        self.flows.events.append(self._cover_event(when, UNFUNDED, description, abs(amount)))
+
+    def _cover_event(
+        self,
+        when: date,
+        key: str,
+        description: str,
+        amount: Money,
+        *splits: planning.PlannedSplit,
+    ) -> planning.PlannedEvent:
+        return planning.PlannedEvent(
+            key=f"shortfall:{self.scenario.handle}:{key}:{when.isoformat()}",
+            planned_date=when,
+            source=planning.EventSource.ONE_OFF,
+            description=description,
+            expected_splits=splits,
+            expected_amount=amount,
+            placeholder=True,
+            funded_from_cash=True,
+        )
 
     def _due(
         self, month: date, last_day: date
@@ -1352,6 +1521,7 @@ class _ProjectionRun:
             self.flows,
             self.schedule_driven_liabilities,
             self.prices,
+            self.rule.borrowing_rate if self.rule is not None else None,
         )
         self.cursor = when
 

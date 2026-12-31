@@ -98,6 +98,7 @@ def export_projection(projection: Projection, path: str | Path) -> int:
         "cash_close",
         "holdings",
         "liabilities",
+        "unfunded",
         "net_worth",
         "goals_set_aside",
         "cash_after_goals",

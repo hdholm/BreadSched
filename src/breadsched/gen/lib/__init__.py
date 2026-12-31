@@ -41,6 +41,7 @@ from .scheduled import (
     VersionKind,
     occurrence_preview,
 )
+from .shortfall import ShortfallRule
 from .split_link import SplitLink
 from .transaction import (
     InvestmentActivityKind,
@@ -94,6 +95,7 @@ __all__ = [
     "Recurrence",
     "Scenario",
     "ScenarioSchedule",
+    "ShortfallRule",
     "SplitLink",
     "ScheduleGrowthPolicy",
     "ScheduledSplit",

@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from breadsched.gen.engine import planning, projection
 from breadsched.gen.engine.receivables import expected_receipt
-from breadsched.gen.lib import Assumptions, Money, Scenario, Transaction
+from breadsched.gen.lib import Assumptions, Money, Scenario, ShortfallRule, Transaction
 from breadsched.gen.services.receivables import (
     RecordWriteOff,
     SaveReceivable,
@@ -76,7 +76,7 @@ def test_projected_cash_rises_by_the_receipt_only_from_its_date(db, book):
         name="Base",
         start=TODAY.replace(day=1),
         years=1,
-        assumptions=Assumptions(cash_interest=Decimal(0)),
+        assumptions=Assumptions(cash_interest=Decimal(0), shortfall=ShortfallRule(enabled=False)),
     )
     counted = projection.project(db, scenario)
     receivable = next(iter(db.iter_receivables()))

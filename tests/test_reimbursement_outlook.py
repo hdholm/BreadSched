@@ -17,7 +17,7 @@ from test_receivable_receipts import DUE, TODAY, _post, _receivable
 from breadsched.api.local import book_server
 from breadsched.gen.engine import planning, projection
 from breadsched.gen.engine.reimbursement_outlook import reimbursement_outlook
-from breadsched.gen.lib import Assumptions, Money, Scenario, Transaction
+from breadsched.gen.lib import Assumptions, Money, Scenario, ShortfallRule, Transaction
 from breadsched.gen.services import SetReimbursementOverride, set_reimbursement_override
 from breadsched.gen.services.receivables import (
     attach_reimbursement_split,
@@ -45,7 +45,10 @@ def _scenario(db, name="Careful"):
         start=TODAY.replace(day=1),
         years=1,
         assumptions=Assumptions(
-            cash_interest=Decimal(0), expense_inflation=Decimal(0), income_growth=Decimal(0)
+            cash_interest=Decimal(0),
+            expense_inflation=Decimal(0),
+            income_growth=Decimal(0),
+            shortfall=ShortfallRule(enabled=False),
         ),
     )
     with db.transaction("Add scenario") as txn:

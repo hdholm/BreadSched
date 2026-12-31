@@ -11,9 +11,10 @@ from .benefits import reimbursement_outlook_text
 if TYPE_CHECKING:
     from ..gen.engine.category_report import CategoryActivity
     from ..gen.engine.goal_projection import GoalMilestone
-    from ..gen.engine.projection_result import CashRunway, Projection
+    from ..gen.engine.projection_result import CashRunway, Projection, ShortfallCover
     from ..gen.engine.savings_goals import GoalProgress
     from ..gen.lib.scenario import GoalOverride
+    from ..gen.lib.shortfall import ShortfallRule
     from ..gen.services.plan import PlanGoalMilestone
 
 
@@ -68,13 +69,17 @@ def projection_goal_notes(result: Projection) -> list[str]:
 
 def runway_lines(runway: CashRunway) -> list[str]:
     """How long cash lasts in one projection, in the words every interface shows."""
+    cover = runway.cover
+    money = "Cash" if cover is None or not cover.needed else "Money"
     if runway.first_shortfall is None:
-        lines = [f"Cash lasts the whole projection ({runway.months} months)."]
+        lines = [f"{money} lasts the whole projection ({runway.months} months)."]
     else:
         lines = [
-            f"Cash runs out in {runway.first_shortfall:%b %Y}, after "
+            f"{money} runs out in {runway.first_shortfall:%b %Y}, after "
             f"{runway.months_covered} month{'' if runway.months_covered == 1 else 's'}."
         ]
+    if cover is not None:
+        lines.extend(shortfall_cover_lines(cover))
     if runway.lowest_month is not None:
         lines.append(
             f"Lowest cash: {runway.lowest_cash.format(parens_negative=True)} in "
@@ -85,16 +90,70 @@ def runway_lines(runway: CashRunway) -> list[str]:
     return lines
 
 
+def shortfall_cover_lines(cover: ShortfallCover) -> list[str]:
+    """What the projection did about months short of cash, and what to check first."""
+    if not cover.needed:
+        return []
+    lines = []
+    if cover.paused_from is not None:
+        lines.append(
+            f"Contributions from cash pause from {cover.paused_from:%b %Y}, in each month "
+            "that would otherwise end short."
+        )
+    if cover.sales_from is not None:
+        tax = f", {cover.tax.format()} of it for tax" if cover.tax else ""
+        lines.append(
+            f"Investments start covering bills in {cover.sales_from:%b %Y}: "
+            f"{cover.sold.format()} sold in all{tax}."
+        )
+        if cover.untaxed:
+            lines.append(
+                "Tax on some of those sales is not included: its rate is 0%. Set it under "
+                "When cash runs short."
+            )
+    if cover.unfunded_from is not None:
+        lines.append(
+            f"From {cover.unfunded_from:%b %Y}, Unfunded is what nothing covers; it grows at "
+            "the borrowing rate and lowers net worth."
+        )
+        if cover.retirement_held:
+            lines.append(
+                f"Retirement accounts held {cover.retirement_held.format()} then, but are not "
+                "used before the date you set for them."
+            )
+    if cover.largest_payments:
+        paid = ", ".join(f"{name} {amount.format()}" for name, amount in cover.largest_payments)
+        lines.append(
+            f"The first short month's largest payments: {paid}. If that is sooner than you "
+            "expect, look for income that is not scheduled or a bill counted twice."
+        )
+    return lines
+
+
+def shortfall_rule_text(rule: ShortfallRule) -> str:
+    """The scenario's choices for a month short of cash, in one sentence or two."""
+    if not rule.enabled:
+        return "When cash runs short: nothing is done, and cash goes below zero."
+    retirement = f"from {rule.retirement_from.isoformat()}" if rule.retirement_from else "never"
+    return (
+        "When cash runs short: pause contributions from cash, then sell investments to keep "
+        f"{rule.minimum_cash.format()} in cash. Tax on sales: {rule.investment_tax:.2%} taxable, "
+        f"{rule.retirement_tax:.2%} retirement. Retirement accounts used: {retirement}. "
+        f"Borrowing rate on what is unfunded: {rule.borrowing_rate:.2%}."
+    )
+
+
 def runway_comparison_text(
     primary: str, primary_runway: CashRunway, other: str, other_runway: CashRunway
 ) -> str:
     """Which of two scenarios' cash lasts longer, and by how much."""
 
     def lasts(name: str, runway: CashRunway) -> str:
+        what = "money" if runway.cover is not None and runway.cover.needed else "cash"
         if runway.first_shortfall is None:
-            return f"{name}: cash lasts the whole {runway.months} months"
+            return f"{name}: {what} lasts the whole {runway.months} months"
         return (
-            f"{name}: cash runs out in {runway.first_shortfall:%b %Y} "
+            f"{name}: {what} runs out in {runway.first_shortfall:%b %Y} "
             f"({runway.months_covered} months)"
         )
 

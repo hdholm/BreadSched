@@ -43,6 +43,7 @@ from ...presentation import (
     reimbursement_outlook_text,
     runway_comparison_text,
     runway_lines,
+    shortfall_rule_text,
 )
 
 __all__ = [
@@ -1124,7 +1125,16 @@ def projection_layout(
             Card("Investment income", money_text(result.total("investment_income"))),
             Card("Investment fees", money_text(result.total("investment_fees"))),
             Card("Retirement rollovers", money_text(result.total("rollovers"))),
-            Card("Cash runs out", shortfall.label if shortfall else "Never", shortfall is not None),
+            *(
+                [Card("Unfunded at the end", money_text(result.rows[-1].unfunded), True)]
+                if result.rows and result.rows[-1].unfunded
+                else []
+            ),
+            Card(
+                result.runs_out_label,
+                shortfall.label if shortfall else "Never",
+                shortfall is not None,
+            ),
         )
     )
     assumptions = result.scenario.assumptions_for(result.scenario.start)
@@ -1211,6 +1221,7 @@ def projection_layout(
         ),
         Heading("Annual assumptions"),
         assumption_table,
+        *_notes([shortfall_rule_text(result.scenario.effective_assumptions().shortfall)]),
     ]
     if comparison is not None:
         blocks += _projection_comparison(result, comparison)

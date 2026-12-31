@@ -526,6 +526,11 @@ Dashboard, net worth history, and Expense Explorer use the same labels, and the
 Projection chart shades partial months (see [Complete, partial, and unavailable values](../USER_GUIDE.md#complete-partial-and-unavailable-values)). Each resource carries a
 `completeness` object for the value it describes.
 
+At the top of **Projection** are the annual assumptions and, below them,
+[When cash runs short](../USER_GUIDE.md#when-cash-runs-short). Change as many as you
+like, then choose **Apply** to calculate them together; nothing changes until then, and
+nothing is kept until **Save Base assumptions** or **Save scenario changes**.
+
 **New scenario…** in Plan or Projection makes the first scenario; the **Scenario** and
 **Compare with** choices appear once one is saved. The button is then **Manage
 scenarios…**, and opens the scenario list, which shows each effective assumption and its source, along with

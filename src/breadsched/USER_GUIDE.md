@@ -2100,11 +2100,13 @@ To compare an alternative:
 
 The Projection chart shows projected cash, investments, and net worth by month, and
 **Other assets** (a home, a car, and other property) when you have any, with
-the first month cash runs short marked (and, if it comes first, the month savings
-goals' set-aside money exceeds cash). Comparing with another scenario adds that
+the month the money runs out marked (and, if it comes first, the month savings
+goals' set-aside money exceeds cash). **Unfunded** joins it when there are bills that
+nothing covers (see [When cash runs short](#when-cash-runs-short)). Comparing with
+another scenario adds that
 scenario's net worth as another line. Up to five events are marked too: a loan paid off,
-a savings goal's date, an account's scenario withdrawals starting, and an account
-running out. Every event is in its month's hover text. Months whose values leave out an amount in a
+a savings goal's date, an account's scenario withdrawals starting, an account
+running out, contributions pausing, and investments starting to pay bills. Every event is in its month's hover text. Months whose values leave out an amount in a
 currency without an exchange rate are shaded and named under the chart. Hover over
 the chart to see every line's exact amount for that month; in the browser, **Chart
 values** lists every month, and printing can include them as the optional
@@ -2144,7 +2146,8 @@ after changing a parent to see which values a child still inherits.
 
 The Plan and the Projection count
 the same things: the Plan is the Projection's own calculation run with no income
-growth, inflation, interest, or investment return. Both count each schedule's and
+growth, inflation, interest, or investment return, and without
+[covering months short of cash](#when-cash-runs-short). Both count each schedule's and
 estimate's occurrences, each card's payments as its settings make them (sized from
 the card's balance on the day), and a scenario's retirement drawdowns; the Plan then
 totals them by category and period, beside what was recorded.
@@ -2164,21 +2167,90 @@ withdrawal entered the wrong way or shares sold that were never recorded as boug
 earns nothing, and the notes under the chart name it, so a higher return never lowers
 the projection. A planned withdrawal from an investment or retirement account (a
 scheduled sale, as a drawdown already does) takes no more than the account holds:
-the one that empties it takes what is left and later ones move nothing into cash.
+the one that empties it takes what is left and later ones move nothing into cash
+(unless [the rule for months short of cash](#when-cash-runs-short) then covers them).
 The Plan lists those smaller amounts, and the Projection's summary says when the
-account runs out. A recorded transaction counts as entered. A calculation from edited draft controls remains temporary until you
-explicitly save those controls. The Projection summary and scenario comparison use
+account runs out. A recorded transaction counts as entered.
+
+Changing an assumption changes nothing by itself. Set as many as you like, by slider or
+by typing the percentage, then choose **Apply** to calculate them together. Applying
+changes to a saved scenario tries them out: they are kept only when you save the
+scenario. On the desktop, applying changes to Base also saves them in the book, since
+Plan and every scenario that inherits from Base follow them; in the browser, **Save Base
+assumptions** does that. The Projection summary and scenario comparison use
 the same dated calculation.
 
 ### Cash runway
 
-Every projection says how long your spendable cash lasts: either that it lasts the
-whole projection, or the month it first goes negative and how many months it covers
-before then. It also gives the lowest projected cash and when, and the month any
+Every projection says how long your money lasts: either that it lasts the whole
+projection, or the first month with bills that nothing can pay and how many months are
+covered before then. While [months short of cash](#when-cash-runs-short) are covered,
+that means cash and the investments that may be sold; with the cover turned off, it
+means spendable cash alone. It also gives the lowest projected cash and when, and the month any
 [retirement drawdown](#retirement-drawdown) empties its account. When you compare
 two scenarios, BreadSched says which one's cash lasts longer and by how many months.
 The desktop shows this in the notes under the Projection chart, the browser under
 **Cash runway**, and the printed Projection in its own section.
+
+### When cash runs short
+
+A household that runs out of cash does not go on investing every month, or borrow
+without limit at the interest its savings account pays. So when a month would end with
+less than the minimum cash you set, the Projection does what a household would, in this
+order:
+
+1. **Contributions pause.** A contribution paid from cash is skipped for that month. One
+   taken from a paycheck goes on, because it comes with the pay. Contributions start
+   again in the first month with enough cash for them.
+2. **Investments are sold**, only as much as the month needs, largest account first.
+   Taxable accounts come first. Retirement accounts follow, but only from the date you
+   give; without a date they are never used. A home, a car, and other property are never
+   sold.
+3. **What is still missing is Unfunded.** It is a debt: it counts against net worth and
+   grows at the borrowing rate until later cash pays it off.
+
+The notes give the month each of these starts, how much is sold, and the largest
+payments in the first short month. Read those first: a projection that runs short sooner
+than you expect often has income that is not scheduled, or a bill counted twice (a card
+payment and the purchases on it, for example). **Explain** on a month lists each sale,
+the tax on it, and each contribution that was paused.
+
+For example, a household has 10,000 in checking and 300,000 invested at 6%. It earns
+4,000 a month, spends 5,000, and invests 500. After ten years:
+
+| | Cash | Investments | Net worth |
+| --- | ---: | ---: | ---: |
+| Not covered | (178,231) | 618,994 | 440,762 |
+| Covered | 0 | 392,625 | 392,625 |
+| Covered, 15% tax on sales | 0 | 366,121 | 366,121 |
+
+Without the cover, the household seems to earn 6% on money it does not have. Covered,
+contributions pause in July 2027 and sales begin in August.
+
+These settings are with the assumptions in Projection, and like them need **Apply**:
+
+- **Pause contributions, then sell** turns the rule on or off. Off, cash goes below
+  zero, as the first row shows.
+- **Minimum cash** (0 at first) is kept while there is anything to sell. An amount such
+  as your emergency target means investments are sold before cash falls below it. When
+  nothing is left to sell, the kept cash pays bills before anything is unfunded.
+- **Tax on investment sales** and **Tax on retirement withdrawals** (0% at first) are
+  the part of each sale that goes in tax. To leave 1,000 after 15% tax, 1,176.48 is
+  sold, and the tax counts as an expense. The notes say so while a rate that matters
+  is 0%. Use your own estimate: BreadSched does not work out gains or tax brackets.
+- **Use retirement accounts from** is the date you can, or want to, begin.
+- **Borrowing rate** (10% at first) is what unfunded bills cost a year.
+
+A saved scenario uses its parent's settings until you change them there, and then keeps
+all of its own; setting them the same as the parent's again goes back to following it.
+Comparing a scenario that covers shortfalls with one that does not compares two
+different rules, so keep them the same unless that is what you want to see.
+
+A scenario's own [retirement drawdown](#retirement-drawdown) happens first, and this
+covers only what it leaves short. The Plan, the Dashboard, and months already over are
+never covered: they show the shortfall itself, so you can see what needs fixing. Older
+BreadSched versions ignore these settings, and drop them if they save the scenario or
+the Base assumptions.
 
 ### Retirement drawdown
 
@@ -2224,7 +2296,8 @@ and across the whole projection, BreadSched shows four bridges
   [loses value over time](#cars-and-household-goods-that-lose-value) adds a
   **Depreciation** line here and in net worth.
 - **Debts**: opening debts, plus principal borrowed less repaid, plus debt
-  interest, equals closing debts.
+  interest, equals closing debts. Bills that are
+  [unfunded](#when-cash-runs-short) are borrowed here, and enter cash to pay them.
 - **Net worth**: opening net worth, plus the planned events net of transfers, plus
   cash interest and investment performance, less debt interest, equals closing net
   worth. A contribution leaves cash and enters investments, and a principal payment

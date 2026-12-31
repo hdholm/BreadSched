@@ -23,6 +23,7 @@ from breadsched.gen.lib import (
     Scenario,
     ScheduledSplit,
     ScheduledTransaction,
+    ShortfallRule,
     Transaction,
 )
 
@@ -175,6 +176,9 @@ class TestPlanAndProjectionCountTheSame:
                 estimate.placeholder = True
                 db.add_scheduled(estimate, txn)
         scenario = Scenario(name="Year", start=date(2027, 1, 1), years=1, assumptions=FLAT)
+        scenario.assumptions = Assumptions.from_dict(FLAT.serialize())
+        # The Plan shows a shortfall; so does a projection that does not cover it.
+        scenario.assumptions.shortfall = ShortfallRule(enabled=False)
         result = projection.project(db, scenario, today=date(2026, 12, 1))
         report = build_activity_report(
             db,

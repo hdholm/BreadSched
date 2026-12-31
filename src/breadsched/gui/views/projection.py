@@ -1,11 +1,10 @@
 """The projection view.
 
-Assumption sliders sit next to the chart and recompute on release, so the effect of
-a change in the return assumption is visible immediately rather than after a
-dialog round trip.  A forecast is an argument about the future, and the fastest way
-to understand one is to push on it.
+Assumption sliders, each with its percentage to type instead, sit next to the chart
+with the rule for months short of cash. Nothing is recalculated or saved until Apply,
+so several controls can be changed for one projection.
 
-Base scenario assumption changes are persisted in the open book. Changes to a selected
+Applied Base scenario assumptions are persisted in the open book. Applied changes to a selected
 saved scenario are persisted with "Save scenario changes". Plan and Projection share
 the same scenario selection so both views describe the same future. A scenario tab
 (``pinned``) keeps the scenario it was opened with, so several futures can stay open
@@ -15,6 +14,7 @@ side by side; it still recalculates when shared Base assumptions change.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from time import monotonic
@@ -24,13 +24,15 @@ from ...api.local import book_server
 from ...gen.engine import projection
 from ...gen.engine.completeness import combine
 from ...gen.engine.projection_result import projection_balances_chart, projection_chart
-from ...gen.lib import Assumptions, Scenario  # noqa: E402
+from ...gen.lib import Money, Rate, Scenario, ShortfallRule  # noqa: E402
 from ...gen.services import (
     SaveScenarioAssumptions,
 )
+from ...gen.services.contracts import ServiceError
+from ...gen.utils.amount_input import parse_user_amount
 from ...gen.utils.cancellation import OperationCancelled
 from ...gen.utils.logs import get_logger  # noqa: E402
-from ...presentation import projection_notes, runway_comparison_text
+from ...presentation import projection_notes, runway_comparison_text, service_error_message
 from ..background import BackgroundJob
 from ..gi_setup import GLib, Gtk
 from ..planning_context import (
@@ -41,8 +43,9 @@ from ..planning_context import (
     selected_scenario_handle,
 )
 from ..remote_book import OpenBook, worker_book
-from ..widgets.bounded import BoundedWindow
+from ..widgets.bounded import BoundedWindow, action_row
 from ..widgets.choice import bounded_dropdown
+from ..widgets.date_entry import attach_date_keys, date_examples, read_date, shown_date
 from ..widgets.model_chart import ModelChartView  # noqa: E402
 from ._base import BaseView  # noqa: E402
 
@@ -59,6 +62,44 @@ _ASSUMPTIONS = [
     ("cash_interest", "Cash interest", 0.0, 0.10, 0.01),
     ("liability_interest", "Liability interest", 0.0, 0.30, 0.0),
 ]
+
+#: The percentages of the rule for months short of cash: name, label, and its help.
+_SHORTFALL_RATES = [
+    (
+        "investment_tax",
+        "Tax on investment sales",
+        "The part of each sale from a taxable account that goes in tax.",
+    ),
+    (
+        "retirement_tax",
+        "Tax on retirement withdrawals",
+        "The part of each withdrawal from a retirement account that goes in tax.",
+    ),
+    (
+        "borrowing_rate",
+        "Borrowing rate on unfunded bills",
+        "The yearly rate charged on bills that neither cash nor investments cover.",
+    ),
+]
+
+
+def _percent_text(rate: Rate) -> str:
+    """``rate`` to type over: at least two decimals, and any more that it has."""
+    percent = rate.decimal * 100
+    places = max(2, -int(percent.normalize().as_tuple().exponent))
+    return f"{percent:.{places}f}%"
+
+
+def _read_percent(entry: Gtk.Entry, label: str) -> Rate:
+    """The percentage typed in ``entry``, with or without its sign."""
+    text = entry.get_text().strip().removesuffix("%").strip()
+    try:
+        percent = Decimal(text)
+        if not Decimal(-100) <= percent <= Decimal(100):
+            raise ValueError
+    except (ValueError, ArithmeticError):
+        raise ValueError(f"{label}: enter a percentage from -100 to 100, such as 6.25.") from None
+    return Rate(percent / 100)
 
 
 #: The assumptions column's width, wide enough for each slider and its percentage.
@@ -92,9 +133,14 @@ class ProjectionView(BaseView):
         )
         self._scenario_name = "Base scenario"
         self._scales: dict[str, Gtk.Scale] = {}
+        #: Each percentage as text, which is what Apply reads; its slider follows it.
+        self._entries: dict[str, Gtk.Entry] = {}
+        #: Whether a control was changed since the projection shown was applied.
+        self._pending = False
         self._comparison: projection.Projection | None = None
         self._result: projection.Projection | None = None
-        self._updating = False
+        # Controls report changes as they are given their first values.
+        self._updating = True
         self._projection_dirty = True
         self._job: BackgroundJob[projection.Projection, projection.ProjectionProgress] | None = None
         self._job_generation = 0
@@ -103,6 +149,7 @@ class ProjectionView(BaseView):
         self._progress_bar: Gtk.ProgressBar | None = None
         self._progress_label: Gtk.Label | None = None
         self._build()
+        self._updating = False
 
     # ------------------------------------------------------------------ layout
 
@@ -211,12 +258,82 @@ class ProjectionView(BaseView):
         years_box.append(self.years_spin)
         box.append(years_box)
 
-        scroller = Gtk.ScrolledWindow(child=box)
+        box.append(Gtk.Separator())
+        self._build_shortfall_controls(box)
+
+        scroller = Gtk.ScrolledWindow(child=box, vexpand=True)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+
+        # Apply stays in view below the controls, however far they are scrolled.
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         # A few sliders need little room: a narrow column, not half the window.
-        scroller.set_size_request(_ASSUMPTIONS_WIDTH, -1)
-        scroller.set_hexpand(False)
-        return scroller
+        column.set_size_request(_ASSUMPTIONS_WIDTH, -1)
+        column.set_hexpand(False)
+        column.append(scroller)
+        foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(foot, f"set_margin_{side}")(12)
+        self.apply_note = Gtk.Label(xalign=0, wrap=True, visible=False)
+        self.apply_note.add_css_class("negative")
+        foot.append(self.apply_note)
+        self.apply_button = Gtk.Button(label="Apply", sensitive=False)
+        self.apply_button.set_tooltip_text("Recalculate the projection with these values.")
+        self.apply_button.connect("clicked", self._on_apply_clicked)
+        foot.append(action_row(primary=self.apply_button))
+        column.append(foot)
+        return column
+
+    def _build_shortfall_controls(self, box: Gtk.Box) -> None:
+        title = Gtk.Label(label="When cash runs short", xalign=0)
+        title.add_css_class("category-title")
+        box.append(title)
+        self.shortfall_check = Gtk.CheckButton(label="Pause contributions, then sell")
+        self.shortfall_check.set_tooltip_text(
+            "In a month without enough cash, skip contributions paid from cash, then sell "
+            "investments. What is still missing shows as Unfunded. Turned off, cash goes "
+            "below zero instead."
+        )
+        self.shortfall_check.connect("toggled", self._on_shortfall_toggled)
+        box.append(self.shortfall_check)
+
+        self.shortfall_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(self.shortfall_box)
+        self.minimum_cash_entry = self._shortfall_entry(
+            "Minimum cash", "Cash is kept at this amount while there is anything to sell."
+        )
+        for name, label, tip in _SHORTFALL_RATES[:2]:
+            self._entries[name] = self._shortfall_entry(label, tip)
+        self.retirement_from_entry = attach_date_keys(
+            self._shortfall_entry(
+                "Use retirement accounts from",
+                "Retirement accounts are not used before this date; blank is never.",
+            )
+        )
+        self.retirement_from_entry.set_placeholder_text("Never")
+        name, label, tip = _SHORTFALL_RATES[2]
+        self._entries[name] = self._shortfall_entry(label, tip)
+
+    def _shortfall_entry(self, label: str, tip: str) -> Gtk.Entry:
+        row = Gtk.Box(spacing=8)
+        caption = Gtk.Label(label=label, xalign=0, wrap=True, hexpand=True)
+        row.append(caption)
+        entry = self._value_entry(label, 11)
+        entry.set_tooltip_text(tip)
+        row.append(entry)
+        self.shortfall_box.append(row)
+        return entry
+
+    def _value_entry(self, label: str, width: int) -> Gtk.Entry:
+        entry = Gtk.Entry(width_chars=width, max_width_chars=width, xalign=1)
+        entry.set_valign(Gtk.Align.CENTER)
+        entry.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        entry.connect("changed", self._on_input_changed)
+        entry.connect("activate", self._on_apply_clicked)
+        return entry
+
+    def _on_shortfall_toggled(self, check: Gtk.CheckButton) -> None:
+        self.shortfall_box.set_sensitive(check.get_active())
+        self._on_input_changed()
 
     def _scale_row(self, key, label, low, high, default) -> Gtk.Box:
         row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -226,13 +343,41 @@ class ProjectionView(BaseView):
 
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, 0.0025)
         scale.set_value(default)
-        scale.set_draw_value(True)
-        scale.set_value_pos(Gtk.PositionType.RIGHT)
-        scale.set_format_value_func(lambda _s, value: f"{value:.2%}")
+        scale.set_draw_value(False)
         scale.set_hexpand(True)
-        scale.connect("value-changed", self._on_input_changed)
+        scale.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        entry = self._value_entry(f"{label} percentage", 7)
+        entry.set_text(f"{default:.2%}")
+        following = False
+
+        def slider_moved(_scale) -> None:
+            nonlocal following
+            if not following:
+                following = True
+                entry.set_text(f"{scale.get_value():.2%}")
+                following = False
+
+        def text_changed(_entry) -> None:
+            nonlocal following
+            if following:
+                return
+            try:
+                rate = _read_percent(entry, label)
+            except ValueError:
+                return  # Still being typed; Apply says what is wrong.
+            # A value past the slider's end is kept as typed; the slider stops there.
+            following = True
+            scale.set_value(float(rate.decimal))
+            following = False
+
+        scale.connect("value-changed", slider_moved)
+        entry.connect("changed", text_changed)
         self._scales[key] = scale
-        row.append(scale)
+        self._entries[key] = entry
+        line = Gtk.Box(spacing=6)
+        line.append(scale)
+        line.append(entry)
+        row.append(line)
         return row
 
     # ------------------------------------------------------------------- model
@@ -241,6 +386,7 @@ class ProjectionView(BaseView):
         """Attach a book and invalidate, but do not project while hidden."""
         self._cancel_projection(invalidate=True, wait=True)
         self._projection_dirty = True
+        self._set_pending(False)
         self._comparison = None
         self._result = None
         self.enable_commands(explain_month=False)
@@ -311,12 +457,26 @@ class ProjectionView(BaseView):
         self._show_save_note(chosen is not None)
 
     def _load_scenario_controls(self) -> None:
-        self.years_spin.set_value(self.scenario.years)
+        """Show the scenario's values, unless changes are waiting for Apply."""
         assumptions = self.scenario.effective_assumptions()
         for key, scale in self._scales.items():
-            scale.set_value(float(getattr(assumptions, key)))
             source = self.scenario.assumption_sources(self.scenario.start)[key]
-            scale.set_tooltip_text(f"Effective value from {source}.")
+            for control in (scale, self._entries[key]):
+                control.set_tooltip_text(f"Effective value from {source}.")
+        if self._pending:
+            return
+        self.years_spin.set_value(self.scenario.years)
+        for key in self._scales:
+            self._entries[key].set_text(_percent_text(getattr(assumptions, key)))
+        rule = assumptions.shortfall
+        self.shortfall_check.set_active(rule.enabled)
+        self.shortfall_box.set_sensitive(rule.enabled)
+        self.minimum_cash_entry.set_text(rule.minimum_cash.format())
+        self.retirement_from_entry.set_text(
+            shown_date(rule.retirement_from) if rule.retirement_from else ""
+        )
+        for name, _label, _tip in _SHORTFALL_RATES:
+            self._entries[name].set_text(_percent_text(getattr(rule, name)))
 
     @property
     def scenario_handle(self) -> str | None:
@@ -349,43 +509,79 @@ class ProjectionView(BaseView):
         A scenario tab keeps its scenario, but still recalculates, since Base
         assumptions changed elsewhere feed every scenario that inherits them.
         """
-        if not self.pinned:
+        if not self.pinned and handle != self._scenario_handle:
             self._scenario_handle = handle
+            self._set_pending(False)
         self._projection_dirty = True
         if self._is_visible():
             self.schedule_refresh()
 
-    def _collect(self) -> Scenario:
-        """Read controls into the selected draft without sharing saved DB objects."""
-        self.scenario.years = int(self.years_spin.get_value())
+    def _read_shortfall(self, current: ShortfallRule) -> ShortfallRule:
+        """The rule the controls show; ``ValueError`` says which value cannot be used."""
+        if not self.shortfall_check.get_active():
+            # Its values are out of reach while it is off, so they keep what they were.
+            return replace(current, enabled=False)
+        try:
+            minimum = Money(parse_user_amount(self.minimum_cash_entry.get_text().strip() or "0"))
+        except (ValueError, ArithmeticError):
+            raise ValueError("Minimum cash: enter an amount, such as 2,000.") from None
+        start = None
+        if self.retirement_from_entry.get_text().strip():
+            try:
+                start = read_date(self.retirement_from_entry)
+            except ValueError:
+                raise ValueError(
+                    f"Use retirement accounts from: enter a date, such as {date_examples()}, "
+                    "or leave it blank."
+                ) from None
         rates = {
-            key: Decimal(str(round(scale.get_value(), 4))) for key, scale in self._scales.items()
+            name: _read_percent(self._entries[name], label)
+            for name, label, _tip in _SHORTFALL_RATES
         }
-        updated = Assumptions(
-            income_growth=rates["income_growth"],
-            expense_inflation=rates["expense_inflation"],
-            investment_return=rates["investment_return"],
-            cash_interest=rates["cash_interest"],
-            liability_interest=rates["liability_interest"],
-            per_account=self.scenario.assumptions.per_account,
+        rule = ShortfallRule(
+            minimum_cash=minimum,
+            investment_tax=rates["investment_tax"],
+            retirement_tax=rates["retirement_tax"],
+            retirement_from=start,
+            borrowing_rate=rates["borrowing_rate"],
         )
-        if self.scenario.inherits_base_assumptions:
-            previous = self.scenario.effective_assumptions()
-            for key in rates:
-                value = getattr(updated, key)
-                if value != getattr(previous, key):
-                    self.scenario.set_assumption_override(key, value)
-        else:
-            self.scenario.assumptions = updated
-        if self.scenario.start is None:
-            self.scenario.start = date.today().replace(day=1)
-        return self.scenario
+        if rule.problems():
+            raise ValueError(
+                service_error_message(ServiceError("assumptions.shortfall.out_of_range"))
+            )
+        return rule
+
+    def _collect(self) -> Scenario:
+        """A detached copy of the scenario with what the controls show.
+
+        Raises ``ValueError``, for people to read, when a control's text cannot be used."""
+        scenario = self.scenario.clone()
+        self._write_controls(scenario)
+        return scenario
+
+    def _write_controls(self, scenario: Scenario) -> None:
+        previous = scenario.effective_assumptions()
+        rates = {
+            key: _read_percent(self._entries[key], label)
+            for key, label, _low, _high, _default in _ASSUMPTIONS
+        }
+        rule = self._read_shortfall(previous.shortfall)
+        scenario.years = int(self.years_spin.get_value())
+        for key, value in rates.items():
+            if not scenario.inherits_base_assumptions:
+                setattr(scenario.assumptions, key, value)
+            elif value != getattr(previous, key):
+                scenario.set_assumption_override(key, value)
+        scenario.set_shortfall(rule)
+        if scenario.start is None:
+            scenario.start = date.today().replace(day=1)
 
     def recompute(self) -> None:
+        """Calculate the scenario as applied; changes not yet applied are left out."""
         if self.db is None:
             return
         self._projection_dirty = False
-        self._calculate(self._collect(), self._render)
+        self._calculate(self.scenario, self._render)
 
     def _calculate(
         self,
@@ -559,7 +755,12 @@ class ProjectionView(BaseView):
                 if (lost := result.total("depreciation"))
                 else []
             ),
-            ("Cash runs out", shortfall.label if shortfall else "Never"),
+            *(
+                [("Unfunded at the end", (-owed).format(parens_negative=True))]
+                if result.rows and (owed := result.rows[-1].unfunded)
+                else []
+            ),
+            (result.runs_out_label, shortfall.label if shortfall else "Never"),
         ]
         self._render_summary(cards, alarm=shortfall is not None)
         first_partial = next(
@@ -645,16 +846,43 @@ class ProjectionView(BaseView):
     # ----------------------------------------------------------------- actions
 
     def _on_input_changed(self, *_args) -> None:
-        if self._updating:
-            return
-        if self._scenario_handle is None:
-            self._collect()
-            if self.db is not None:
-                persist_baseline_assumptions(self.manager, self.db)
-                for saved in self._scenarios:
-                    saved.attach_base_assumptions(self.scenario.assumptions)
-            notify_planning_scenario_changed(self.manager, source=self)
-        self.recompute()
+        if not self._updating:
+            self._set_pending(True)
+
+    def _set_pending(self, pending: bool) -> None:
+        self._pending = pending
+        self.apply_button.set_sensitive(pending)
+        self._refuse("")
+
+    def _refuse(self, problem: str) -> None:
+        """Say by Apply why the controls cannot be used, or clear it."""
+        self.apply_note.set_text(problem)
+        self.apply_note.set_visible(bool(problem))
+
+    def _on_apply_clicked(self, *_args) -> None:
+        if self._pending and self._apply():
+            self.recompute()
+
+    def _apply(self) -> bool:
+        """Take what the controls show as the scenario; False when they cannot be used."""
+        try:
+            applied = self._collect()
+        except ValueError as problem:
+            self._refuse(str(problem))
+            return False
+        self._set_pending(False)
+        if self._scenario_handle is not None:
+            self.scenario = applied
+            return True
+        # Plan and every scenario tab share this Base scenario.
+        self.scenario.years = applied.years
+        self.scenario.assumptions = applied.assumptions
+        if self.db is not None:
+            persist_baseline_assumptions(self.manager, self.db)
+            for saved in self._scenarios:
+                saved.attach_base_assumptions(self.scenario.assumptions)
+        notify_planning_scenario_changed(self.manager, source=self)
+        return True
 
     def _on_scenario_chosen(self, picker, _param) -> None:
         if self._updating or self.db is None:
@@ -668,6 +896,7 @@ class ProjectionView(BaseView):
                 self.schedule_refresh()
                 return
         self._scenario_handle = chosen.handle if chosen is not None else None
+        self._set_pending(False)
         if not self.pinned:
             select_scenario(self.manager, self._scenario_handle, source=self)
         self.scenario = chosen.clone() if chosen is not None else self._baseline
@@ -734,11 +963,15 @@ class ProjectionView(BaseView):
     def _on_save_clicked(self, _button) -> None:
         if self.db is None:
             return
-        scenario = self._collect()
         if self._scenario_handle is not None:
+            # Saving keeps what the controls show, so it applies them first.
+            if self._pending:
+                if not self._apply():
+                    return
+                self.recompute()
             try:
                 book_server(self.db).save_scenario_assumptions(
-                    SaveScenarioAssumptions(scenario, existing_handle=self._scenario_handle)
+                    SaveScenarioAssumptions(self.scenario, existing_handle=self._scenario_handle)
                 )
             except ApiError:
                 # The controls constrain the values; a vanished scenario refreshes.
@@ -747,11 +980,16 @@ class ProjectionView(BaseView):
 
         from ..dialogs.scenario_dialog import SaveScenarioDialog
 
+        # The new scenario follows Base except where the controls differ from it, so
+        # changes can be kept as a scenario without applying them to Base.
         draft = Scenario.derived_from_base(
-            scenario.effective_assumptions(),
-            start=scenario.start,
-            years=scenario.years,
+            self.scenario.effective_assumptions(), start=self.scenario.start
         )
+        try:
+            self._write_controls(draft)
+        except ValueError as problem:
+            self._refuse(str(problem))
+            return
         draft.name = ""
         SaveScenarioDialog(self.get_root(), self.db, draft).present()
 
@@ -770,6 +1008,6 @@ class ProjectionView(BaseView):
             def export(calculated: projection.Projection) -> None:
                 export_projection(calculated, file.get_path())
 
-            self._calculate(self._collect(), export)
+            self._calculate(self.scenario, export)
 
         dialog.save(self.get_root(), None, on_saved)

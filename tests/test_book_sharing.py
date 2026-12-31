@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from breadsched.api import ApiError
 from breadsched.api.connect import open_book_api
 from breadsched.api.discovery import (
     ServerRecord,
@@ -31,7 +32,8 @@ from breadsched.api.http_client import HttpBookClient
 from breadsched.api.local import LocalBookServer
 from breadsched.cli.main import main
 from breadsched.gen.db.sqlite import DbSQLite
-from breadsched.gen.lib import Money
+from breadsched.gen.engine import projection
+from breadsched.gen.lib import Money, Scenario
 from breadsched.gen.sample_book import create_sample_book
 from breadsched.gen.utils.user_paths import runtime_directory
 from breadsched.web.server import serve
@@ -282,3 +284,55 @@ def test_serve_publishes_its_record_until_it_stops(book_path, monkeypatch, capsy
     assert result == [0]
     assert find_server(str(book_path)) is None
     assert "Other BreadSched commands for this book use this server" in capsys.readouterr().out
+
+
+def test_stopping_the_server_waits_for_work_in_progress_and_refuses_later_work(
+    book_path, monkeypatch
+):
+    """The caller closes the book next, so no request may still be reading it."""
+    db = DbSQLite()
+    db.load(str(book_path))
+    httpd = serve(db, host="127.0.0.1", port=0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+    working, finish = threading.Event(), threading.Event()
+    original = projection.project
+
+    def slow(*args, **kwargs):
+        working.set()
+        assert finish.wait(20)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(projection, "project", slow)
+    outcomes = []
+
+    def ask():
+        try:
+            outcomes.append(HttpBookClient(base, httpd.token).project(Scenario(name="Base")))
+        except ApiError as error:
+            outcomes.append(error)
+
+    first = threading.Thread(target=ask)
+    first.start()
+    assert working.wait(20)
+    second = threading.Thread(target=ask)
+    second.start()
+
+    def stop():
+        httpd.shutdown()
+        httpd.server_close()
+
+    stopping = threading.Thread(target=stop)
+    stopping.start()
+    stopping.join(1)
+    assert stopping.is_alive(), "the server stopped while a request was using the book"
+    finish.set()
+    stopping.join(20)
+    assert not stopping.is_alive()
+    db.close()
+    first.join(20)
+    second.join(20)
+    # The one in progress was answered; one still waiting for the book was not begun.
+    assert len(outcomes) == 2
+    [refused] = [item for item in outcomes if isinstance(item, ApiError)]
+    assert refused.status == 503

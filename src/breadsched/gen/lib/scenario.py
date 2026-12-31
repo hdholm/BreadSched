@@ -30,6 +30,7 @@ from .scheduled import (
     ShareValues,
     versions_of,
 )
+from .shortfall import ShortfallRule
 
 __all__ = [
     "ASSUMPTION_FIELDS",
@@ -385,7 +386,10 @@ class Assumptions:
         cash_interest: Rate | Decimal | str = "0.01",
         liability_interest: Rate | Decimal | str = "0.0",
         per_account: Mapping[str, Rate | Decimal | str] | None = None,
+        shortfall: ShortfallRule | None = None,
     ) -> None:
+        #: What the projection does when cash runs short.
+        self.shortfall = shortfall or ShortfallRule()
         self.income_growth = income_growth
         self.expense_inflation = expense_inflation
         self.investment_return = investment_return
@@ -451,6 +455,7 @@ class Assumptions:
             "cash_interest": str(self.cash_interest),
             "liability_interest": str(self.liability_interest),
             "per_account": {k: str(v) for k, v in self.per_account.items()},
+            "shortfall": self.shortfall.serialize(),
         }
 
     @classmethod
@@ -462,6 +467,7 @@ class Assumptions:
             cash_interest=data.get("cash_interest", "0"),
             liability_interest=data.get("liability_interest", "0"),
             per_account=data.get("per_account", {}),
+            shortfall=ShortfallRule.from_dict(data.get("shortfall") or {}),
         )
 
     def __repr__(self) -> str:
@@ -529,6 +535,7 @@ class AssumptionPeriod:
             if self.liability_interest is not None
             else base.liability_interest,
             per_account=per_account,
+            shortfall=base.shortfall,
         )
 
     def serialize(self) -> dict[str, Any]:
@@ -637,6 +644,8 @@ class Scenario(PrimaryObject):
             else (() if inherits_base_assumptions else self.assumptions.per_account)
         )
         self.account_assumption_suppressions = set(account_assumption_suppressions or ())
+        #: Whether this scenario has its own shortfall rule instead of its parent's.
+        self.overrides_shortfall = not inherits_base_assumptions
         self._base_assumptions: Assumptions | None = None
         self._parent_assumption_sources: dict[str, str] = {}
         self._parent_account_assumption_sources: dict[str, str] = {}
@@ -888,7 +897,24 @@ class Scenario(PrimaryObject):
                 current.per_account[handle] = self.assumptions.per_account[handle]
         for handle in self.account_assumption_suppressions:
             current.per_account.pop(handle, None)
+        if self.overrides_shortfall:
+            current.shortfall = self.assumptions.shortfall
         return current
+
+    def set_shortfall(self, rule: ShortfallRule) -> None:
+        """Use ``rule``: as this scenario's own, or as the parent's when it is the same."""
+        self.assumptions.shortfall = rule
+        self.overrides_shortfall = (
+            not self.inherits_base_assumptions
+            or self._base_assumptions is None
+            or rule != self._base_assumptions.shortfall
+        )
+
+    def shortfall_source(self) -> str:
+        """The scenario in the parent chain that set the shortfall rule in force."""
+        if self.overrides_shortfall:
+            return self.name or "Scenario"
+        return self._parent_assumption_sources.get("shortfall", self._parent_name)
 
     def assumption_sources(self, when: date | None = None) -> dict[str, str]:
         """Explain which scenario in the parent chain supplied each effective value."""
@@ -998,6 +1024,8 @@ class Scenario(PrimaryObject):
                 for handle in self.account_assumption_overrides
                 if handle in self.assumptions.per_account
             }
+            if self.overrides_shortfall:
+                serialized_assumptions["shortfall"] = self.assumptions.shortfall.serialize()
         return {
             "name": self.name,
             "description": self.description,
@@ -1058,6 +1086,9 @@ class Scenario(PrimaryObject):
             self.assumption_overrides = set(ASSUMPTION_FIELDS)
             self.account_assumption_overrides = set(self.assumptions.per_account)
             self.account_assumption_suppressions = set()
+        self.overrides_shortfall = not self.inherits_base_assumptions or bool(
+            data.get("assumptions", {}).get("shortfall")
+        )
         unknown = self.assumption_overrides - set(ASSUMPTION_FIELDS)
         if unknown:
             raise ValueError(f"unknown assumption override(s): {', '.join(sorted(unknown))}")

@@ -8,6 +8,22 @@ GitHub releases.
 
 ## Unreleased
 
+- **A projection no longer lets cash fall without end while investments grow.** In a month
+  short of cash, contributions paid from cash pause, then investments are sold (taxable
+  accounts first, retirement accounts only from a date you give), and what is still
+  missing shows as **Unfunded**, a debt that grows at a borrowing rate. The notes say when
+  each starts, when the money runs out, and the largest payments behind it. Set the
+  minimum cash, tax on sales, and borrowing rate, or turn it off, for Base or any scenario.
+  This is on for every projection, so one that ran short before now shows a lower net
+  worth. The Plan and Dashboard still show the shortfall itself. See **When cash runs
+  short** in the User Guide.
+- **Projection waits for Apply.** On the desktop, change any number of assumptions, then
+  choose **Apply** to calculate them together; nothing is recalculated or saved before.
+- **Type a percentage beside its slider**, including one past the slider's end, which the
+  desktop used to cut back to the end.
+- **Stopping `breadsched serve` or `breadsched web` waits for a request in progress**, such as
+  a long projection, before it closes the book. It could crash instead.
+
 ## 2026.12.30.0
 
 The twenty-fifth beta, published as a GitHub pre-release; its Windows installer and

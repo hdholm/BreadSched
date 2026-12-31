@@ -470,6 +470,12 @@ class Handler(BaseHTTPRequestHandler):
         user = self._acting_user()
 
         def as_caller() -> T:
+            stopping = getattr(self.server, "stopping", None)
+            if stopping is not None and stopping.is_set():
+                # Its book is about to be closed (``BreadSchedHTTPServer.server_close``).
+                raise ResourceError(
+                    503, "server.stopping", (), "BreadSched is closing this book; try again later"
+                )
             with local_caller(local), acting_as(role), acting_for(self.users, user):
                 return work()
 
@@ -1254,6 +1260,15 @@ class BreadSchedHTTPServer(ThreadingHTTPServer):
     def shutdown(self) -> None:
         self.stopping.set()
         super().shutdown()
+
+    def server_close(self) -> None:
+        """Release the port, once no request is using a book: the caller closes them
+        next. Work still waiting for a book is refused (``Handler._exclusive``)."""
+        super().server_close()
+        handler: type[Handler] = self.RequestHandlerClass  # type: ignore[assignment]
+        for book in handler.books.values():
+            with book.lock:
+                pass
 
     #: ``HTTPServer`` asks for ``SO_REUSEADDR`` everywhere, but on Windows that lets
     #: another socket bind a port this server already holds and take its

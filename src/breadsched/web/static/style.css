@@ -168,6 +168,8 @@ form.entry label[hidden] { display: none; }
 .scenario-fields label, .assumption-grid label {
   display: flex; flex-direction: column; gap: 3px; color: var(--dim); font-size: 12px;
 }
+.shortfall-rule { border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; margin: 0 0 12px; }
+.shortfall-rule legend { font-weight: 600; padding: 0 4px; }
 .rate-input { display: flex; align-items: center; gap: 6px; }
 .rate-input input { width: 120px; }
 button.destructive { color: var(--bad); }
