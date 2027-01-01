@@ -233,10 +233,41 @@ The service (`_version_errors`) refuses a duplicate date or month, fewer than tw
 legs, an unknown account, a formula that does not read, a `from` version before the
 schedule, a `once` version off the recurrence or on a skipped date, and a version
 that does not balance (exactly for fixed legs; for formulas, on its first
-occurrence). It also refuses a dated version, added or changed, on or before the
-schedule's `last_posted`: entering resumes the day after it, so such a version would
-never take effect (a version kept unchanged stays, as the record of earlier
-occurrences, and a pay change dated then is refused alike). `starting_version` gives the editors' (and `scheduled-versions`') new
+occurrence). A caller that does not confirm changes to entered occurrences (v1's
+`PATCH /schedules/{handle}/versions`, a v1 save without `confirm_entered`, a pay
+change) keeps the older rule: a dated version, added or
+changed, on or before the schedule's `last_posted` is refused
+(`schedule.versions.already_entered`), since entering resumes the day after it (a
+version kept unchanged stays, as the record of earlier occurrences).
+
+The editors sort a schedule's changes by time (`schedule_versions.change_timeline`).
+The first date not yet entered is the day after `last_posted` for a commitment (its
+start, if none was entered) and today for an estimate or a scenario's schedule; the
+next occurrence is the first from then that is not skipped. The **current**
+transaction is the latest `from` version starting on or before that occurrence, else
+the template; a `once` version (even on that occurrence) and a `month` version never
+are. **Future changes** are the later `from` versions, every `month` version, and the
+`once` versions and skipped dates not yet entered; **earlier** changes are the
+superseded `from` versions (and the template, once a version has replaced it; it was in
+force until the day before the first one, `template_until`) and the `once` versions
+and skipped dates already entered. Nothing is discarded: the plan uses earlier
+changes for the dates they covered. A fixed editor cannot show a `from` version with a
+formula in its main form, so such a version stays among the future changes and the
+template is shown (`places_edits` false, `template_shown`).
+
+The editors' main form shows the current transaction (`shown_schedule`), and its save
+carries `ShownCurrent` (the start of the version shown, or none for the template, and
+the template as edited among the earlier changes). The service places the edit
+(`_place_current` → `schedule_versions.place_current`): unchanged, the current
+transaction stays; changed, it is changed in place unless it was already in force for
+an entered occurrence, when it stays as their record and the change becomes a new
+`from` version on the next occurrence. A version shown that is gone is refused
+(`schedule.current.moved`). An editor's save also carries `confirm_entered`: false
+refuses, with `schedule.entered.unconfirmed` (its count and first and last dates), any
+save that redefines an occurrence already entered (`entered_dates_changed`: a changed
+skip, or a changed template or version in force on that date), so the editor warns
+that the plan's figures for those dates change but the transactions entered do not,
+and saves again with true. `starting_version` gives the editors' (and `scheduled-versions`') new
 version: a `from` version as the legs in force the day before, a `month` version as
 every leg `base * 1.0`, a `once` version as that occurrence's amounts.
 

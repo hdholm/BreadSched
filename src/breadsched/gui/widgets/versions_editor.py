@@ -22,8 +22,15 @@ left out by clearing its cells. The versions are read quietly as the user types
 editor's status, with Save unavailable until it reads. Enter on the grid shows that
 version and puts the cursor on the line to correct.
 
+A version's date (or month) can be changed after it is added: **Change date**
+moves the chosen version, keeping its legs, so an earlier change can be extended
+into the future. The schedule editor lists its earlier changes on a second, folded
+editor of this kind without the adder.
+
 The schedule's own validation (each version balancing, its date on the schedule)
-is the book server's; this page reports a version it cannot read.
+is the book server's; this page reports a version it cannot read. A version dated
+on an occurrence already entered is added like any other: saving asks first, since
+it changes the plan's figures for that date (``schedule_dialog``).
 """
 
 from __future__ import annotations
@@ -89,6 +96,7 @@ class VersionsEditor(Gtk.Box):
         on_changed: Callable[..., None],
         draft: Callable[[], ScheduledTransaction | None],
         currency: str | None = None,
+        adding: bool = True,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.db = db
@@ -127,10 +135,25 @@ class VersionsEditor(Gtk.Box):
         add = Gtk.Button(label="Add version")
         add.connect("clicked", lambda *_: self.add_version())
         adder.append(add)
+        self.append(adder)
+        adder.set_visible(adding)
+        # The chosen version's own date or month, which can be changed.
+        chosen = Gtk.Box(spacing=6)
+        self.redate_entry = attach_date_keys(
+            Gtk.Entry(placeholder_text=date_hint(), width_chars=12)
+        )
+        self.redate_entry.update_property([Gtk.AccessibleProperty.LABEL], ["Date of this version"])
+        chosen.append(self.redate_entry)
+        self.redate_month = bounded_dropdown(list(MONTH_NAMES))
+        self.redate_month.update_property([Gtk.AccessibleProperty.LABEL], ["Month of this version"])
+        chosen.append(self.redate_month)
+        self.redate_button = Gtk.Button(label="Change date")
+        self.redate_button.connect("clicked", lambda *_: self.change_date())
+        chosen.append(self.redate_button)
         self.remove_button = Gtk.Button(label="Remove version")
         self.remove_button.connect("clicked", lambda *_: self.remove_selected())
-        adder.append(self.remove_button)
-        self.append(adder)
+        chosen.append(self.remove_button)
+        self.append(chosen)
         self.message = Gtk.Label(xalign=0, wrap=True)
         self.message.add_css_class("negative")
         self.append(self.message)
@@ -207,17 +230,6 @@ class VersionsEditor(Gtk.Box):
             self.message.set_text("There is already a version for that date or month.")
             return None
         schedule = self.draft()
-        entered = getattr(schedule, "last_posted", None)
-        if start is not None and entered is not None and start <= entered:
-            # Entering continues the day after the last occurrence entered, so a
-            # version dated then or before would never take effect.
-            following = schedule.recurrence.next_after(entered) if schedule else None
-            self.message.set_text(
-                f"Occurrences through {shown_date(entered)} are already entered; date "
-                "the version "
-                + (f"{shown_date(following)} or later." if following else "after that.")
-            )
-            return None
         if schedule is None:
             version = ScheduledVersion(kind, [], start=start, month=month)
         else:
@@ -226,20 +238,53 @@ class VersionsEditor(Gtk.Box):
             schedule.versions = self._readable()
             version = starting_version(schedule, kind, start, month)
         self._keep_shown()
+        self._place(version, self.sheet.lines_of(version.splits))
+        return version
+
+    def _place(self, version: ScheduledVersion, lines: list[Line]) -> None:
+        """Put ``version`` (with its typed ``lines``) in date order and choose it."""
         pairs = sorted(
-            [
-                *zip(self.versions, self.lines, strict=True),
-                (version, self.sheet.lines_of(version.splits)),
-            ],
+            [*zip(self.versions, self.lines, strict=True), (version, lines)],
             key=lambda pair: pair[0].sort_key(),
         )
         self.versions = [pair[0] for pair in pairs]
         self.lines = [pair[1] for pair in pairs]
-        self.selected = self.versions.index(version)
+        self.selected = next(index for index, item in enumerate(self.versions) if item is version)
         self.message.set_text("")
         self._render()
         self.on_changed()
-        return version
+
+    def change_date(self) -> ScheduledVersion | None:
+        """Move the chosen version to the date (or month) typed beside **Change
+        date**, keeping its kind and its lines as typed."""
+        if self.selected is None:
+            return None
+        old = self.versions[self.selected]
+        start = month = None
+        if old.kind is VersionKind.MONTH:
+            month = self.redate_month.get_selected() + 1
+        else:
+            try:
+                start = parse_date_text(self.redate_entry.get_text().strip())
+            except ValueError:
+                self.message.set_text("Enter the version's date.")
+                return None
+        if any(
+            item is not old
+            and item.kind is old.kind
+            and item.start == start
+            and item.month == month
+            for item in self.versions
+        ):
+            self.message.set_text("There is already a version for that date or month.")
+            return None
+        self._keep_shown()
+        lines = self.lines[self.selected]
+        del self.versions[self.selected]
+        del self.lines[self.selected]
+        moved = ScheduledVersion(old.kind, old.splits, start=start, month=month)
+        self._place(moved, lines)
+        return moved
 
     def remove_selected(self) -> None:
         if self.selected is None:
@@ -296,7 +341,18 @@ class VersionsEditor(Gtk.Box):
             else:
                 self.sheet.load_lines([])
             self.panel.set_visible(self.selected is not None)
-            self.remove_button.set_sensitive(self.selected is not None)
+            chosen = self.versions[self.selected] if self.selected is not None else None
+            for widget in (self.remove_button, self.redate_button):
+                widget.set_sensitive(chosen is not None)
+            monthly = chosen is not None and chosen.kind is VersionKind.MONTH
+            self.redate_entry.set_visible(chosen is not None and not monthly)
+            self.redate_month.set_visible(monthly)
+            self.redate_button.set_visible(chosen is not None)
+            self.remove_button.set_visible(chosen is not None)
+            if chosen is not None and chosen.start is not None:
+                self.redate_entry.set_text(shown_date(chosen.start))
+            if chosen is not None and chosen.month is not None:
+                self.redate_month.set_selected(chosen.month - 1)
             self.panel.grid.sync(focus=False)
         finally:
             self._loading = False

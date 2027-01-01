@@ -30,9 +30,9 @@ Books written before schema 16 kept four narrower kinds of change, which
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -46,11 +46,17 @@ __all__ = [
     "BASE",
     "BASE_TOTAL",
     "MONTH_NAMES",
+    "ChangeTimeline",
     "ResolvedLeg",
     "ScheduledVersion",
     "VersionKind",
+    "change_timeline",
+    "entered_dates_changed",
+    "entered_through",
     "first_in_month",
     "layered_legs",
+    "place_current",
+    "shown_schedule",
     "starting_version",
     "versions_from_legacy",
 ]
@@ -401,6 +407,234 @@ def starting_version(
         for leg in below
     ]
     return ScheduledVersion(kind, legs, month=month)
+
+
+# ----------------------------------------------------------------- the timeline
+
+
+@dataclass(frozen=True)
+class ChangeTimeline:
+    """A schedule's versions and skipped dates sorted by time, as its editors show
+    them (see :func:`change_timeline`).
+
+    ``since`` is the first date not yet entered, and ``following`` the occurrence
+    the schedule enters next (None when it has none left). ``current`` is the
+    ``from`` version that occurrence takes, or None for the template; ``future``
+    and ``earlier`` hold every other version, and the skipped dates are split the
+    same way. ``template_until`` is the last day the template was in force, when a
+    version has replaced it.
+    """
+
+    since: date
+    following: date | None
+    current: ScheduledVersion | None
+    future: tuple[ScheduledVersion, ...]
+    earlier: tuple[ScheduledVersion, ...]
+    future_skips: tuple[date, ...]
+    earlier_skips: tuple[date, ...]
+    template_until: date | None = None
+    #: Whether an editor shows ``current`` in its main form, where an edit is placed
+    #: by :func:`place_current`. A fixed schedule's main form cannot show a version
+    #: with a formula (``base * 1.03``): that version is then listed among the
+    #: future changes, the main form shows the template, and an edit there changes
+    #: the template in place.
+    places_edits: bool = True
+
+    def template_shown(self) -> ChangeTimeline:
+        """This timeline for an editor whose main form cannot show the current
+        version: that version joins the future changes, and the form shows (and
+        changes in place) the template."""
+        if self.current is None:
+            return replace(self, places_edits=False)
+        return replace(
+            self,
+            current=None,
+            future=tuple(sorted_versions((*self.future, self.current))),
+            template_until=None,
+            places_edits=False,
+        )
+
+
+def entered_through(schedule) -> date | None:
+    """The last occurrence a commitment has entered (None for an estimate, a
+    scenario's schedule, or a commitment not yet entered)."""
+    if getattr(schedule, "placeholder", True):
+        return None
+    return getattr(schedule, "last_posted", None)
+
+
+def change_timeline(schedule, today: date, *, fixed: bool = False) -> ChangeTimeline:
+    """Sort ``schedule``'s versions and skipped dates by time.
+
+    ``schedule`` is a ``ScheduledTransaction`` or ``ScenarioSchedule``. A
+    commitment has entered its occurrences through ``last_posted``; an estimate or
+    a scenario's schedule is never entered, so ``today`` divides it instead.
+
+    * **Current**: the latest ``from`` version starting on or before the next
+      occurrence to enter, else the template. A ``once`` version never is, even on
+      that occurrence, and a month's version never is.
+    * **Future changes**: ``from`` versions starting after that occurrence, every
+      month's version, and ``once`` versions and skipped dates not yet entered.
+    * **Earlier**: ``from`` versions a later one has replaced (and the template,
+      once a version has), and ``once`` versions and skipped dates already entered.
+
+    ``fixed`` is for an editor whose main form takes fixed amounts only
+    (:attr:`ChangeTimeline.places_edits`).
+    """
+    recurrence = schedule.recurrence
+    entered = entered_through(schedule)
+    if not getattr(schedule, "placeholder", True) and hasattr(schedule, "last_posted"):
+        since = entered + timedelta(days=1) if entered is not None else recurrence.start
+    else:
+        since = today
+    skipped = set(schedule.skipped)
+    until = date(min(since.year + 10, 9999), 12, 31)
+    following = next(
+        (when for when in recurrence.occurrences(until, since=since) if when not in skipped),
+        None,
+    )
+    # With no occurrence left, the versions dated before the schedule ran out are
+    # the ones it has used.
+    anchor = following if following is not None else since - timedelta(days=1)
+    dated = [item for item in sorted_versions(schedule.versions) if item.kind is VersionKind.FROM]
+    reached = [item for item in dated if item.start is not None and item.start <= anchor]
+    current = reached[-1] if reached else None
+    future = [item for item in dated if item not in reached]
+    earlier = reached[:-1]
+    places_edits = True
+    if fixed and current is not None and any(split.formula for split in current.splits):
+        future.append(current)
+        current = None
+        places_edits = False
+        reached = []
+    for item in sorted_versions(schedule.versions):
+        if item.kind is VersionKind.MONTH:
+            future.append(item)
+        elif item.kind is VersionKind.ONCE:
+            assert item.start is not None
+            (future if item.start >= since else earlier).append(item)
+    return ChangeTimeline(
+        since=since,
+        following=following,
+        current=current,
+        future=tuple(sorted_versions(future)),
+        earlier=tuple(sorted_versions(earlier)),
+        future_skips=tuple(sorted(when for when in skipped if when >= since)),
+        earlier_skips=tuple(sorted(when for when in skipped if when < since)),
+        template_until=(
+            reached[0].start - timedelta(days=1)
+            if current is not None and reached[0].start is not None
+            else None
+        ),
+        places_edits=places_edits,
+    )
+
+
+def shown_schedule(schedule, timeline: ChangeTimeline):
+    """``schedule`` as an editor's main form shows it: a copy whose legs are the
+    current transaction's and whose versions are every other one (the template is
+    among the earlier changes when a version is current)."""
+    shown = type(schedule).from_dict(schedule.serialize())
+    shown.handle = schedule.handle
+    if timeline.current is not None:
+        shown.splits = timeline.current.copy().splits
+        shown.versions = sorted_versions(
+            item.copy() for item in (*timeline.future, *timeline.earlier)
+        )
+    return shown
+
+
+def _same_legs(one: Sequence[ScheduledSplit], other: Sequence[ScheduledSplit]) -> bool:
+    return [split.serialize() for split in one] == [split.serialize() for split in other]
+
+
+def place_current(
+    schedule,
+    current: ScheduledVersion | None,
+    following: date | None,
+    legs: Sequence[ScheduledSplit],
+    template: Sequence[ScheduledSplit] | None,
+    versions: Sequence[ScheduledVersion],
+) -> tuple[list[ScheduledSplit], list[ScheduledVersion]]:
+    """The template and versions to save when an editor's main form, which showed
+    the current transaction (:func:`change_timeline`), now holds ``legs``.
+
+    ``schedule`` is the schedule as stored, ``current`` the ``from`` version the
+    form showed (None for the template), and ``following`` the next occurrence to
+    enter. ``template`` is the template as edited among the earlier changes when a
+    version was shown (None keeps the stored one), and ``versions`` every other
+    version as edited. Unchanged, the current transaction stays as it is. Changed,
+    it is changed in place unless it has already been entered: then it keeps the
+    entered occurrences' record, and the change is a new version from the next
+    occurrence on.
+    """
+    entered = entered_through(schedule)
+    kept = [item.copy() for item in versions]
+    if current is None:
+        if _same_legs(legs, schedule.splits):
+            return list(schedule.splits), kept
+        if entered is not None and following is not None and schedule.recurrence.start <= entered:
+            kept.append(ScheduledVersion(VersionKind.FROM, list(legs), start=following))
+            return list(schedule.splits), sorted_versions(kept)
+        return list(legs), kept
+    assert current.start is not None
+    if template is None:
+        template = schedule.splits
+    if _same_legs(legs, current.splits):
+        kept.append(current.copy())
+    elif entered is not None and following is not None and current.start <= entered:
+        kept.append(current.copy())
+        kept.append(ScheduledVersion(VersionKind.FROM, list(legs), start=following))
+    else:
+        kept.append(ScheduledVersion(VersionKind.FROM, list(legs), start=current.start))
+    return list(template), sorted_versions(kept)
+
+
+def _layers(schedule) -> Callable[[date], tuple]:
+    """What defines ``schedule``'s occurrence on a date, comparable between two
+    editions of it: whether it is skipped, the template (unless a version in force
+    replaces it without reading it), and each version that applies."""
+    template = tuple(repr(split.serialize()) for split in schedule.splits)
+    versions = [(item, repr(item.serialize())) for item in schedule.versions]
+    skipped = set(schedule.skipped)
+
+    def layers(when: date) -> tuple:
+        if when in skipped:
+            return ("skipped",)
+        applying = [(item, text) for item, text in versions if item.applies(when)]
+        dated = [pair for pair in applying if pair[0].kind is VersionKind.FROM]
+        in_force = max(dated, key=lambda pair: pair[0].start or date.min) if dated else None
+        others = tuple(text for item, text in applying if item.kind is not VersionKind.FROM)
+        if in_force is None:
+            return (template, None, others)
+        reads_below = any(
+            split.formula and (_RELATIVE.search(split.formula) or BASE_TOTAL in split.formula)
+            for split in in_force[0].splits
+        )
+        return (template if reads_below else None, in_force[1], others)
+
+    return layers
+
+
+def entered_dates_changed(stored, edited) -> tuple[date, ...]:
+    """The occurrences ``stored`` has already entered that ``edited`` defines
+    differently: a changed template, version, or skipped date in force on them.
+
+    Both are editions of one ``ScheduledTransaction``. Such a change rewrites the
+    plan's figures for those dates; the transactions entered for them stay as they
+    are.
+    """
+    entered = entered_through(stored)
+    if entered is None:
+        return ()
+    dates = set()
+    for edition in (stored, edited):
+        start = edition.recurrence.start
+        if start <= entered:
+            dates.update(edition.recurrence.occurrences(entered, since=start))
+    dates.update(when for when in (*stored.skipped, *edited.skipped) if when <= entered)
+    before, after = _layers(stored), _layers(edited)
+    return tuple(sorted(when for when in dates if before(when) != after(when)))
 
 
 # ------------------------------------------------------------------ legacy changes

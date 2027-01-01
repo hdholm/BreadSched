@@ -19,6 +19,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from breadsched.gen.db.sqlite import DbSQLite  # noqa: E402
+from breadsched.gen.lib import Money  # noqa: E402
 from breadsched.gen.sample_book import create_sample_book  # noqa: E402
 from breadsched.web.server import serve  # noqa: E402
 
@@ -2436,6 +2437,111 @@ def test_the_schedule_editor_folds_away_what_most_schedules_do_not_need(page, se
     assert legs.count() == 2
     assert legs.first.locator("input[aria-label='Increase']").input_value() == "100.00"
     assert legs.nth(1).locator("input[aria-label='Decrease']").input_value() == "100.00"
+
+
+#: Open the browser's editor on a saved schedule, as its Edit button does.
+_OPEN_SCHEDULE = """async (handle) => { const data = await get("/api/scheduled?days=90");
+  openScheduledEditor(data, data.definitions.find((item) => item.handle === handle)); }"""
+
+
+def _entered_schedule(db):
+    """A $100 monthly commitment from ten months ago, entered through last month:
+    a version from five months ago is current, the template and a one-off three
+    months ago are earlier changes, and a version from three months ahead is to come."""
+    from breadsched.gen.lib import (
+        Money,
+        PeriodType,
+        Recurrence,
+        ScheduledSplit,
+        ScheduledTransaction,
+        ScheduledVersion,
+    )
+    from breadsched.gen.lib.recurrence import add_months
+
+    expense = next(
+        a for a in db.iter_accounts() if a.account_class.value == "expense" and not a.placeholder
+    )
+    bank = next(a for a in db.iter_accounts() if a.atype.value == "BANK" and not a.placeholder)
+    first = date.today().replace(day=1)
+
+    def legs(amount):
+        return [
+            ScheduledSplit(expense.handle, Money(amount)),
+            ScheduledSplit(bank.handle, Money(f"-{amount}")),
+        ]
+
+    bill = ScheduledTransaction(
+        name="Entered bill",
+        recurrence=Recurrence(PeriodType.MONTH, start=add_months(first, -10)),
+        splits=legs("100"),
+    )
+    bill.versions = [
+        ScheduledVersion("from", legs("120"), start=add_months(first, -5)),
+        ScheduledVersion("once", legs("300"), start=add_months(first, -3)),
+        ScheduledVersion("from", legs("130"), start=add_months(first, 3)),
+    ]
+    bill.last_posted = add_months(first, -1)
+    with db.transaction("Entered bill") as txn:
+        db.add_scheduled(bill, txn)
+    return bill, first, add_months
+
+
+def test_the_schedule_editor_shows_the_current_transaction_and_folds_earlier_changes(page, served):
+    """The main form shows the version in force for the next occurrence; the change
+    to come is under Future changes; the template and the entered one-off are under
+    Earlier changes, closed. A new amount starts at the next occurrence, and moving
+    an earlier change asks first."""
+    expect = sync_api.expect
+    db, _httpd = served
+    bill, first, add_months = _entered_schedule(db)
+    _nav(page, "Scheduled")
+    page.evaluate(_OPEN_SCHEDULE, bill.handle)
+    form = page.locator(".detail-dialog form")
+    expect(form.locator("input[name=amount]")).to_have_value("120.00")
+    expect(form.locator(".current-note")).to_contain_text(
+        f"in force from {add_months(first, -5).isoformat()}"
+    )
+    expect(form.locator("summary", has_text="Future changes (1)")).to_be_visible()
+    earlier = form.locator("details.earlier-changes")
+    expect(earlier.locator("summary")).to_have_text("Earlier changes (2)")
+    assert earlier.get_attribute("open") is None
+    earlier.locator("summary").click()
+    expect(earlier.locator("legend", has_text="Original, in force until")).to_be_visible()
+    expect(earlier.locator(".version:not(.template) legend")).to_have_text(
+        [f"On {add_months(first, -3).isoformat()} only"]
+    )
+
+    # A new amount for the current transaction: a version from the next occurrence.
+    form.locator("input[name=amount]").fill("125")
+    asked: list[str] = []
+    page.on("dialog", lambda dialog: (asked.append(dialog.message), dialog.accept()))
+    form.get_by_role("button", name="Save").click()
+    page.locator(".detail-dialog").wait_for(state="detached")
+    assert asked == []
+    saved = db.get_scheduled(bill.handle)
+    assert [version.label() for version in saved.versions] == [
+        f"from {add_months(first, -5).isoformat()}",
+        f"from {first.isoformat()}",
+        f"from {add_months(first, 3).isoformat()}",
+        f"on {add_months(first, -3).isoformat()} only",
+    ]
+    assert saved.legs_at(add_months(first, -1))[0].value == Money("120")
+    assert saved.legs_at(first)[0].value == Money("125")
+
+    # Moving the entered one-off into the future asks first.
+    page.evaluate(_OPEN_SCHEDULE, bill.handle)
+    earlier = page.locator(".detail-dialog form details.earlier-changes")
+    earlier.locator("summary").click()
+    moved = add_months(first, 5).isoformat()
+    # The version it replaced is an earlier change now too; move the one-off.
+    one_off = earlier.get_by_role("group", name=f"On {add_months(first, -3).isoformat()} only")
+    one_off.get_by_label("Date of this version").fill(moved)
+    expect(earlier.locator("legend", has_text=f"On {moved} only")).to_be_visible()
+    page.locator(".detail-dialog form").get_by_role("button", name="Save").click()
+    page.locator(".detail-dialog").wait_for(state="detached")
+    assert len(asked) == 1 and "already entered" in asked[0]
+    once = [v for v in db.get_scheduled(bill.handle).versions if v.kind.value == "once"]
+    assert [v.start.isoformat() for v in once] == [moved]
 
 
 def test_a_schedules_tags_and_notes_are_typed_in_its_editor(page, served):

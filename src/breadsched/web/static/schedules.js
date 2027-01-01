@@ -444,6 +444,7 @@ function openScheduledEditor(data, source) {
       { ...saveBody(), new_version:chosen })).version, changed);
   const skipEditor = occurrenceTimelineEditor(
     "Skip occurrences", source?.skipped || [], false, changed);
+  const earlier = earlierChanges(accounts, source, async () => null, changed);
   const preview = schedulePreviewNode();
   const additionalSplits = planningSplitEditor(
     accounts, source?.additional_splits || [], changed);
@@ -501,6 +502,7 @@ function openScheduledEditor(data, source) {
   form.append(
     field("Name", el("input", { name:"name", value:source?.name || "", required:"required" })),
     field("Kind", select("kind", [["commitment","Commitment"],["estimate","Estimate"]], source?.placeholder ? "estimate" : "commitment")),
+    currentNote(source),
     field("Category / investment account", category), field("Paid from / into", funding),
     field("Amount", el("input", { name:"amount", value:source?.amount || "", inputmode:"decimal", required:"required" })),
     field("Repeats", frequency),
@@ -514,6 +516,7 @@ function openScheduledEditor(data, source) {
       field("Funding memo", el("input", { name:"funding_memo", value:source?.funding_memo || "" })),
       additionalSplits.node),
     changes,
+    source?.handle ? earlier.node : "",
     section("Advanced",
       field("Projection growth", growthPolicy),
       field("Category planning purpose", categoryPlanningFlow),
@@ -537,8 +540,10 @@ function openScheduledEditor(data, source) {
       try { payload.skipped = skipEditor.values(); } catch (_error) {}
       const result = await post("/api/scheduled/occurrences", payload);
       skipEditor.setOptions(result.occurrences);
+      earlier.setOptions(result.occurrences);
     } catch (_error) {
       skipEditor.setOptions([]);
+      earlier.setOptions([]);
     }
     // The schedule a save would store, so every future change counts.
     try {
@@ -585,8 +590,10 @@ function openScheduledEditor(data, source) {
       planning_flow: values.planning_flow || null, amount: values.amount,
       investment_activity: values.investment_activity || null,
       additional_splits: additionalSplits.values(),
-      versions: versions.values(),
-      skipped: skipEditor.values(),
+      // Every change, to come and earlier; the main form's is placed by the server.
+      versions: [...versions.values(), ...earlier.versions()],
+      skipped: [...skipEditor.values(), ...earlier.skipped()],
+      current: shownCurrent(source, earlier),
       frequency: values.frequency, interval: values.interval, start: values.start,
       repeats_after: source?.repeats_after || null,
       end: values.end || null, count: values.count || null, weekend: values.weekend,
@@ -600,7 +607,7 @@ function openScheduledEditor(data, source) {
     event.preventDefault();
     await following;
     try {
-      await post("/api/scheduled/save", saveBody());
+      if (!await saveConfirming("/api/scheduled/save", saveBody())) return;
       backdrop.remove(); say(source?.handle ? "Scheduled transaction updated." : "Scheduled transaction added."); render();
     } catch (error) { say(error.message, "error"); }
   });
@@ -625,6 +632,7 @@ function openFormulaScheduleEditor(source, data) {
   const versions = versionsEditor(accounts, source.versions || [],
     async (chosen) => (await post("/api/scheduled/version-start",
       { ...formulaBody(), new_version:chosen })).version);
+  const earlier = earlierChanges(accounts, source, async () => null);
   // Every leg on the split grid: the loan's formulas and its fixed legs (escrow).
   const legs = legsEditor(accounts, source.legs || []);
   const splits = el("fieldset", {class:"timeline-editor"}, el("legend", {}, "Splits"),
@@ -643,11 +651,13 @@ function openFormulaScheduleEditor(source, data) {
     field("Projection growth", select("growth_policy", [
       ["auto","Automatic from schedule contents"],["none","No growth - fixed nominal amount"],
       ["income","Income growth"],["inflation","Expense inflation"]], source.growth_policy || "auto")),
+    currentNote(source),
     splits,
     field("Variables (name=value; …)", el("input", {name:"variables", value:variableText,
       placeholder:"principal=200000; rate=0.05", spellcheck:"false"})),
     skipped.node,
     versions.node,
+    earlier.node,
     field("Repeats", frequency),
     field("First due", el("input", {name:"start", type:"date", value:source.start,
       required:"required"})),
@@ -668,7 +678,8 @@ function openFormulaScheduleEditor(source, data) {
         count:values.count || null, weekend:values.weekend,
       });
       skipped.setOptions(result.occurrences);
-    } catch (_error) { skipped.setOptions([]); }
+      earlier.setOptions(result.occurrences);
+    } catch (_error) { skipped.setOptions([]); earlier.setOptions([]); }
   };
   [frequency, form.elements.start, form.elements.end, form.elements.count, weekend]
     .forEach((control)=>control.addEventListener("change", refreshOccurrences));
@@ -687,7 +698,9 @@ function openFormulaScheduleEditor(source, data) {
       handle:source.handle, name:values.name, enabled:values.enabled === "true",
       placeholder:values.kind === "estimate", growth_policy:values.growth_policy,
       legs:legs.values("Splits", "a schedule"),
-      variables, skipped:skipped.values(), versions:versions.values(),
+      variables, skipped:[...skipped.values(), ...earlier.skipped()],
+      versions:[...versions.values(), ...earlier.versions()],
+      current:shownCurrent(source, earlier),
       frequency:values.frequency, interval:values.interval, start:values.start,
       end:values.end || null, count:values.count || null, weekend:values.weekend,
       auto:values.posting === "automatic" && values.kind !== "estimate",
@@ -698,7 +711,7 @@ function openFormulaScheduleEditor(source, data) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
-      await post("/api/scheduled/formula-save", formulaBody());
+      if (!await saveConfirming("/api/scheduled/formula-save", formulaBody())) return;
       backdrop.remove(); say("Formula schedule updated."); render();
     } catch (error) { say(error.message, "error"); }
   });

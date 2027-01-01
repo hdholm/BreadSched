@@ -1698,8 +1698,10 @@ class TestItServes:
         _status, refreshed = client.get("/api/scheduled")
         item = next(row for row in refreshed["definitions"] if row["handle"] == handle)
         assert item["name"] == "Internet service"
-        assert Money(item["amount"]) == Money("110.00")
-        # Its six dates are past, so the list shows its last (July's, at 140).
+        # Its six dates are past, so the editor's main form shows the transaction in
+        # force at its end (July's version, at 140), and the list shows July too.
+        assert item["current_start"] == "2026-07-15"
+        assert Money(item["amount"]) == Money("140.00")
         assert Money(item["listed_amount"]) == Money("140.00")
         assert item["placeholder"] is True
         assert item["auto"] is False
@@ -1707,16 +1709,15 @@ class TestItServes:
         assert item["count"] == 6
         assert item["end"] is None
         assert item["weekend"] == "previous"
-        assert item["planning_flow"] == "benefit_funding"
-        assert item["category_memo"] == "service category"
-        assert item["funding_memo"] == "payment account"
-        assert [(row["kind"], row["start"]) for row in item["versions"]] == [
+        # Nothing is to come; everything else is among the earlier changes, the
+        # template (in force until May's version) with its purpose and memos.
+        assert item["versions"] == [] and item["skipped"] == []
+        assert [(row["kind"], row["start"]) for row in item["earlier_versions"]] == [
             ("from", "2026-05-15"),
             ("from", "2026-06-15"),
-            ("from", "2026-07-15"),
             ("once", "2026-04-15"),
         ]
-        assert item["versions"][1]["legs"][0] == {
+        assert item["earlier_versions"][1]["legs"][0] == {
             "account": category["handle"],
             "account_name": category["name"],
             "memo": "",
@@ -1726,6 +1727,13 @@ class TestItServes:
             "planning_flow": None,
             "investment_activity": None,
         }
+        assert item["earlier_skipped"] == ["2026-03-13"]
+        template = item["template"]
+        assert template["until"] == "2026-05-14"
+        assert [(leg["amount"], leg["memo"], leg["planning_flow"]) for leg in template["legs"]] == [
+            ("110.00", "service category", None),
+            ("-110.00", "payment account", "benefit_funding"),
+        ]
         restored = client.database.get_scheduled(handle)
         assert restored is not None
         assert dict(restored.resolved_splits(when=date(2026, 6, 15))) == {
@@ -1733,7 +1741,6 @@ class TestItServes:
             funding["handle"]: Money("-130.00"),
         }
         assert restored.amount(when=date(2026, 4, 15)) == Money("150.00")
-        assert item["skipped"] == ["2026-03-13"]
         _status, plan = client.get("/api/plan?from=2026-01&through=2026-12&period=month")
         benefit = next(row for row in plan["planning_flows"] if row["kind"] == "benefit_funding")
         assert Money(benefit["planned"][1]) == Money("-110.00")

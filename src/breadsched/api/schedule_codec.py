@@ -31,6 +31,7 @@ from ..gen.services import (
     FixedSplitInput,
     FormulaScheduleInput,
     SaveFixedSchedule,
+    ShownCurrent,
     TransactionSplitInput,
 )
 from .contract import to_json
@@ -135,6 +136,22 @@ def _posting_details(item) -> dict[str, Any]:
     }
     if getattr(item, "ledger_splits", None) is not None:
         found["ledger_splits"] = [split_input_json(split) for split in item.ledger_splits]
+    # Whether it may redefine occurrences already entered, and the current
+    # transaction its editor showed (``ShownCurrent``).
+    found["confirm_entered"] = item.confirm_entered
+    current = item.current
+    found["current"] = (
+        None
+        if current is None
+        else {
+            "start": current.start.isoformat() if current.start else None,
+            "template": (
+                None
+                if current.template is None
+                else [split.serialize() for split in current.template]
+            ),
+        }
+    )
     return found
 
 
@@ -154,6 +171,29 @@ def _ledger_splits(data: Mapping[str, Any]) -> tuple[TransactionSplitInput, ...]
     if not isinstance(value, list):
         raise ValueError("ledger_splits must be a list of splits")
     return tuple(split_input_from_json(item) for item in value)
+
+
+def _confirm_entered(data: Mapping[str, Any]) -> bool | None:
+    value = data.get("confirm_entered")
+    if value is not None and not isinstance(value, bool):
+        raise ValueError("confirm_entered must be true, false, or null")
+    return value
+
+
+def _current(data: Mapping[str, Any]) -> ShownCurrent | None:
+    raw = data.get("current")
+    if raw is None:
+        return None
+    raw = _object(raw, "current")
+    start = raw.get("start")
+    try:
+        when = date.fromisoformat(start) if start is not None else None
+    except (TypeError, ValueError):
+        raise ValueError("current.start must be a YYYY-MM-DD date") from None
+    template = None
+    if raw.get("template") is not None:
+        template = _parts(raw, "template", ScheduledSplit.from_dict)
+    return ShownCurrent(start=when, template=template)
 
 
 def _tags(data: Mapping[str, Any]) -> tuple[str, ...] | None:
@@ -288,6 +328,8 @@ def fixed_request_from_json(data: Any) -> SaveFixedSchedule:
             notes=optional_text(item, "notes"),
             tags=_tags(item),
             ledger_splits=_ledger_splits(item),
+            confirm_entered=_confirm_entered(item),
+            current=_current(item),
         ),
         existing_handle=optional_text(outer, "existing_handle"),
         source=_source_from(outer),
@@ -323,4 +365,6 @@ def formula_request_from_json(data: Any) -> FormulaScheduleInput:
         num=optional_text(item, "num"),
         notes=optional_text(item, "notes"),
         tags=_tags(item),
+        confirm_entered=_confirm_entered(item),
+        current=_current(item),
     )

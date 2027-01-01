@@ -13,6 +13,7 @@ cash-flow forecast is actually sensitive to.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import date
 
@@ -30,10 +31,12 @@ from ...gen.lib import (
     evaluate,
     occurrence_preview,
 )
+from ...gen.lib.schedule_versions import change_timeline, shown_schedule
 from ...gen.services import (
     FixedScheduleInput,
     FormulaScheduleInput,
     SaveFixedSchedule,
+    ShownCurrent,
 )
 from .. import hidden_accounts
 from ..gi_setup import Gtk
@@ -64,6 +67,7 @@ def update_schedule_pages(dialog) -> None:
 
     Shared by the schedule and scenario schedule editors, whose fields match.
     """
+    # Earlier changes are folded away and not counted with those to come.
     dialog.pages.set_count(
         FUTURE_CHANGES, len(dialog.versions_editor) + len(dialog.skipped_editor.values())
     )
@@ -105,6 +109,11 @@ class ScheduleDialog(BoundedWindow):
     #: Whether what is edited posts to the ledger: its kind, number, notes, tags,
     #: documents, automatic posting, and days in advance are only for one that does.
     POSTS = True
+    #: Whether a saved schedule's main form shows its current transaction, with the
+    #: changes to come under Future changes and those already entered folded away
+    #: under Earlier changes (``schedule_versions.change_timeline``). A scenario's
+    #: estimate is never entered, and its editor lists every change as before.
+    SHOWS_CURRENT = True
 
     def __init__(
         self,
@@ -139,6 +148,21 @@ class ScheduleDialog(BoundedWindow):
             source is not None
             and read_only_reason is None
             and any(split.formula for split in source.splits)
+        )
+        #: The saved schedule's changes by time, and the schedule as the main form
+        #: shows it (the current transaction's legs); None for a new schedule.
+        self.timeline = (
+            change_timeline(source, date.today(), fixed=not self._formula_mode)
+            if source is not None
+            and self.SHOWS_CURRENT
+            and not self.creating
+            and read_only_reason is None
+            else None
+        )
+        self._shown = (
+            shown_schedule(source, self.timeline)
+            if source is not None and self.timeline is not None
+            else source
         )
         self.set_default_size(760, 640)
         self._load_choices(source)
@@ -296,10 +320,10 @@ class ScheduleDialog(BoundedWindow):
         self.sheet.on_escape = self.close
         if isinstance(self.sheet, VersionSheet):
             self.sheet.NOUN = "schedule"
-            assert self.source is not None
-            self.sheet.load(self.source.splits)
-        elif self.source is not None:
-            self.sheet.schedule_lines(self.source)
+            assert self._shown is not None
+            self.sheet.load(self._shown.splits)
+        elif self._shown is not None:
+            self.sheet.schedule_lines(self._shown)
         self.splits_panel = SplitsPanel(self.sheet, self._validate)
         self.grid = self.splits_panel.grid
         self.detail_toggle = self.splits_panel.detail_toggle
@@ -322,6 +346,96 @@ class ScheduleDialog(BoundedWindow):
             self._validate, "Add skipped occurrence", self._occurrence_options
         )
         changes.add("Skip occurrences", self.skipped_editor)
+        self._build_earlier_changes(changes)
+
+    def _build_earlier_changes(self, changes: FormGrid) -> None:
+        """The changes already entered, folded away: the template once a version
+        replaced it, earlier versions, and earlier skipped dates. Each stays
+        editable; saving a change to one asks first (:meth:`_on_save`)."""
+        self.template_sheet: VersionSheet | None = None
+        self.earlier_editor: VersionsEditor | None = None
+        self.earlier_skipped_editor: DateListEditor | None = None
+        self.earlier_expander: Gtk.Expander | None = None
+        timeline = self.timeline
+        if timeline is None:
+            return
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        entered = getattr(self.source, "last_posted", None)
+        note = Gtk.Label(
+            label=(
+                (f"Occurrences through {shown_date(entered)} are entered. " if entered else "")
+                + "The plan keeps these for the dates they covered. Changing one changes "
+                "the plan's figures for those dates; transactions already entered stay "
+                "as they are."
+            ),
+            xalign=0,
+            wrap=True,
+        )
+        note.add_css_class("dim-label")
+        box.append(note)
+        accounts = book_server(self.db).accounts()
+        if timeline.current is not None:
+            assert self.source is not None
+            until = timeline.template_until
+            box.append(
+                Gtk.Label(
+                    label=(
+                        f"Original, in force until {shown_date(until)}" if until else "Original"
+                    ),
+                    xalign=0,
+                )
+            )
+            self.template_sheet = VersionSheet(self.db, accounts, currency=self._stored_currency())
+            self.template_sheet.NOUN = "schedule"
+            self.template_sheet.load(self.source.splits)
+            box.append(SplitsPanel(self.template_sheet, self._validate))
+        self.earlier_editor = VersionsEditor(
+            self.db,
+            accounts,
+            self._validate,
+            self._versions_draft,
+            currency=self._stored_currency(),
+            adding=False,
+        )
+        self.earlier_editor.set_versions(timeline.earlier)
+        box.append(self.earlier_editor)
+        self.earlier_skipped_editor = DateListEditor(
+            self._validate, "Add skipped occurrence", self._occurrence_options
+        )
+        box.append(self.earlier_skipped_editor)
+        held = (
+            len(timeline.earlier)
+            + len(timeline.earlier_skips)
+            + (1 if timeline.current is not None else 0)
+        )
+        self.earlier_expander = Gtk.Expander(
+            label=f"Earlier changes ({held})" if held else "Earlier changes"
+        )
+        self.earlier_expander.set_child(box)
+        changes.wide(self.earlier_expander)
+
+    def _all_versions(self) -> list | None:
+        """Every version as typed, to come and earlier; None when one cannot be read."""
+        future = self.versions_editor.values()
+        earlier = self.earlier_editor.values() if self.earlier_editor is not None else []
+        if future is None or earlier is None:
+            return None
+        return [*future, *earlier]
+
+    def _shown_current(self) -> ShownCurrent | None:
+        """What the main form showed, for the book server to place an edit of it."""
+        timeline = self.timeline
+        if timeline is None or not timeline.places_edits:
+            return None
+        template = None
+        if self.template_sheet is not None:
+            template = self.template_sheet.legs(quiet=True)
+            if template is None:
+                raise ValueError(f"Original: {self.template_sheet.problem or 'check its legs.'}")
+        return ShownCurrent(
+            start=timeline.current.start if timeline.current is not None else None,
+            template=tuple(template) if template is not None else None,
+        )
 
     def _versions_draft(self) -> ScheduledTransaction | None:
         """The schedule as the form describes it now, for a new version to start
@@ -603,8 +717,14 @@ class ScheduleDialog(BoundedWindow):
         """Populate the editor from the schedule; its splits are on the grid
         already (``_build_splits``)."""
         self._load_basics(source)
-        self.skipped_editor.set_values(source.skipped)
-        self.versions_editor.set_versions(source.versions)
+        if self.timeline is not None:
+            assert self.earlier_skipped_editor is not None
+            self.earlier_skipped_editor.set_values(list(self.timeline.earlier_skips))
+            self.skipped_editor.set_values(list(self.timeline.future_skips))
+            self.versions_editor.set_versions(self.timeline.future)
+        else:
+            self.skipped_editor.set_values(source.skipped)
+            self.versions_editor.set_versions(source.versions)
         if self._repeats_after is not None:
             self._proposed = source.recurrence
 
@@ -684,6 +804,9 @@ class ScheduleDialog(BoundedWindow):
 
     def _recurrence_changed(self, *_args) -> None:
         self.skipped_editor.refresh_date_choices()
+        earlier_skips = getattr(self, "earlier_skipped_editor", None)
+        if earlier_skips is not None:
+            earlier_skips.refresh_date_choices()
         self._validate()
 
     def _stored_currency(self) -> str | None:
@@ -694,7 +817,9 @@ class ScheduleDialog(BoundedWindow):
         return self._stored_currency() or book_server(self.db).transaction_currency()
 
     def _skipped(self, recurrence: Recurrence | None) -> list[date] | None:
-        values = self.skipped_editor.values()
+        values = list(self.skipped_editor.values())
+        if self.earlier_skipped_editor is not None:
+            values += self.earlier_skipped_editor.values()
         if not values:
             return []
         if recurrence is None:
@@ -729,6 +854,10 @@ class ScheduleDialog(BoundedWindow):
             problems.append("check skipped occurrence dates")
         if self.versions_editor.values() is None:
             problems.append(self.versions_editor.problem.rstrip(".").lower())
+        if self.earlier_editor is not None and self.earlier_editor.values() is None:
+            problems.append(self.earlier_editor.problem.rstrip(".").lower())
+        if self.template_sheet is not None and self.template_sheet.legs(quiet=True) is None:
+            problems.append(f"original: {self.template_sheet.problem}".rstrip(".").lower())
         if self._formula_mode:
             if self._formula_variables() is None:
                 problems.append("check formula variables")
@@ -781,7 +910,7 @@ class ScheduleDialog(BoundedWindow):
             raise ValueError(sheet.problem or "Check the legs.")
         return legs
 
-    def _formula_request(self) -> FormulaScheduleInput:
+    def _formula_request(self, confirm_entered: bool | None = None) -> FormulaScheduleInput:
         recurrence = self._recurrence()
         variables = self._formula_variables()
         legs = self._formula_legs()
@@ -798,10 +927,12 @@ class ScheduleDialog(BoundedWindow):
             growth_policy=_GROWTH_POLICIES[self.growth_policy.get_selected()][1],
             skipped=tuple(self._skipped(recurrence) or ()),
             source=self.source,
-            versions=tuple(self.versions_editor.values() or ()),
+            versions=tuple(self._all_versions() or ()),
             advance_days=self.advance_spin.get_value_as_int(),
             remind_days=self.remind_spin.get_value_as_int(),
             **self._posting_details(),
+            current=self._shown_current(),
+            confirm_entered=confirm_entered,
         )
 
     def _posting_details(self) -> dict:
@@ -813,11 +944,11 @@ class ScheduleDialog(BoundedWindow):
             "tags": self.docs.tags(),
         }
 
-    def _fixed_request(self) -> SaveFixedSchedule:
+    def _fixed_request(self, confirm_entered: bool | None = None) -> SaveFixedSchedule:
         """The form as a fixed definition, its splits as typed on the grid;
         ``ValueError`` with the reason when they cannot be saved."""
         return SaveFixedSchedule(
-            self._definition(),
+            dataclasses.replace(self._definition(), confirm_entered=confirm_entered),
             existing_handle=(
                 self.source.handle if self.source is not None and not self.creating else None
             ),
@@ -850,8 +981,9 @@ class ScheduleDialog(BoundedWindow):
             # Signed ledger amounts, as the split grid types them.
             ledger_splits=splits,
             growth_policy=_GROWTH_POLICIES[self.growth_policy.get_selected()][1],
-            versions=tuple(self.versions_editor.values() or ()),
+            versions=tuple(self._all_versions() or ()),
             skipped=tuple(self._skipped(recurrence) or ()),
+            current=self._shown_current(),
             **posting,
         )
 
@@ -864,18 +996,42 @@ class ScheduleDialog(BoundedWindow):
             return book.draft_formula_schedule(self._formula_request())
         return book.draft_fixed_schedule(self._fixed_request())
 
-    def _on_save(self, _button) -> None:
+    def ask_entered(self, detail: str, proceed) -> None:
+        """Ask before a save that redefines occurrences already entered; call
+        ``proceed`` if the person agrees."""
+        alert = Gtk.AlertDialog(
+            message="Change the plan for occurrences already entered?",
+            detail=f"{detail}.",
+            buttons=["Cancel", "Save"],
+            cancel_button=0,
+            default_button=1,
+        )
+
+        def answered(dialog, result) -> None:
+            try:
+                if dialog.choose_finish(result) == 1:
+                    proceed()
+            except Exception:  # noqa: BLE001 - dismissed
+                return
+
+        alert.choose(self, None, answered)
+
+    def _on_save(self, _button, confirm_entered: bool = False) -> None:
         # Through the book server, as the browser saves (#359).
         book = book_server(self.db)
+        confirm = confirm_entered if self.timeline is not None else None
         try:
             if self._formula_mode and self.source is not None:
-                book.save_formula_schedule(self._formula_request())
+                book.save_formula_schedule(self._formula_request(confirm))
             else:
-                book.save_fixed_schedule(self._fixed_request())
+                book.save_fixed_schedule(self._fixed_request(confirm))
         except ValueError as error:
             self.status.set_text(str(error))
             return
         except ApiError as error:
+            if error.code == "schedule.entered.unconfirmed":
+                self.ask_entered(str(error), lambda: self._on_save(None, True))
+                return
             messages = {
                 "schedule.versions.unbalanced": (
                     "A version does not balance on its first occurrence; check its legs."

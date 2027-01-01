@@ -36,6 +36,7 @@ class ScenarioScheduleDialog(ScheduleDialog):
     """Create a scenario estimate or replace one baseline schedule."""
 
     POSTS = False
+    SHOWS_CURRENT = False
 
     def __init__(
         self,
@@ -130,7 +131,9 @@ class ScenarioScheduleDialog(ScheduleDialog):
             return self.book.draft_formula_scenario_schedule(self._formula_request())
         return self.book.draft_fixed_scenario_schedule(self._fixed_request())
 
-    def _on_save(self, _button) -> None:
+    def _on_save(self, _button, confirm_entered: bool = False) -> None:
+        # A scenario's estimate is never entered, so nothing is asked.
+        del confirm_entered
         try:
             if self._formula_mode:
                 self.book.save_formula_scenario_schedule(self._formula_request())

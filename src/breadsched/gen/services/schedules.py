@@ -15,7 +15,15 @@ from ..lib.formula import FormulaError, evaluate
 from ..lib.money import Money
 from ..lib.recurrence import Recurrence
 from ..lib.scenario import Scenario, ScenarioSchedule, item_key
-from ..lib.schedule_versions import BASE, BASE_TOTAL, ScheduledVersion, VersionKind
+from ..lib.schedule_versions import (
+    BASE,
+    BASE_TOTAL,
+    ScheduledVersion,
+    VersionKind,
+    change_timeline,
+    entered_dates_changed,
+    place_current,
+)
 from ..lib.scheduled import (
     SHARE_NAMES,
     ScheduledSplit,
@@ -81,6 +89,20 @@ class FixedSplitInput:
 
 
 @dataclass(frozen=True, slots=True)
+class ShownCurrent:
+    """An editor's main form showed a schedule's current transaction
+    (``schedule_versions.change_timeline``) rather than its template: the legs it
+    gives are that transaction's, and its ``versions`` leave the shown one out. The
+    service places the edit (``schedule_versions.place_current``)."""
+
+    #: The start of the ``from`` version shown; None when the template was shown.
+    start: date | None = None
+    #: The template's legs as edited among the earlier changes, when a version was
+    #: shown; None keeps the stored template.
+    template: tuple[ScheduledSplit, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FixedScheduleInput:
     """All typed fields from which the service constructs a fixed definition."""
 
@@ -119,6 +141,14 @@ class FixedScheduleInput:
     #: (each with its memo, planning purpose, and investment activity). Given, they
     #: are the schedule's splits, and the two-sided fields above are not read.
     ledger_splits: tuple[TransactionSplitInput, ...] | None = None
+    #: Whether saving may redefine occurrences already entered (changing the plan's
+    #: figures for them; the transactions entered stay as they are). False refuses
+    #: such a save with ``schedule.entered.unconfirmed`` so an editor can warn and
+    #: save again with True; None keeps the older rule, which refuses only a
+    #: version added or changed on an entered date.
+    confirm_entered: bool | None = None
+    #: Set when the editor's main form showed the current transaction.
+    current: ShownCurrent | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +193,14 @@ class FormulaScheduleInput:
     num: str | None = None
     notes: str | None = None
     tags: tuple[str, ...] | None = None
+    #: Whether saving may redefine occurrences already entered (changing the plan's
+    #: figures for them; the transactions entered stay as they are). False refuses
+    #: such a save with ``schedule.entered.unconfirmed`` so an editor can warn and
+    #: save again with True; None keeps the older rule, which refuses only a
+    #: version added or changed on an entered date.
+    confirm_entered: bool | None = None
+    #: Set when the editor's main form showed the current transaction.
+    current: ShownCurrent | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -364,6 +402,10 @@ def build_fixed_schedule(
     candidate.placeholder = definition.placeholder
     candidate.growth_policy = definition.growth_policy
     candidate.versions = [version.copy() for version in definition.versions]
+    if definition.current is not None and existing is not None:
+        placed = _place_current(db, existing, definition.current, candidate)
+        if placed:
+            return ServiceResult.failure(*placed)
     candidate.skipped = list(definition.skipped)
     if definition.advance_days is not None:
         candidate.advance_days = definition.advance_days
@@ -374,6 +416,51 @@ def build_fixed_schedule(
     _commitment_keeps_no_evidence(candidate)
     _apply_posting_details(candidate, definition)
     return ServiceResult.success(candidate)
+
+
+def _place_current(
+    db: DbSQLite,
+    existing: ScheduledTransaction,
+    shown: ShownCurrent,
+    candidate: ScheduledTransaction,
+) -> list[ServiceError]:
+    """Place the edit of the current transaction an editor showed: ``candidate``'s
+    legs are that transaction's as edited, and its versions every other version.
+    Its template and versions become what :func:`place_current` makes of them."""
+    current = None
+    if shown.start is not None:
+        current = next(
+            (
+                item
+                for item in existing.versions
+                if item.kind is VersionKind.FROM and item.start == shown.start
+            ),
+            None,
+        )
+        if current is None:
+            return [ServiceError("schedule.current.moved", ("current",))]
+    if shown.template is not None:
+        errors = []
+        for index, split in enumerate(shown.template):
+            if db.get_account(split.account) is None:
+                errors.append(
+                    ServiceError(
+                        "schedule.account.not_found", (f"current.template.{index}.account",)
+                    )
+                )
+        if len(shown.template) < 2:
+            errors.append(ServiceError("schedule.splits.too_few", ("current.template",)))
+        elif all(not split.formula for split in shown.template) and sum(
+            (split.amount or Money(0) for split in shown.template), Money(0)
+        ):
+            errors.append(ServiceError("schedule.splits.unbalanced", ("current.template",)))
+        if errors:
+            return errors
+    following = change_timeline(existing, date.today()).following
+    candidate.splits, candidate.versions = place_current(
+        existing, current, following, candidate.splits, shown.template, candidate.versions
+    )
+    return []
 
 
 def _commitment_keeps_no_evidence(candidate: ScheduledTransaction) -> None:
@@ -501,6 +588,16 @@ def build_formula_schedule(
     candidate.skipped = list(request.skipped)
     if request.versions is not None:
         candidate.versions = [version.copy() for version in request.versions]
+    if request.current is not None:
+        if request.current.template is not None:
+            template = _formula_legs(
+                db, request.current.template, variables, request.recurrence, existing
+            )
+            if template.value is None:
+                return ServiceResult.failure(*template.errors)
+        placed = _place_current(db, existing, request.current, candidate)
+        if placed:
+            return ServiceResult.failure(*placed)
     if request.advance_days is not None:
         candidate.advance_days = request.advance_days
     if request.remind_days is not None:
@@ -516,7 +613,12 @@ def save_formula_schedule(
     built = build_formula_schedule(db, request)
     if built.value is None:
         return ServiceResult.failure(*built.errors)
-    return save_schedule(db, SaveSchedule(built.value, request.existing_handle), legs_checked=True)
+    return save_schedule(
+        db,
+        SaveSchedule(built.value, request.existing_handle),
+        legs_checked=True,
+        confirm_entered=request.confirm_entered,
+    )
 
 
 def build_formula_scenario_schedule(
@@ -592,7 +694,11 @@ def save_fixed_schedule(
     built = build_fixed_schedule(db, request)
     if built.value is None:
         return ServiceResult.failure(*built.errors)
-    return save_schedule(db, SaveSchedule(built.value, request.existing_handle))
+    return save_schedule(
+        db,
+        SaveSchedule(built.value, request.existing_handle),
+        confirm_entered=request.definition.confirm_entered,
+    )
 
 
 def build_fixed_scenario_schedule(
@@ -703,10 +809,12 @@ def _candidate_errors(
     existing: ScheduledTransaction | ScenarioSchedule | None,
     *,
     legs_checked: bool = False,
+    confirm_entered: bool | None = None,
 ) -> list[ServiceError]:
     """Why ``candidate`` cannot replace ``existing``. A formula schedule's legs
     stay as they are unless ``legs_checked``: the formula editor's save checked
-    them (``_formula_legs``), every leg typed as a register's splits are."""
+    them (``_formula_legs``), every leg typed as a register's splits are.
+    ``confirm_entered`` is as :class:`FixedScheduleInput` takes it."""
     errors: list[ServiceError] = []
     if share_prices.uses_share_names(candidate.splits, candidate.versions):
         # ``price`` and ``shares`` name one security: exactly one leg holds one.
@@ -737,7 +845,21 @@ def _candidate_errors(
     unique_dates(candidate.skipped, "schedule.skipped.duplicate", "skipped")
     if any(not _on_recurrence(recurrence, when) for when in candidate.skipped):
         errors.append(ServiceError("schedule.skipped.not_occurrence", ("skipped",)))
-    errors.extend(_version_errors(db, candidate, existing))
+    errors.extend(_version_errors(db, candidate, existing, legacy=confirm_entered is None))
+    if confirm_entered is False and isinstance(existing, ScheduledTransaction):
+        changed = entered_dates_changed(existing, candidate)
+        if changed:
+            errors.append(
+                ServiceError(
+                    "schedule.entered.unconfirmed",
+                    ("versions",),
+                    details=(
+                        ("count", str(len(changed))),
+                        ("first", changed[0].isoformat()),
+                        ("last", changed[-1].isoformat()),
+                    ),
+                )
+            )
 
     if isinstance(existing, ScheduledTransaction):
         editability = schedule_engine.schedule_editability(db, existing)
@@ -792,16 +914,19 @@ def _version_errors(
     db: DbSQLite,
     candidate: ScheduledTransaction | ScenarioSchedule,
     existing: ScheduledTransaction | ScenarioSchedule | None = None,
+    *,
+    legacy: bool = True,
 ) -> list[ServiceError]:
     """Each version names one date or month once, has at least two legs in existing
     accounts, reads its formulas, and balances (its fixed legs exactly; with
     formulas, on its first occurrence). A ``from`` version starts on or after the
     schedule; a ``once`` version and a skip are on occurrences, never the same one.
 
-    A dated version added or changed must also be dated after the last occurrence
-    already entered: entering continues the day after it, so a change on or before
-    that date would never take effect. A version kept unchanged from before stays,
-    since it records what earlier occurrences were.
+    Under the ``legacy`` rule (a caller that does not confirm changes to entered
+    occurrences), a dated version added or changed must also be dated after the
+    last occurrence already entered: entering continues the day after it, so such a
+    change would only rewrite the plan's record of those occurrences. A version
+    kept unchanged from before stays, since it records what they were.
     """
     errors: list[ServiceError] = []
     recurrence = candidate.recurrence
@@ -839,7 +964,8 @@ def _version_errors(
                     ServiceError("schedule.occurrence_conflict", ("skipped", f"{path}.start"))
                 )
         if (
-            entered_through is not None
+            legacy
+            and entered_through is not None
             and version.start is not None
             and version.start <= entered_through
             and version not in kept
@@ -890,17 +1016,24 @@ def new_schedule_errors(db: DbSQLite, candidate: ScheduledTransaction) -> list[S
 
 
 def save_schedule(
-    db: DbSQLite, request: SaveSchedule, *, legs_checked: bool = False
+    db: DbSQLite,
+    request: SaveSchedule,
+    *,
+    legs_checked: bool = False,
+    confirm_entered: bool | None = None,
 ) -> ServiceResult[SavedSchedule]:
     """Validate and atomically create or replace one baseline schedule;
-    ``legs_checked`` as :func:`_candidate_errors` takes it."""
+    ``legs_checked`` and ``confirm_entered`` as :func:`_candidate_errors` takes
+    them."""
     candidate = ScheduledTransaction.from_dict(request.schedule.serialize())
     existing = db.get_scheduled(request.existing_handle) if request.existing_handle else None
     if request.existing_handle and existing is None:
         return ServiceResult.failure(ServiceError("schedule.not_found", ("handle",)))
     if existing is not None and candidate.handle != existing.handle:
         return ServiceResult.failure(ServiceError("schedule.identity.changed", ("handle",)))
-    errors = _candidate_errors(db, candidate, existing, legs_checked=legs_checked)
+    errors = _candidate_errors(
+        db, candidate, existing, legs_checked=legs_checked, confirm_entered=confirm_entered
+    )
     errors.extend(_advance_errors(candidate))
     # Tags are tidied and spelled as the book already spells them, as a
     # transaction's are.

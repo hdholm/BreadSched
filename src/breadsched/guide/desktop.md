@@ -887,10 +887,21 @@ amount there may be a formula such as `base * 1.2` (see
 [Versions of a scheduled transaction](../USER_GUIDE.md#versions-of-a-scheduled-transaction)).
 To add one, choose its kind (**From a date on**, **On one date only**, or **Every
 year in a month**), its date or month, and **Add version**: it starts as the
-schedule then is, a month's as every leg `base * 1.0`. A date on or before the
-last occurrence already entered is refused there, naming the next occurrence.
-**Remove version** removes
-the chosen one. To leave a leg out, clear its cells, in any order. An account cell
+schedule then is, a month's as every leg `base * 1.0`. To move the chosen version,
+type its new date (or choose its month) beside **Change date**; **Remove version**
+removes it.
+
+A saved schedule's grid shows its current transaction, the one its next occurrence
+will take, and **Future changes** lists (and its tab counts) only the changes to come.
+The closed **Earlier changes** at the foot of that tab holds those already entered:
+the schedule's original legs ("Original, in force until ...") once a version
+replaced them, the versions a later one replaced, and the one-date versions and
+skipped dates already past (see
+[Versions of a scheduled transaction](../USER_GUIDE.md#versions-of-a-scheduled-transaction)).
+A new amount on the grid starts at the next occurrence when the transaction was
+already in force for one entered. A save that changes an occurrence already entered
+(a version dated then, or an earlier change edited, moved, or removed) asks first,
+since it changes the plan's figures for those dates and not the transactions entered. To leave a leg out, clear its cells, in any order. An account cell
 takes an account that exists, or none, as in the register; an amount that does not
 work out yet can be left and corrected later, and you can choose another version
 meanwhile, which keeps what you typed. Until every version reads (each leg with an
