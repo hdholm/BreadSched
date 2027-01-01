@@ -2287,7 +2287,11 @@ class TestItServes:
             },
         )
         assert status == 200
-        assert payload["label"].endswith("2026")
+        # The projection starts this month; month_index 11 is eleven months on.
+        from breadsched.gen.lib.recurrence import add_months
+
+        eleventh = add_months(date.today().replace(day=1), 11)
+        assert payload["label"].endswith(str(eleventh.year))
         assert set(payload["cash"]) == {"opening", "flow", "interest", "closing"}
         assert "accounts" in payload["holdings"]
         assert "accounts" in payload["liabilities"]
@@ -2634,7 +2638,8 @@ class TestPlanApi:
         assert Money(rent_rolled["periods"][0]["carry_in"]) == Money(0)
 
     def test_the_endpoint_answers_with_derived_categories(self, client):
-        status, payload = client.get("/api/plan")
+        # The fixture's data is in 2026; the Plan opens on the current year by default.
+        status, payload = client.get("/api/plan?from=2026-01&through=2027-12")
         assert status == 200
         assert set(payload) == {
             "controls",
@@ -2859,7 +2864,9 @@ class TestPlanApi:
 
     def test_plan_compares_category_flows_with_a_saved_scenario(self, client):
         _status, scenario = client.post("/api/scenario/duplicate", {"handle": None})
-        query = urllib.parse.urlencode({"compare": scenario["handle"]})
+        query = urllib.parse.urlencode(
+            {"compare": scenario["handle"], "from": "2026-01", "through": "2027-12"}
+        )
         _status, payload = client.get(f"/api/plan?{query}")
 
         comparison = payload["comparison"]
@@ -4937,7 +4944,9 @@ class TestDashboardApi:
         # Dashboard keeps listing it, as closed, to tell claims apart (#366).
         _status, board = client.get("/api/fsa/dashboard")
         listed = {claim["handle"]: claim for claim in board["claims"]}
-        if listed[handle]["open_year"]:
+        # The claim is dated 2026, so once that benefit year has closed the
+        # Dashboard no longer lists it.
+        if handle in listed and listed[handle]["open_year"]:
             assert listed[handle]["status"] == "Closed"
         client.post("/api/fsa/claim/reopen", {"handle": handle, "note": "Oops"})
         _payload, row = claim_row()

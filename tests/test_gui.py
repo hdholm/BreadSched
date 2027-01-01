@@ -6170,6 +6170,17 @@ class TestNavigationHighlight:
         assert self._active(window) == ["plan"]
 
 
+def _show_fixture_year(view) -> None:
+    """Show the Plan from January 2026, the fixture book's data, through the next
+    December: a Plan opens on the current year, which has none once 2026 is past."""
+    view.start_year.set_value(2026)
+    view.start_month.set_selected(0)
+    view.end_year.set_value(2027)
+    view.end_month.set_selected(11)
+    view._on_apply(None)
+    view.refresh()
+
+
 def _plan_texts(view) -> list[str]:
     """Every label of the Plan's table: its fixed headings, then its rows."""
     from breadsched.gui.gi_setup import Gtk
@@ -6248,6 +6259,7 @@ class TestDerivedPlanView:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
+        _show_fixture_year(view)
         dialog = ExpenseExplorerDialog(
             window,
             app.db,
@@ -6590,6 +6602,7 @@ class TestDerivedPlanView:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
+        _show_fixture_year(view)
         labels = _plan_texts(view)
 
         assert "Total" in labels
@@ -6610,6 +6623,7 @@ class TestDerivedPlanView:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
+        _show_fixture_year(view)
         width = len(view._report.activity.periods) + 2
         sections = [
             widget

@@ -815,6 +815,13 @@ def test_dashboard_explains_a_net_worth_change_and_downloads_it(page):
 def test_expense_explorer_shows_spending_over_time_and_selects_a_period(page):
     page.wait_for_selector("text=Pending bills")
     _nav(page, "Plan")
+    # The sample book's spending is in the months before today; early in January the
+    # Plan's default (this year) has none yet, so the Plan starts at its first month.
+    start = page.locator("input[name=from]")
+    first = start.get_attribute("min")
+    start.fill(first)
+    page.get_by_role("button", name="Apply", exact=True).click()
+    page.wait_for_selector(f"text=Showing {first}")
     # The Expense Explorer is a report: the Plan's button opens it under Reports.
     page.get_by_role("button", name="Expense Explorer…", exact=True).click()
     page.wait_for_function("() => document.body.dataset.view === 'Reports'")
