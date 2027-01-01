@@ -59,6 +59,26 @@ def pytest_configure(config):
         start_private_display()
 
 
+def pytest_runtest_logreport(report):
+    """Keep the failure of a test the mutation check runs.
+
+    mutmut runs each mutant's tests in a worker whose output it discards, so without
+    this nothing says which test killed a mutant, or why. When
+    ``scripts/check_mutation_baseline.py`` names a folder in
+    ``BREADSCHED_MUTATION_FAILURES``, each failing test phase appends its test id and
+    traceback to a file named after the mutant under test (``no-mutant`` outside
+    one); otherwise this does nothing.
+    """
+    folder = os.environ.get("BREADSCHED_MUTATION_FAILURES")
+    if not folder or not report.failed:
+        return
+    mutant = os.environ.get("MUTANT_UNDER_TEST") or "no-mutant"
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f"{mutant}.log"), "a", encoding="utf-8") as log:
+        log.write(f"== {report.nodeid} failed in {report.when} (process {os.getpid()})\n")
+        log.write(report.longreprtext[-8000:] + "\n")
+
+
 @pytest.fixture(autouse=True)
 def isolate_user_directory(tmp_path_factory):
     """Keep the book host's users, this account's device token, and the host and

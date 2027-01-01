@@ -24,6 +24,10 @@ the same counts:
 | Survived | 5 |
 | No tests, skipped, suspicious, timeout, segfault | 0 |
 
+Later additions to `currency.py` (such as `fraction_places`) brought the run, as of
+2027.1.1.0, to 135 generated and 130 killed; every added mutant is killed, and the
+same five survive. The ratchet below still compares against the measured 125/129.
+
 The `reporting_fraction__mutmut_2` survivor changes
 `commodity_fraction(db, reporting_currency_handle(db))` to
 `commodity_fraction(db, None)`. Both select `book_currency(db)` and return its
@@ -42,3 +46,23 @@ the timeout includes installation and CI variability. When the two selected sour
 files or tests change, rerun and review the survivors before deliberately raising
 the threshold. Expand the source selection in a separate measured change rather
 than slowing the normal cross-platform matrix.
+
+## Tracing an unexpected result
+
+mutmut runs each mutant's tests in a worker whose output it discards, so a failing
+gate used to say only which mutant was unexpected. The check now sets
+`BREADSCHED_MUTATION_FAILURES`, and a hook in `tests/conftest.py` records each failing
+test's id and traceback under the mutant being run. When a mutant's status is not the
+expected one (the equivalent mutant killed, or any incomplete status), the check
+prints, before it fails:
+
+- the mutant's status, mutmut exit code, and duration;
+- the failure recorded while mutmut ran it, naming the test that killed it;
+- a replay of its mapped tests in full, with the mutation and without it, which shows
+  whether the failure reproduces and whether it needs the mutation at all.
+
+Every run also writes a report to `MUTATION_REPORT_DIR` (`build/mutation-report`
+locally): mutmut's statistics, each mutant's status and exit code (`mutants.txt`),
+the recorded failures, and the explanation of any unexpected mutant. CI uploads it as
+the `mutation-report` artifact even when the gate passes, so a failing run can be
+compared with a passing one.

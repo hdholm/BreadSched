@@ -209,7 +209,9 @@ The Linux-only bounded mutation gate covers reporting currency selection and
 commodity-tagged Amount behavior. Install `mutmut==3.8.1` in the development
 environment and run `python scripts/check_mutation_baseline.py` to reproduce the
 fresh measured baseline. The script creates its own temporary checkout to avoid
-reusing mutation cache. Review survivors and update the documented exemption and
+reusing mutation cache. When a mutant's result is unexpected, it prints the test that
+killed it and a replay of its tests, and it leaves a report in `build/mutation-report`
+(CI keeps it as the `mutation-report` artifact); see `docs/quality/mutation-baseline.md`. Review survivors and update the documented exemption and
 ratchet only after a deliberate measurement, not merely to make a failing gate pass.
 
 ## Issues and security reports
