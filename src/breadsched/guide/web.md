@@ -432,8 +432,17 @@ an amount may be a formula such as `base * 1.2` (see
 **Add leg** and **Remove leg** change its legs and **Remove version** removes it. To
 add a version, choose **From a date on**, **On one date only**, or **Every year in a
 month**, its date or month, and **Add version**: it starts as the schedule then is, a
-month's as every leg `base * 1.0`. Saving refuses a version dated on or before the
-last occurrence already entered, which would never take effect. A schedule with
+month's as every leg `base * 1.0`. Each version has its own date (or month) control,
+which moves it. A saved schedule's form shows its current transaction (a note says
+from when), Future changes holds only the changes to come, and a closed **Earlier
+changes** section holds those already entered, with the schedule's original legs
+("Original, in force until ...") once a version replaced them (see
+[Versions of a scheduled transaction](../USER_GUIDE.md#versions-of-a-scheduled-transaction)).
+A new amount in the form starts at the next occurrence when the transaction was
+already in force for one entered. A save that changes an occurrence already entered
+(a version dated then, or an earlier change edited, moved, or removed) asks first,
+since it changes the plan's figures for those dates and not the transactions entered.
+A schedule with
 formula legs (a loan payment) opens with **Edit…** too: its **Splits** are the same
 grid of legs, each formula in an amount column and the rest fixed amounts, such as
 escrow, with **Add leg** and **Remove leg**, beside its variables and the same versions

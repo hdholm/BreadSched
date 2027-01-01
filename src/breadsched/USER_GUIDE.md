@@ -1343,10 +1343,11 @@ There are three kinds:
   heating bill that is higher every January.
 - **On one date only**: that single occurrence.
 
-A dated version must start after the last occurrence already entered. Entering
-continues from the next occurrence, so a version dated on or before an occurrence
-already entered would never take effect, and it is refused: date it on the next
-occurrence or later. Versions saved before then stay as they are.
+Entering continues from the next occurrence, so a version dated on or before an
+occurrence already entered never changes what is posted; it only changes the plan's
+record of that date. The schedule editors ask before saving one (see below); the
+book API refuses it unless the request confirms it: date it on the next occurrence or
+later. Versions saved before then stay as they are.
 
 Versions are layered. An occurrence starts as the schedule's own splits; the latest
 dated version in force replaces them; that month's version, if any, applies on top;
@@ -1388,6 +1389,24 @@ version names its date or month once, a dated version starts on or after the
 schedule, and a one-date version is on an occurrence that is not also skipped. Edit
 versions in the schedule editors' **Future changes** ([desktop](guide/desktop.md#scheduled-activity),
 [browser](guide/web.md#scheduled-activity)).
+
+A saved schedule's editor sorts its changes by time. Its main form shows the
+**current** transaction: the one the next occurrence to enter will take (the latest
+version from a date on or before it, or else the schedule's own legs). A one-date
+version or a month's version is never the current one, even on the next occurrence;
+it is listed as a change. **Future changes** holds the changes still to come, and
+**Earlier changes**, folded away and not counted, holds those already entered: the
+versions a later one replaced (and the original legs, "in force until" the day before
+the first version), and the one-date versions and skipped dates already past. BreadSched
+keeps every earlier change: the plan uses each for the dates it covered.
+
+Change the current transaction and the change starts at the next occurrence: if the
+transaction was already in force for an entered occurrence, it stays as the record of
+those dates and the change becomes a new version from the next occurrence. An earlier
+change can still be edited, re-dated (to extend it into the future, say), or removed.
+Saving such a change asks first: it changes the plan's figures for the occurrences
+already entered, not the transactions entered for them. A scenario's estimate is never
+entered, so its editor lists every change as before.
 
 Books from before schema 16 kept narrower changes: an amount from a date, each leg's
 amount from a date, a month's amount, and one date's amount. Opening such a book

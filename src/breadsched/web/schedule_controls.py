@@ -25,7 +25,8 @@ from ..gen.lib import (
     VersionKind,
     WeekendAdjust,
 )
-from ..gen.services import FixedSplitInput
+from ..gen.lib.schedule_versions import ChangeTimeline, change_timeline, shown_schedule
+from ..gen.services import FixedSplitInput, ShownCurrent
 from ..gen.services.schedule_editing import ScenarioChangeView, ScheduleEditorView, editor_view
 from ..presentation import (
     FIXED_INTERVAL_UNITS,
@@ -103,6 +104,81 @@ def simple_parts(view: ScheduleEditorView | ScenarioChangeView) -> dict | None:
         ),
         "additional_splits": additional,
     }
+
+
+def shown_editor(book, editor: ScheduleEditorView) -> tuple[ChangeTimeline, ScheduleEditorView]:
+    """A saved schedule's changes by time, and its editor view as the main form
+    shows it: the current transaction's legs (``schedule_versions.change_timeline``).
+    A fixed schedule whose current version its simple form cannot show keeps the
+    template in the form, with that version among the future changes."""
+    item = editor.schedule
+    fixed = not any(split.formula for split in item.splits)
+    timeline = change_timeline(item, date.today(), fixed=fixed)
+    if timeline.current is None:
+        return timeline, editor
+    shown = book.schedule_layout(shown_schedule(item, timeline))
+    if fixed and simple_parts(shown) is None:
+        return timeline.template_shown(), editor
+    return timeline, shown
+
+
+def timeline_json(timeline: ChangeTimeline, item, names: dict[str, str]) -> dict:
+    """The changes an editor lists: ``versions`` and ``skipped`` to come, and
+    ``earlier_versions``, ``earlier_skipped``, and the ``template`` (when a version
+    is current) already passed; ``current_start`` names the version the main form
+    shows (None for the template), when ``places_edits``."""
+    entered = getattr(item, "last_posted", None) if not item.placeholder else None
+    return {
+        "versions": versions_json(timeline.future, names),
+        "skipped": [when.isoformat() for when in timeline.future_skips],
+        "earlier_versions": versions_json(timeline.earlier, names),
+        "earlier_skipped": [when.isoformat() for when in timeline.earlier_skips],
+        "template": (
+            {
+                "legs": legs_json(item.splits, names),
+                "until": timeline.template_until.isoformat() if timeline.template_until else None,
+            }
+            if timeline.current is not None
+            else None
+        ),
+        "current_start": (
+            timeline.current.start.isoformat()
+            if timeline.current is not None and timeline.current.start
+            else None
+        ),
+        "places_edits": timeline.places_edits,
+        "entered_through": entered.isoformat() if entered else None,
+        "next_to_enter": timeline.following.isoformat() if timeline.following else None,
+    }
+
+
+def parse_current(payload: dict) -> ShownCurrent | None:
+    """The current transaction the editor's main form showed (``current``:
+    ``{start, template}``), or None when the form showed the template as before."""
+    raw = payload.get("current")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("current must name the version the form showed")
+    try:
+        start = date.fromisoformat(str(raw["start"])) if raw.get("start") else None
+    except ValueError:
+        raise ValueError("current.start must be a YYYY-MM-DD date") from None
+    template = raw.get("template")
+    return ShownCurrent(
+        start=start,
+        template=(
+            tuple(parse_legs(payload, template, "the template's")) if template is not None else None
+        ),
+    )
+
+
+def parse_confirm_entered(payload: dict) -> bool | None:
+    """Whether the person confirmed redefining occurrences already entered."""
+    value = payload.get("confirm_entered")
+    if value is not None and not isinstance(value, bool):
+        raise ValueError("confirm_entered must be true or false")
+    return value
 
 
 def frequency_key(recurrence: Recurrence) -> str | None:

@@ -22,7 +22,10 @@ Resources so far, all under ``/api/v1``:
   serializes) – replace a schedule's versions.
 * ``DELETE /schedules/{handle}`` and ``POST /schedules/{handle}/duplicate`` (``name``).
 * ``POST /post-due`` (``as_of``, ``all``) – post what is due without a review.
-* ``POST /schedules/fixed`` and ``POST /schedules/formula`` – save from an editor;
+* ``POST /schedules/fixed`` and ``POST /schedules/formula`` – save from an editor
+  (with ``confirm_entered`` true to redefine occurrences already entered, and
+  ``current`` naming the current transaction its main form showed; see
+  ``ShownCurrent``);
   the body is ``api.schedule_codec``'s form of the typed request.
 * ``POST /transactions`` (``api.transaction_codec``'s form of ``SaveTransaction``)
   and ``DELETE /transactions/{handle}``.

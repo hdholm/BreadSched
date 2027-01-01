@@ -596,6 +596,13 @@ _SERVICE_MESSAGES = {
         "A change dated on or before the last occurrence already entered would never "
         "take effect; date it on the next occurrence or later"
     ),
+    "schedule.current.moved": (
+        "The transaction this editor showed has changed since it opened; open the schedule again"
+    ),
+    "schedule.entered.unconfirmed": (
+        "This changes the plan's figures for {count} occurrence(s) already entered "
+        "({first} through {last}). The transactions entered for them stay as they are"
+    ),
     "schedule.versions.unbalanced": "A version's legs do not balance",
     "schedule.versions.formula": "Check the formula in a version's leg",
     "schedule.read_only": "This imported schedule is read-only",

@@ -52,13 +52,17 @@ from .schedule_controls import (
     frequency_key,
     legs_json,
     parse_additional_splits,
+    parse_confirm_entered,
+    parse_current,
     parse_legs,
     parse_new_version,
     parse_skipped,
     parse_versions,
     repeats_after,
     schedule_recurrence,
+    shown_editor,
     simple_parts,
+    timeline_json,
     versions_json,
     weekend_key,
 )
@@ -90,13 +94,16 @@ def scheduled(api: Api, days: int = 60) -> dict:
     definitions = []
     for editor in view.definitions:
         item, projection = editor.schedule, editor.projection
-        simple = simple_parts(editor)
+        # The main form shows the current transaction; the rest are listed by time.
+        timeline, shown = shown_editor(api.book, editor)
+        simple = simple_parts(shown)
         frequency = frequency_key(item.recurrence)
         editability = projection.editability
         current = item.current_occurrence(date.today())
         upcoming = view.next.get(item.handle)
         # The list prices it at the occurrence it shows, versions applied, as the
-        # desktop does; ``amount`` stays the template's, which the editor edits.
+        # desktop does; ``amount`` is the current transaction's, which the editor's
+        # main form edits.
         listed = schedule.listed_date(item, view.next_dates.get(item.handle))
         definitions.append(
             {
@@ -107,7 +114,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "frequency": item.recurrence.describe(),
                 "frequency_key": frequency,
                 "interval": item.recurrence.interval,
-                "amount": item.amount(),
+                "amount": shown.schedule.amount(),
                 "listed_amount": item.amount(when=listed),
                 "enabled": item.enabled,
                 "placeholder": item.placeholder,
@@ -141,7 +148,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 "additional_splits": (simple["additional_splits"] if simple else []),
                 # Every leg as the split grid shows it; a formula schedule is
                 # edited there, its fixed legs (a loan's escrow) and formulas alike.
-                "legs": legs_json(item.splits, dict(view.names)),
+                "legs": legs_json(shown.schedule.splits, dict(view.names)),
                 "variables": dict(item.variables),
                 "account_handles": [split.account for split in item.splits],
                 "start": item.recurrence.start.isoformat(),
@@ -150,8 +157,7 @@ def scheduled(api: Api, days: int = 60) -> dict:
                 ),
                 "count": item.recurrence.count,
                 "weekend": weekend_key(item.recurrence.weekend_adjust),
-                "versions": versions_json(item.versions, dict(view.names)),
-                "skipped": [when.isoformat() for when in item.skipped],
+                **timeline_json(timeline, item, dict(view.names)),
                 "estimate_evidence": item.estimate_evidence,
                 "cells": _line_cells(view.lines.get(item.handle), today),
             }
@@ -300,6 +306,10 @@ def _fixed_schedule_request(api: Api, payload: dict) -> SaveFixedSchedule:
     handle = str(payload.get("handle") or "").strip()
     editor = api.book.schedule_editor(handle) if handle else None
     existing = editor.schedule if editor is not None else None
+    current = parse_current(payload) if existing is not None else None
+    if editor is not None and current is not None:
+        # The form's fields were the current transaction's, not the template's.
+        editor = shown_editor(api.book, editor)[1]
     existing_parts = simple_parts(editor) if editor is not None else None
     if existing is not None:
         assert editor is not None
@@ -425,6 +435,8 @@ def _fixed_schedule_request(api: Api, payload: dict) -> SaveFixedSchedule:
             advance_days=_days(payload, "advance_days"),
             remind_days=_days(payload, "remind_days"),
             **_posting_details(payload),
+            current=current,
+            confirm_entered=parse_confirm_entered(payload),
         ),
         existing_handle=existing.handle if existing is not None else None,
     )
@@ -529,6 +541,8 @@ def _formula_schedule_request(api: Api, payload: dict) -> FormulaScheduleInput:
         advance_days=_days(payload, "advance_days"),
         remind_days=_days(payload, "remind_days"),
         **_posting_details(payload),
+        current=parse_current(payload),
+        confirm_entered=parse_confirm_entered(payload),
     )
 
 

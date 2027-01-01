@@ -8,6 +8,22 @@ GitHub releases.
 
 ## Unreleased
 
+- **The schedule editor sorts a schedule's changes by time.** Its main form now shows the
+  transaction the next occurrence will take, not the schedule's original amounts. **Future
+  changes** lists and counts only the changes still to come. A closed **Earlier changes**
+  section holds the ones already entered: the original amounts, versions a later one
+  replaced, and past one-date versions and skipped dates. The plan still uses every
+  earlier change for the dates it covered. On the desktop and in the browser.
+- **A new amount starts at the next occurrence.** If the transaction shown was already in
+  force for an entered occurrence, editing it adds a version from the next occurrence.
+  The entered months keep their amounts in the plan.
+- **Earlier changes stay editable, and saving asks first.** Editing, moving, or removing
+  an earlier change, or adding a version dated on an entered occurrence, changes the
+  plan's figures for those dates. Transactions already entered stay as they are. A
+  version of any kind can now be moved to another date or month, for example to extend an
+  earlier change into the future. Adding a version dated on an entered occurrence used to
+  be refused.
+
 ## 2026.12.31.0
 
 The twenty-sixth beta, published as a GitHub pre-release; its Windows installer and

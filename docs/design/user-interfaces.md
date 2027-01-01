@@ -340,7 +340,17 @@ column), and only Enter (`VersionsEditor.show_problem`) moves the cursor to the 
 to correct. The browser's `versionsEditor` gives
 each version Increase and Decrease columns; both start a new version from the book's
 draft (`schedule_versions.starting_version`, over `/api/scheduled/version-start` in
-the browser). The schedule and scenario schedule editors share `update_schedule_pages`;
+the browser). A saved schedule's editor sorts its changes by time
+([planning](planning.md#schedules-and-formulas), `change_timeline`): its main form
+shows the current transaction, **Future changes** holds (and counts) those to come, and
+a folded **Earlier changes** holds those already entered, the template among them
+once a version replaced it ("Original, in force until ..."), uncounted. Each version,
+earlier or not, can be re-dated (**Change date** on the desktop, a date or month
+control on each browser version), so an earlier change can be extended into the
+future. A save that redefines entered occurrences asks first (the desktop's
+`ScheduleDialog.ask_entered`, the browser's `saveConfirming`). The scenario schedule
+editor (`SHOWS_CURRENT` false) lists every change as before: its estimate is never
+entered. The schedule and scenario schedule editors share `update_schedule_pages`;
 the transaction editor's per-split planning purpose and investment activity are
 columns of its split grid that its **Planning detail** toggle adds
 (`SplitSheet.set_detail`).

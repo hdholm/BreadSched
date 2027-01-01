@@ -81,7 +81,7 @@ function legsEditor(accounts, initial, onChanged=()=>{}) {
   };
 }
 
-function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
+function versionsEditor(accounts, initial, start, onChanged=()=>{}, adding=true) {
   const list = el("div", { class:"versions" });
   const message = el("p", { class:"note error", role:"status" });
   const kind = el("select", { "aria-label":"New version" },
@@ -95,13 +95,27 @@ function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
   const legsOf = new Map();
   const addVersion = (version) => {
     const legs = legsEditor(accounts, version.legs, onChanged);
-    const box = el("fieldset", { class:"timeline-editor version" },
-      el("legend", {}, versionLabel(version)), legs.node);
+    const legend = el("legend", {}, versionLabel(version));
+    const box = el("fieldset", { class:"timeline-editor version" }, legend, legs.node);
     legsOf.set(box, legs);
     box.dataset.kind = version.kind;
     box.dataset.start = version.start || "";
     box.dataset.month = version.month == null ? "" : String(version.month);
-    box.append(el("div", { class:"toolbar compact" },
+    // Its date or month can change: an earlier change extended into the future.
+    const redate = version.kind === "month"
+      ? el("select", { "aria-label":"Month of this version" },
+        VERSION_MONTHS.map((name, index) => el("option", { value:String(index + 1),
+          selected:index + 1 === Number(version.month) ? "selected" : null }, name)))
+      : el("input", { type:"date", "aria-label":"Date of this version", value:version.start || "" });
+    redate.addEventListener("change", () => {
+      if (!redate.value) return;
+      if (version.kind === "month") box.dataset.month = redate.value;
+      else box.dataset.start = redate.value;
+      legend.textContent = versionLabel({ kind:box.dataset.kind, start:box.dataset.start,
+        month:box.dataset.month });
+      onChanged();
+    });
+    box.append(el("div", { class:"toolbar compact" }, redate,
       el("button", { class:"action", type:"button", onclick:() => legs.add() }, "Add leg"),
       el("button", { class:"action", type:"button",
         onclick:() => { box.remove(); legsOf.delete(box); onChanged(); } }, "Remove version")));
@@ -130,7 +144,7 @@ function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
   const node = el("div", { class:"timeline-editor versions-editor" },
     el("strong", {}, "Versions"),
     el("p", { class:"note" }, "Each version is the whole transaction, typed as a register's splits: add a leg, remove one, or change any amount. An amount may be a formula: base is the leg's amount before this version (in its own column) and base_total the amount the transaction moved; base * 1.2 is 20% more. A month's version applies on top of the dated one in force, and a one-date version on top of both."),
-    list, el("div", { class:"toolbar compact" }, kind, when, month, add), message);
+    list, adding ? el("div", { class:"toolbar compact" }, kind, when, month, add) : "", message);
   return {
     node,
     count:() => list.children.length,
@@ -140,6 +154,68 @@ function versionsEditor(accounts, initial, start, onChanged=()=>{}) {
       legs:legsOf.get(box).values(box.querySelector("legend").textContent),
     })),
   };
+}
+
+// A saved schedule's changes already entered, folded away and not counted with the
+// future ones: earlier versions and skipped dates, and the template once a version
+// replaced it. Each stays editable; saving a change to one asks first, since it
+// rewrites the plan's figures for those dates (not the transactions entered).
+function earlierChanges(accounts, source, start, onChanged=()=>{}) {
+  const versions = versionsEditor(accounts, source?.earlier_versions || [], start, onChanged, false);
+  const skips = occurrenceTimelineEditor(
+    "Skipped earlier", source?.earlier_skipped || [], false, onChanged);
+  const template = source?.template ? legsEditor(accounts, source.template.legs, onChanged) : null;
+  const held = (source?.earlier_versions || []).length + (source?.earlier_skipped || []).length
+    + (template ? 1 : 0);
+  const entered = source?.entered_through
+    ? `Occurrences through ${source.entered_through} are entered. ` : "";
+  const node = el("details", { class:"form-section earlier-changes" },
+    el("summary", {}, held ? `Earlier changes (${held})` : "Earlier changes"),
+    el("p", { class:"note" }, `${entered}The plan keeps these for the dates they covered. Changing one changes the plan's figures for those dates; transactions already entered stay as they are.`),
+    template ? el("fieldset", { class:"timeline-editor version template" },
+      el("legend", {}, source.template.until
+        ? `Original, in force until ${source.template.until}` : "Original"),
+      template.node,
+      el("div", { class:"toolbar compact" },
+        el("button", { class:"action", type:"button", onclick:() => template.add() }, "Add leg")))
+      : "",
+    versions.node, skips.node);
+  return {
+    node, setOptions:skips.setOptions,
+    versions:() => versions.values(),
+    skipped:() => skips.values(),
+    template:() => (template ? template.values("Original", "the schedule") : null),
+  };
+}
+
+// What the editor's main form showed, for the book server to place an edit of it:
+// a change to a transaction already entered begins at the next occurrence.
+function shownCurrent(source, earlier) {
+  if (!source?.handle || !source.places_edits) return null;
+  return { start:source.current_start || null, template:earlier.template() };
+}
+
+// A note above the main form naming the transaction it shows.
+function currentNote(source) {
+  if (!source?.handle) return "";
+  const parts = [];
+  if (source.current_start) parts.push(`Shows the transaction in force from ${source.current_start}.`);
+  if (source.entered_through && source.next_to_enter && source.places_edits) {
+    parts.push(`A change here applies from ${source.next_to_enter}; occurrences already entered keep their amounts.`);
+  }
+  return parts.length ? el("p", { class:"note current-note" }, parts.join(" ")) : "";
+}
+
+// Save, asking first when the save would redefine occurrences already entered.
+// Returns null when the person chose not to.
+async function saveConfirming(path, body) {
+  try {
+    return await post(path, { ...body, confirm_entered:false });
+  } catch (error) {
+    if (error.code !== "schedule.entered.unconfirmed") throw error;
+    if (!window.confirm(`${error.message}. Save anyway?`)) return null;
+    return post(path, { ...body, confirm_entered:true });
+  }
 }
 
 function occurrenceTimelineEditor(label, initial, withAmount, onChanged=()=>{}) {

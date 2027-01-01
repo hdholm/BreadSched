@@ -4997,13 +4997,9 @@ class TestScheduleEntry:
             Money("-1800.00"),
         ]
 
-    def test_a_version_on_an_entered_occurrence_is_refused(self, app, window, populated_book):
-        """Entered through December 8th, a schedule on the 8th next runs January 8th,
-        so a version dated December 8th would never take effect: Add version says
-        so and names the next occurrence, and that date is accepted."""
-        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
-        from breadsched.gui.widgets.date_entry import shown_date
-
+    def _entered_bill(self, app, populated_book, *, versions=(), skipped=()):
+        """$100 on the 8th of each month from January 2026, entered through
+        December 8th 2026 (so January 8th 2027 is next)."""
         app.open_book(populated_book)
         bank = app.db.get_account_by_name("Assets:Checking Account")
         rent = app.db.get_account_by_name("Expenses:Rent")
@@ -5016,20 +5012,150 @@ class TestScheduleEntry:
                 ScheduledSplit(bank.handle, Money("-100.00")),
             ],
         )
+        source.versions = [version(rent.handle, bank.handle) for version in versions]
+        source.skipped = list(skipped)
         source.last_posted = date(2026, 12, 8)
         with app.db.transaction("add schedule") as txn:
             app.db.add_scheduled(source, txn)
+        return app.db.get_scheduled(source.handle), rent.handle, bank.handle
+
+    @staticmethod
+    def _dated(kind, amount, **when):
+        from breadsched.gen.lib import ScheduledVersion
+
+        def make(rent, bank):
+            return ScheduledVersion(
+                kind,
+                [ScheduledSplit(rent, Money(amount)), ScheduledSplit(bank, Money(f"-{amount}"))],
+                **when,
+            )
+
+        return make
+
+    def test_the_editor_sorts_changes_by_time(self, app, window, populated_book):
+        """The main grid shows the version in force for the next occurrence; the
+        changes to come are under Future changes (and counted on its tab); the
+        template, the version it replaced, a one-off, and a skip already entered
+        are folded away under Earlier changes."""
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+        from breadsched.gui.widgets.date_entry import parse_date_text
+
+        source, rent, _bank = self._entered_bill(
+            app,
+            populated_book,
+            versions=(
+                self._dated("from", "110", start=date(2026, 3, 8)),
+                self._dated("from", "120", start=date(2026, 6, 8)),
+                self._dated("once", "300", start=date(2026, 9, 8)),
+                self._dated("once", "400", start=date(2027, 2, 8)),
+                self._dated("month", "150", month=12),
+            ),
+            skipped=(date(2026, 4, 8), date(2027, 3, 8)),
+        )
+        dialog = ScheduleDialog(window, app.db, source=source)
+        assert [split.value.value for split in dialog.sheet.splits(dialog._currency())] == [
+            Money("120.00"),
+            Money("-120.00"),
+        ]
+        assert [version.label() for version in dialog.versions_editor.versions] == [
+            "every December",
+            "on 2027-02-08 only",
+        ]
+        assert [parse_date_text(text) for text in dialog.skipped_editor.values()] == [
+            date(2027, 3, 8)
+        ]
+        assert dialog.pages.tab_label("Future changes") == "Future changes (3)"
+        assert dialog.earlier_expander is not None
+        assert not dialog.earlier_expander.get_expanded()
+        assert dialog.earlier_expander.get_label() == "Earlier changes (4)"
+        assert [version.label() for version in dialog.earlier_editor.versions] == [
+            "from 2026-03-08",
+            "on 2026-09-08 only",
+        ]
+        assert [parse_date_text(text) for text in dialog.earlier_skipped_editor.values()] == [
+            date(2026, 4, 8)
+        ]
+        assert [leg.amount for leg in dialog.template_sheet.legs()] == [
+            Money("100.00"),
+            Money("-100.00"),
+        ]
+
+        # Saved untouched, the definition is the same and nothing is asked (a save
+        # still stamps the time it was written).
+        def definition():
+            stored = app.db.get_scheduled(source.handle).serialize()
+            stored.pop("change")
+            return stored
+
+        before = definition()
+        dialog.ask_entered = lambda *_args: pytest.fail("nothing entered changed")
+        dialog._on_save(None)
+        assert definition() == before
+
+    def test_editing_the_current_transaction_starts_at_the_next_occurrence(
+        self, app, window, populated_book
+    ):
+        """The template was in force for entered occurrences, so a new amount is a
+        version from January 8th 2027, and the entered months keep 100."""
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+
+        source, _rent, _bank = self._entered_bill(app, populated_book)
+        dialog = ScheduleDialog(window, app.db, source=source)
+        assert dialog.earlier_expander.get_label() == "Earlier changes"
+        dialog.splits_panel.type_line(0, increase="125")
+        dialog.splits_panel.type_line(1, decrease="125")
+        dialog.ask_entered = lambda *_args: pytest.fail("nothing entered changed")
+        dialog._on_save(None)
+        saved = app.db.get_scheduled(source.handle)
+        assert [leg.amount for leg in saved.splits] == [Money("100.00"), Money("-100.00")]
+        assert [version.label() for version in saved.versions] == ["from 2027-01-08"]
+        assert saved.legs_at(date(2026, 12, 8))[0].value == Money("100.00")
+        assert saved.legs_at(date(2027, 1, 8))[0].value == Money("125.00")
+
+    def test_changing_an_earlier_change_asks_first(self, app, window, populated_book):
+        """A one-off already entered can be moved into the future; the save asks
+        first, since the plan's September changes back, and saves only when the
+        person agrees."""
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+        from breadsched.gui.widgets.date_entry import shown_date
+
+        source, _rent, _bank = self._entered_bill(
+            app, populated_book, versions=(self._dated("once", "300", start=date(2026, 9, 8)),)
+        )
+        before = app.db.get_scheduled(source.handle).serialize()
+        dialog = ScheduleDialog(window, app.db, source=source)
+        earlier = dialog.earlier_editor
+        assert [version.label() for version in earlier.versions] == ["on 2026-09-08 only"]
+        earlier.redate_entry.set_text(shown_date(date(2027, 4, 8)))
+        assert earlier.change_date() is not None
+        asked = []
+        dialog.ask_entered = lambda detail, proceed: asked.append((detail, proceed))
+        dialog._on_save(None)
+        [(detail, proceed)] = asked
+        assert "already entered" in detail and "2026-09-08" in detail
+        assert app.db.get_scheduled(source.handle).serialize() == before
+        proceed()
+        saved = app.db.get_scheduled(source.handle)
+        assert [version.label() for version in saved.versions] == ["on 2027-04-08 only"]
+
+    def test_a_version_dated_on_an_entered_occurrence_is_added_and_asked_about(
+        self, app, window, populated_book
+    ):
+        """Adding a change dated on an entered occurrence is allowed: it rewrites the
+        plan's record of that date, which the save asks about first."""
+        from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
+
+        source, _rent, _bank = self._entered_bill(app, populated_book)
         dialog = ScheduleDialog(window, app.db, source=source)
         editor = dialog.versions_editor
         editor.kind.set_selected(1)  # On one date only
         editor.when_entry.set_text("2026-12-08")
-        assert editor.add_version() is None
-        assert len(editor) == 0
-        text = editor.message.get_text()
-        assert "already entered" in text and shown_date(date(2027, 1, 8)) in text
-        editor.when_entry.set_text("2027-01-08")
         assert editor.add_version() is not None
-        dialog.destroy()
+        asked = []
+        dialog.ask_entered = lambda detail, proceed: asked.append(detail)
+        dialog._on_save(None)
+        assert len(asked) == 1
+        assert app.db.get_scheduled(source.handle).versions == []
 
     def test_an_unbalanced_version_is_reported_and_named(self, app, window, populated_book):
         from breadsched.gui.dialogs.schedule_dialog import ScheduleDialog
@@ -6170,6 +6296,17 @@ class TestNavigationHighlight:
         assert self._active(window) == ["plan"]
 
 
+def _show_fixture_year(view) -> None:
+    """Show the Plan from January 2026, the fixture book's data, through the next
+    December: a Plan opens on the current year, which has none once 2026 is past."""
+    view.start_year.set_value(2026)
+    view.start_month.set_selected(0)
+    view.end_year.set_value(2027)
+    view.end_month.set_selected(11)
+    view._on_apply(None)
+    view.refresh()
+
+
 def _plan_texts(view) -> list[str]:
     """Every label of the Plan's table: its fixed headings, then its rows."""
     from breadsched.gui.gi_setup import Gtk
@@ -6248,6 +6385,7 @@ class TestDerivedPlanView:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
+        _show_fixture_year(view)
         dialog = ExpenseExplorerDialog(
             window,
             app.db,
@@ -6590,6 +6728,7 @@ class TestDerivedPlanView:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
+        _show_fixture_year(view)
         labels = _plan_texts(view)
 
         assert "Total" in labels
@@ -6610,6 +6749,7 @@ class TestDerivedPlanView:
         app.open_book(populated_book)
         window.show_category("plan")
         view = window._views["plan"]
+        _show_fixture_year(view)
         width = len(view._report.activity.periods) + 2
         sections = [
             widget

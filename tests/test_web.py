@@ -1203,8 +1203,12 @@ class TestItServes:
         _status, data = client.get("/api/scheduled")
         listed = next(item for item in data["definitions"] if item["handle"] == lease.handle)
         assert Money(listed["listed_amount"]) == Money("2000")
-        # The editor is given the template's own amount, which a save keeps.
-        assert Money(listed["amount"]) == Money("1800")
+        # The editor shows the current transaction, the change the next date takes,
+        # which a save places back in that change; the template is in force until
+        # the day before it.
+        assert Money(listed["amount"]) == Money("2000")
+        assert listed["current_start"] == start.isoformat()
+        assert listed["template"]["until"] == (start - timedelta(days=1)).isoformat()
         assert listed["next"]["date"] == start.isoformat()
         assert Money(listed["next"]["amount"]) == Money("2000")
         # Reading the list changes nothing stored.
@@ -1698,8 +1702,10 @@ class TestItServes:
         _status, refreshed = client.get("/api/scheduled")
         item = next(row for row in refreshed["definitions"] if row["handle"] == handle)
         assert item["name"] == "Internet service"
-        assert Money(item["amount"]) == Money("110.00")
-        # Its six dates are past, so the list shows its last (July's, at 140).
+        # Its six dates are past, so the editor's main form shows the transaction in
+        # force at its end (July's version, at 140), and the list shows July too.
+        assert item["current_start"] == "2026-07-15"
+        assert Money(item["amount"]) == Money("140.00")
         assert Money(item["listed_amount"]) == Money("140.00")
         assert item["placeholder"] is True
         assert item["auto"] is False
@@ -1707,16 +1713,15 @@ class TestItServes:
         assert item["count"] == 6
         assert item["end"] is None
         assert item["weekend"] == "previous"
-        assert item["planning_flow"] == "benefit_funding"
-        assert item["category_memo"] == "service category"
-        assert item["funding_memo"] == "payment account"
-        assert [(row["kind"], row["start"]) for row in item["versions"]] == [
+        # Nothing is to come; everything else is among the earlier changes, the
+        # template (in force until May's version) with its purpose and memos.
+        assert item["versions"] == [] and item["skipped"] == []
+        assert [(row["kind"], row["start"]) for row in item["earlier_versions"]] == [
             ("from", "2026-05-15"),
             ("from", "2026-06-15"),
-            ("from", "2026-07-15"),
             ("once", "2026-04-15"),
         ]
-        assert item["versions"][1]["legs"][0] == {
+        assert item["earlier_versions"][1]["legs"][0] == {
             "account": category["handle"],
             "account_name": category["name"],
             "memo": "",
@@ -1726,6 +1731,13 @@ class TestItServes:
             "planning_flow": None,
             "investment_activity": None,
         }
+        assert item["earlier_skipped"] == ["2026-03-13"]
+        template = item["template"]
+        assert template["until"] == "2026-05-14"
+        assert [(leg["amount"], leg["memo"], leg["planning_flow"]) for leg in template["legs"]] == [
+            ("110.00", "service category", None),
+            ("-110.00", "payment account", "benefit_funding"),
+        ]
         restored = client.database.get_scheduled(handle)
         assert restored is not None
         assert dict(restored.resolved_splits(when=date(2026, 6, 15))) == {
@@ -1733,7 +1745,6 @@ class TestItServes:
             funding["handle"]: Money("-130.00"),
         }
         assert restored.amount(when=date(2026, 4, 15)) == Money("150.00")
-        assert item["skipped"] == ["2026-03-13"]
         _status, plan = client.get("/api/plan?from=2026-01&through=2026-12&period=month")
         benefit = next(row for row in plan["planning_flows"] if row["kind"] == "benefit_funding")
         assert Money(benefit["planned"][1]) == Money("-110.00")
@@ -2287,7 +2298,11 @@ class TestItServes:
             },
         )
         assert status == 200
-        assert payload["label"].endswith("2026")
+        # The projection starts this month; month_index 11 is eleven months on.
+        from breadsched.gen.lib.recurrence import add_months
+
+        eleventh = add_months(date.today().replace(day=1), 11)
+        assert payload["label"].endswith(str(eleventh.year))
         assert set(payload["cash"]) == {"opening", "flow", "interest", "closing"}
         assert "accounts" in payload["holdings"]
         assert "accounts" in payload["liabilities"]
@@ -2634,7 +2649,8 @@ class TestPlanApi:
         assert Money(rent_rolled["periods"][0]["carry_in"]) == Money(0)
 
     def test_the_endpoint_answers_with_derived_categories(self, client):
-        status, payload = client.get("/api/plan")
+        # The fixture's data is in 2026; the Plan opens on the current year by default.
+        status, payload = client.get("/api/plan?from=2026-01&through=2027-12")
         assert status == 200
         assert set(payload) == {
             "controls",
@@ -2859,7 +2875,9 @@ class TestPlanApi:
 
     def test_plan_compares_category_flows_with_a_saved_scenario(self, client):
         _status, scenario = client.post("/api/scenario/duplicate", {"handle": None})
-        query = urllib.parse.urlencode({"compare": scenario["handle"]})
+        query = urllib.parse.urlencode(
+            {"compare": scenario["handle"], "from": "2026-01", "through": "2027-12"}
+        )
         _status, payload = client.get(f"/api/plan?{query}")
 
         comparison = payload["comparison"]
@@ -4937,7 +4955,9 @@ class TestDashboardApi:
         # Dashboard keeps listing it, as closed, to tell claims apart (#366).
         _status, board = client.get("/api/fsa/dashboard")
         listed = {claim["handle"]: claim for claim in board["claims"]}
-        if listed[handle]["open_year"]:
+        # The claim is dated 2026, so once that benefit year has closed the
+        # Dashboard no longer lists it.
+        if handle in listed and listed[handle]["open_year"]:
             assert listed[handle]["status"] == "Closed"
         client.post("/api/fsa/claim/reopen", {"handle": handle, "note": "Oops"})
         _payload, row = claim_row()
