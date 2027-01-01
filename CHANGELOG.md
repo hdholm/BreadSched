@@ -8,6 +8,16 @@ GitHub releases.
 
 ## Unreleased
 
+## 2027.1.1.0
+
+The first stable release, published as a full GitHub release rather than a
+pre-release. Its Windows installer and Linux packages are still not code-signed, so
+check them against `SHA256SUMS`.
+
+The native schema stays 17, so a book opened with 2026.12.31.0 needs no upgrade.
+
+- **BreadSched is no longer a beta.** Releases from this one on are published as
+  stable, and software centres list them as stable.
 - **The schedule editor sorts a schedule's changes by time.** Its main form now shows the
   transaction the next occurrence will take, not the schedule's original amounts. **Future
   changes** lists and counts only the changes still to come. A closed **Earlier changes**

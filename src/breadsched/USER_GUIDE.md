@@ -62,8 +62,8 @@ The desktop application also requires a GTK 4 runtime and PyGObject supplied by
 your operating system; see [Start the desktop application](guide/desktop.md#start-the-desktop-application).
 The command line and the browser interface work without GTK.
 
-When downloading a packaged beta, choose the GitHub release marked
-**Pre-release**, read its notes, and [check the file](#check-a-download) before
+When downloading a packaged release, choose the newest GitHub release marked
+**Latest**, read its notes, and [check the file](#check-a-download) before
 installing it.
 Release artifacts are built from the tested main commit with read-only repository
 access, then published after their names and checksums are verified. The loopback

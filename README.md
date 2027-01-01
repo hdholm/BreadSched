@@ -31,9 +31,8 @@ Quicken Classic, without business accounting. It keeps working beside GnuCash:
 GnuCash books import again whenever you like, changes can be written back, and a
 book can be moved to GnuCash whole, as a new GnuCash book.
 
-BreadSched is **beta** software: used daily, but new. Keep backups (it makes one
-before every upgrade of a book), read each release's notes, and please report what
-you find. A book written by one release opens in the releases after it; the
+BreadSched is used daily. Keep backups (it makes one before every upgrade of a
+book), read each release's notes, and please report what you find. A book written by one release opens in the releases after it; the
 [changelog](CHANGELOG.md) says when an older book first needs an intermediate one.
 
 ## Why the name BreadSched?
@@ -133,8 +132,7 @@ GnuCash; a book backup does not include that folder.
 
 ## Project status
 
-BreadSched is in beta: its features are in daily use, but it is new, so keep
-independent backups. GnuCash import is essentially
+BreadSched's features are in daily use; keep independent backups all the same. GnuCash import is essentially
 one-way; changes reach a GnuCash book (SQLite or XML) only through an explicit,
 previewed write-back, or as a whole new GnuCash book written to move to GnuCash,
 which lists what only BreadSched has. If you keep using GnuCash, follow the User Guide's
