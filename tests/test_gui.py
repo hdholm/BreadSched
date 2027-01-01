@@ -5079,6 +5079,7 @@ class TestScheduleEntry:
             Money("100.00"),
             Money("-100.00"),
         ]
+
         # Saved untouched, the definition is the same and nothing is asked (a save
         # still stamps the time it was written).
         def definition():
