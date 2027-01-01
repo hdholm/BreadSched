@@ -21,8 +21,8 @@ to every issue and pull request; see `CONTRIBUTING.md`.
 
 ## Supported versions
 
-BreadSched is beta software. Fixes are made on `main` and released in the next
-version; earlier versions are not patched.
+Only the newest release is supported. Fixes are made on `main` and released in the
+next version; earlier versions are not patched.
 
 ## Scope
 
