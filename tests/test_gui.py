@@ -5079,11 +5079,17 @@ class TestScheduleEntry:
             Money("100.00"),
             Money("-100.00"),
         ]
-        # Saved untouched, nothing changes and nothing is asked.
-        before = app.db.get_scheduled(source.handle).serialize()
+        # Saved untouched, the definition is the same and nothing is asked (a save
+        # still stamps the time it was written).
+        def definition():
+            stored = app.db.get_scheduled(source.handle).serialize()
+            stored.pop("change")
+            return stored
+
+        before = definition()
         dialog.ask_entered = lambda *_args: pytest.fail("nothing entered changed")
         dialog._on_save(None)
-        assert app.db.get_scheduled(source.handle).serialize() == before
+        assert definition() == before
 
     def test_editing_the_current_transaction_starts_at_the_next_occurrence(
         self, app, window, populated_book
