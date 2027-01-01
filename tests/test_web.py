@@ -1203,8 +1203,12 @@ class TestItServes:
         _status, data = client.get("/api/scheduled")
         listed = next(item for item in data["definitions"] if item["handle"] == lease.handle)
         assert Money(listed["listed_amount"]) == Money("2000")
-        # The editor is given the template's own amount, which a save keeps.
-        assert Money(listed["amount"]) == Money("1800")
+        # The editor shows the current transaction, the change the next date takes,
+        # which a save places back in that change; the template is in force until
+        # the day before it.
+        assert Money(listed["amount"]) == Money("2000")
+        assert listed["current_start"] == start.isoformat()
+        assert listed["template"]["until"] == (start - timedelta(days=1)).isoformat()
         assert listed["next"]["date"] == start.isoformat()
         assert Money(listed["next"]["amount"]) == Money("2000")
         # Reading the list changes nothing stored.
