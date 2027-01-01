@@ -151,7 +151,19 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pip install 'mutmut==3.8.1'
       - name: Run fresh measured mutation slice
+        env:
+          MUTATION_REPORT_DIR: mutation-report
         run: python scripts/check_mutation_baseline.py
+      # Every mutant's status and exit code, mutmut's statistics, and the failures the
+      # tests recorded while it ran: kept even when the gate passes, to compare with
+      # a run that later fails.
+      - name: Keep the mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: mutation-report
+          if-no-files-found: warn
 
   package:
     name: Build and install distribution
