@@ -85,6 +85,53 @@ class ViewAction:
     app_action: str | None = None
 
 
+#: New Scenario, Manage Scenarios, and the scenario events, in the Plan and the
+#: Projection alike, which show the same scenario (ScenarioEvents). The events
+#: change the scenario shown, so a saved one: greyed out for the Base scenario.
+_SCENARIO_COMMANDS = (
+    ViewAction(
+        "new-scenario",
+        "_New Scenario…",
+        "_on_new_scenario",
+        "document-new-symbolic",
+        True,
+        caption="New Scenario",
+    ),
+    ViewAction(
+        "manage-scenarios",
+        "_Manage Scenarios…",
+        "_on_manage_scenarios",
+        "view-grid-symbolic",
+        True,
+        caption="Scenarios",
+    ),
+    ViewAction(
+        "add-estimate",
+        "_Add Scenario Estimate…",
+        "_on_add_estimate",
+        "bookmark-new-symbolic",
+        True,
+        caption="Add Estimate",
+    ),
+    ViewAction(
+        "alter-baseline",
+        "A_lter Baseline Schedule…",
+        "_on_alter_schedule",
+        "document-revert-symbolic",
+        True,
+        caption="Alter",
+    ),
+    ViewAction(
+        "suppress-baseline",
+        "S_uppress Baseline Schedule…",
+        "_on_suppress_schedule",
+        "view-conceal-symbolic",
+        True,
+        caption="Suppress",
+    ),
+)
+
+
 #: Every command of every view, in the order its toolbar and menus show them.
 #:
 #: Where a command goes follows one rule, the GnuCash and Gramps arrangement:
@@ -446,48 +493,7 @@ VIEW_ACTIONS: dict[str, tuple[ViewAction, ...]] = {
         ),
     ),
     "plan": (
-        ViewAction(
-            "new-scenario",
-            "_New Scenario…",
-            "_on_new_scenario",
-            "document-new-symbolic",
-            True,
-            caption="New Scenario",
-        ),
-        ViewAction(
-            "manage-scenarios",
-            "_Manage Scenarios…",
-            "_on_manage_scenarios",
-            "view-grid-symbolic",
-            True,
-            caption="Scenarios",
-        ),
-        # Scenario events change the scenario chosen, so a saved one: greyed out
-        # for the Base scenario.
-        ViewAction(
-            "add-estimate",
-            "_Add Scenario Estimate…",
-            "_on_add_estimate",
-            "bookmark-new-symbolic",
-            True,
-            caption="Add Estimate",
-        ),
-        ViewAction(
-            "alter-baseline",
-            "A_lter Baseline Schedule…",
-            "_on_alter_schedule",
-            "document-revert-symbolic",
-            True,
-            caption="Alter",
-        ),
-        ViewAction(
-            "suppress-baseline",
-            "_Suppress Baseline Schedule…",
-            "_on_suppress_schedule",
-            "view-conceal-symbolic",
-            True,
-            caption="Suppress",
-        ),
+        *_SCENARIO_COMMANDS,
         ViewAction(
             "resolve-actuals",
             "_Resolve Actuals…",
@@ -532,9 +538,7 @@ VIEW_ACTIONS: dict[str, tuple[ViewAction, ...]] = {
             True,
             caption="Save Scenario",
         ),
-        # The Plan's scenario list, also here; in the menu only, so the toolbar
-        # stays as narrow as a small screen needs.
-        ViewAction("manage-scenarios", "_Manage Scenarios…", "_on_manage_scenarios"),
+        *_SCENARIO_COMMANDS,
         ViewAction(
             "export",
             "E_xport Projection…",

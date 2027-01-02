@@ -1025,19 +1025,19 @@ The notes under the Projection chart begin with the
 scenario's cash lasts longer.
 
 Projection runs longer calculations in the background and lets you cancel them.
-Use **New Scenario** and **Scenarios** in Plan, and **Compare** in Projection. The
-**Scenario** choice and the scenario events line appear once a scenario is saved.
-Projection's **Actions → Manage Scenarios…** opens the same scenario manager as
-**Scenarios** in Plan.
+Plan and Projection have the same scenario commands, as toolbar icons and on the
+**Actions** menu: **New Scenario**, **Scenarios** (**Manage Scenarios…**, the
+scenario manager), and **Add Estimate**, **Alter**, and **Suppress** (**Add Scenario
+Estimate…**, **Alter Baseline Schedule…**, and **Suppress Baseline Schedule…**).
+The last three add scenario events to the saved scenario shown, a scenario tab's
+own included; they are greyed out for the Base scenario, which scenario events never
+change. The **Scenario** choice, and in Plan the scenario events line, appear once a
+scenario is saved. Use **Compare** in Projection to overlay another scenario.
 **Save Scenario** in Projection keeps the assumptions shown: in the scenario shown,
 or, for the Base scenario, as a new scenario you name. Changes you have not applied are
 included, so you can try values beside Base and keep them as a scenario without
-changing Base. In Plan, **Add Estimate**,
-**Alter**, and **Suppress** (toolbar icons, or **Actions → Add Scenario Estimate…**,
-**Alter Baseline Schedule…**, and **Suppress Baseline Schedule…**) add scenario
-events to the saved scenario chosen; they are greyed out for the Base scenario. To
-keep several scenarios open at once, use **New tab** in Projection (see
-[Find your way around](#find-your-way-around)).
+changing Base. To keep several scenarios open at once, use **New tab** in Projection
+(see [Find your way around](#find-your-way-around)).
 
 To model [retirement drawdown](../USER_GUIDE.md#retirement-drawdown), choose a saved
 scenario in **Scenarios**, then **Edit retirement drawdowns…**. **Add…** asks for the

@@ -7547,6 +7547,65 @@ class TestDerivedPlanView:
         assert saved.schedule_overrides[0].enabled is False
         assert app.db.get_scheduled(schedule.handle).enabled == schedule.enabled
 
+    def test_projection_has_the_plans_scenario_commands(self, app, window, populated_book):
+        """Scenarios drive the projection, so it offers the Plan's scenario commands:
+        greyed out for the Base scenario, acting on the scenario shown once one is."""
+        from breadsched.gen.lib import Scenario
+        from breadsched.gui.dialogs.scenario_schedule_dialog import ScenarioScheduleDialog
+        from breadsched.gui.view_catalog import VIEW_ACTIONS
+
+        # The same five commands, with the same labels and icons, as the Plan's.
+        for item in VIEW_ACTIONS["plan"][:5]:
+            assert item in VIEW_ACTIONS["projection"], item.name
+
+        app.open_book(populated_book)
+        schedule = next(iter(app.db.iter_scheduled()))
+        with app.db.transaction("Add scenario") as txn:
+            app.db.add_scenario(Scenario(name="Projected cut"), txn)
+
+        window.show_category("projection")
+        view = window._views["projection"]
+        view.flush_refresh()
+        assert window.lookup_action("projection-new-scenario").get_enabled()
+        assert window.lookup_action("projection-manage-scenarios").get_enabled()
+        for name in ("add-estimate", "alter-baseline", "suppress-baseline"):
+            assert window.lookup_action(f"projection-{name}").get_enabled() is False, name
+
+        chosen = next(
+            index
+            for index, scenario in enumerate(view._scenarios, 1)
+            if scenario.name == "Projected cut"
+        )
+        view.scenario_picker.set_selected(chosen)
+        for name in ("add-estimate", "alter-baseline", "suppress-baseline"):
+            assert window.lookup_action(f"projection-{name}").get_enabled() is True, name
+
+        before = list(Gtk.Window.list_toplevels())
+        window.lookup_action("projection-add-estimate").activate(None)
+        opened = [
+            w
+            for w in Gtk.Window.list_toplevels()
+            if isinstance(w, ScenarioScheduleDialog) and all(w is not old for old in before)
+        ]
+        try:
+            assert len(opened) == 1
+            assert opened[0].scenario.name == "Projected cut"
+        finally:
+            for dialog in opened:
+                dialog.destroy()
+
+        view._suppress_baseline_schedule(schedule)
+        saved = app.db.get_scenario_by_name("Projected cut")
+        assert saved is not None
+        assert saved.schedule_overrides[0].source_schedule == schedule.handle
+        assert saved.schedule_overrides[0].enabled is False
+        assert app.db.get_scheduled(schedule.handle).enabled == schedule.enabled
+
+        # Back to the Base scenario, which scenario events never change.
+        view.scenario_picker.set_selected(0)
+        for name in ("add-estimate", "alter-baseline", "suppress-baseline"):
+            assert window.lookup_action(f"projection-{name}").get_enabled() is False, name
+
     def test_scenario_estimate_dialog_saves_a_recurring_estimate(self, app, window, populated_book):
         from breadsched.gen.lib import PeriodType, Scenario
         from breadsched.gui.dialogs.scenario_schedule_dialog import ScenarioScheduleDialog
@@ -11745,6 +11804,11 @@ class TestViewActions:
                     "win.projection-explain-month",
                     "win.projection-compare",
                     "win.projection-save-scenario",
+                    "win.projection-new-scenario",
+                    "win.projection-manage-scenarios",
+                    "win.projection-add-estimate",
+                    "win.projection-alter-baseline",
+                    "win.projection-suppress-baseline",
                     "win.projection-export",
                     "win.projection-open-tab",
                 ],

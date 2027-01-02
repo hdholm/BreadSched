@@ -17,7 +17,6 @@ from ...gen.engine.category_report import CategoryReport, plan_cash_chart
 from ...gen.lib import Money, Scenario
 from ...gen.services import (
     PlanQuery,
-    SuppressScenarioSchedule,
 )
 from ...gen.services.contracts import ServiceError
 from ...gen.services.plan import PlanBounds, too_many_periods
@@ -39,6 +38,7 @@ from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import shown_text
 from ..widgets.model_chart import ModelChartView
 from ._base import BaseView
+from .scenario_events import ScenarioEvents
 
 __all__ = ["PlanView"]
 
@@ -74,7 +74,7 @@ _MEASURES = (
 )
 
 
-class PlanView(BaseView):
+class PlanView(ScenarioEvents, BaseView):
     """Category-oriented plan versus actual view derived from transaction events."""
 
     KEY = "plan"
@@ -373,11 +373,7 @@ class PlanView(BaseView):
 
     def _update_scenario_actions(self) -> None:
         selected = self._selected_scenario()
-        enabled = self.db is not None and selected is not None
-        self.scenario_events_box.set_sensitive(enabled)
-        self.enable_commands(
-            add_estimate=enabled, alter_baseline=enabled, suppress_baseline=enabled
-        )
+        self.scenario_events_box.set_sensitive(self._enable_scenario_events())
         if selected is None:
             self.scenario_hint.set_text(
                 "Base scenario is unchanged by scenario events. Choose a saved scenario "
@@ -394,105 +390,12 @@ class PlanView(BaseView):
                 f"through the parent chain and {overridden} overridden here."
             )
 
-    def _on_new_scenario(self, _button) -> None:
-        if self.db is None:
-            return
-        from ...gen.lib import Scenario
-        from ..dialogs.scenario_dialog import SaveScenarioDialog
+    # New Scenario, Manage Scenarios, and the scenario events (ScenarioEvents).
+    def _new_scenario_range(self) -> tuple[date | None, int]:
+        return self._start_date, max(1, self._end_date.year - self._start_date.year + 1)
 
-        base = baseline_scenario(self.manager, self.db)
-        scenario = Scenario.derived_from_base(
-            base.assumptions,
-            start=self._start_date,
-            years=max(1, self._end_date.year - self._start_date.year + 1),
-        )
-        SaveScenarioDialog(self.get_root(), self.db, scenario).present()
-
-    def _on_manage_scenarios(self, _button) -> None:
-        if self.db is None:
-            return
-        from ..dialogs.scenario_manager_dialog import ScenarioManagerDialog
-
-        ScenarioManagerDialog(self.get_root(), self.db, self.manager).present()
-
-    def _require_scenario(self):
-        selected = self._selected_scenario()
-        if selected is None:
-            self.scenario_hint.set_text(
-                "Select a saved scenario first; Base scenario itself is never modified by "
-                "scenario events."
-            )
-        return selected
-
-    def _on_add_estimate(self, _button) -> None:
-        scenario = self._require_scenario()
-        if scenario is None or self.db is None:
-            return
-        from ..dialogs.scenario_schedule_dialog import ScenarioScheduleDialog
-
-        ScenarioScheduleDialog(self.get_root(), self.db, scenario).present()
-
-    def _on_alter_schedule(self, _button) -> None:
-        scenario = self._require_scenario()
-        if scenario is None or self.db is None:
-            return
-        from ..dialogs.scenario_schedule_dialog import ScenarioSchedulePickerDialog
-
-        ScenarioSchedulePickerDialog(
-            self.get_root(),
-            self.db,
-            "Alter baseline in scenario",
-            "Alter…",
-            self._edit_baseline_schedule,
-        ).present()
-
-    def _edit_baseline_schedule(self, schedule) -> None:
-        scenario = self._require_scenario()
-        if scenario is None or self.db is None:
-            return
-        from ..dialogs.scenario_schedule_dialog import ScenarioScheduleDialog
-
-        current = next(
-            (
-                item
-                for item in scenario.effective_schedule_overrides
-                if item.source_schedule == schedule.handle
-            ),
-            None,
-        )
-        ScenarioScheduleDialog(
-            self.get_root(),
-            self.db,
-            scenario,
-            source=schedule,
-            current=current,
-        ).present()
-
-    def _on_suppress_schedule(self, _button) -> None:
-        scenario = self._require_scenario()
-        if scenario is None or self.db is None:
-            return
-        from ..dialogs.scenario_schedule_dialog import ScenarioSchedulePickerDialog
-
-        ScenarioSchedulePickerDialog(
-            self.get_root(),
-            self.db,
-            "Suppress baseline in scenario",
-            "Suppress",
-            self._suppress_baseline_schedule,
-        ).present()
-
-    def _suppress_baseline_schedule(self, schedule) -> None:
-        scenario = self._require_scenario()
-        if scenario is None or self.db is None:
-            return
-        try:
-            book_server(self.db).suppress_scenario_schedule(
-                SuppressScenarioSchedule(scenario.handle, schedule.handle)
-            )
-        except ApiError:
-            # The schedule or scenario is gone; the refresh shows what is left.
-            pass
+    def _say_scenario_needed(self, text: str) -> None:
+        self.scenario_hint.set_text(text)
 
     def _grouping(self) -> ReportingPeriod:
         return list(ReportingPeriod)[self._period_index]

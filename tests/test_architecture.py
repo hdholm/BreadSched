@@ -598,8 +598,8 @@ class TestServiceBoundaries:
                 "delete_scenario",
             ),
             (
-                "gui/views/plan.py",
-                "PlanView",
+                "gui/views/scenario_events.py",
+                "ScenarioEvents",
                 "_suppress_baseline_schedule",
                 "suppress_scenario_schedule",
             ),

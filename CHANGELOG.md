@@ -8,6 +8,12 @@ GitHub releases.
 
 ## Unreleased
 
+- **The desktop Projection has the Plan's scenario commands.** New Scenario, Manage
+  Scenarios, Add Estimate, Alter, and Suppress are now toolbar icons and **Actions**
+  menu items in Projection too, and act on the scenario it shows. Before, only
+  Manage Scenarios was there, and only on the menu. In both views, Suppress Baseline
+  Schedule's menu shortcut is now **U**, so Projection's Save Scenario keeps **S**.
+
 ## 2027.1.1.0
 
 The first stable release, published as a full GitHub release rather than a
