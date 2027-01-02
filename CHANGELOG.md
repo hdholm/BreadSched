@@ -8,6 +8,29 @@ GitHub releases.
 
 ## Unreleased
 
+- **Security: another device can no longer open a file outside the book's document
+  folders.** A transaction could link a file anywhere on the book's computer: a link
+  made on the desktop, or the link an imported GnuCash book carries, which an editor
+  could supply by importing a file of their own. The shared server sent that file to
+  anyone allowed to read the book, so a signed-in user could read any file the
+  server's account could. A device elsewhere is now sent a document only from the
+  attachment folder, or from the GnuCash linked-files folder once you have chosen
+  one; other links still open on the book's own computer. If you share a book with
+  people you do not fully trust, upgrade.
+- **Financial correction: an OFX/QFX file of several accounts imports each into its
+  own account.** Every transaction in such a file used to go into the first account
+  it named. A file imported that way has to be put right by hand: delete the
+  misplaced transactions and import the file again.
+- **Financial correction: a QIF transfer reaches the card it names.** A transfer to
+  a credit card or cash account written before that account's own register, or in
+  another file, created a second bank account of the same name, and the payment
+  never reached the card. It now goes to the account the file declares, or the one
+  an earlier QIF import made. An account duplicated that way is not merged: move its
+  transactions to the real account and delete it.
+- **A QIF export that lists its categories imports.** A category or class list was
+  read as transactions, and a category's description as a date, so the whole file
+  was refused when the date order was detected. Lists are now passed over, and a
+  date that cannot be read skips only its own row.
 - **The desktop Projection has the Plan's scenario commands.** New Scenario, Manage
   Scenarios, Add Estimate, Alter, and Suppress are now toolbar icons and **Actions**
   menu items in Projection too, and act on the scenario it shows. Before, only

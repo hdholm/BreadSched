@@ -3,6 +3,8 @@
 Each test holds one finding of the review closed:
 
 - a document a person attached is never served as something that can run;
+- a transaction's link to a file outside the book's document folders is opened only
+  by a program on the book's own computer;
 - sign-in attempts sent together are throttled and checked one at a time, so a code
   is never used twice;
 - a change stream ends once its caller may no longer read the book;
@@ -116,6 +118,50 @@ def test_a_document_that_could_run_is_only_ever_saved(hosted):
     assert headers["Content-Disposition"] == "inline; filename*=UTF-8''receipt.pdf"
     assert "sandbox" in headers["Content-Security-Policy"]
     assert headers["Cache-Control"] == "no-store"
+
+
+def test_a_link_outside_the_document_folders_opens_only_on_the_books_computer(hosted, tmp_path):
+    """A link can reach a book without being confined: one made on the book's own
+    computer, or the link an imported GnuCash book carries. Sent to anyone, it read
+    any file the host's account could."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    private = elsewhere / "private.txt"
+    private.write_text("not a document of this book")
+    linked_files = tmp_path / "linked files"
+    linked_files.mkdir()
+    (linked_files / "receipt.txt").write_text("a receipt GnuCash links")
+    first, second = list(hosted.db.iter_transactions())[:2]
+    with hosted.db.transaction("Link documents") as txn:
+        first.attachments = [str(private)]
+        first.source_link = private.as_uri()
+        hosted.db.commit_transaction(first, txn)
+        second.source_link = "receipt.txt"
+        hosted.db.commit_transaction(second, txn)
+
+    def opened(transaction, location, *, local=False):
+        query = urllib.parse.urlencode({"transaction": transaction, "location": location})
+        headers = {"X-BreadSched-Token": hosted.httpd.token}
+        if local:
+            headers["X-BreadSched-Local"] = hosted.httpd.local_token
+        request = urllib.request.Request(
+            hosted.base + "/api/attachment/content?" + query, headers=headers
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as refused:
+            return refused.code, json.loads(refused.read())["code"]
+
+    for location in (str(private), private.as_uri()):
+        assert opened(first.handle, location) == (403, "attachment.local_only")
+        assert opened(first.handle, location, local=True) == (200, private.read_bytes())
+    # GnuCash's own link resolves against the home folder until a folder is chosen
+    # for it; only a chosen folder is one whose files other devices may open.
+    assert opened(second.handle, "receipt.txt")[0] in (403, 404)
+    hosted.db.set_metadata("gnucash_linked_files_folder", str(linked_files))
+    assert opened(second.handle, "receipt.txt") == (200, b"a receipt GnuCash links")
+    assert opened(first.handle, private.as_uri()) == (403, "attachment.local_only")
 
 
 # ------------------------------------------------------------------ signing in

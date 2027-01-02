@@ -79,6 +79,10 @@ changes still open. For a proxy:
 Every request served over HTTP, `/api/v1` included, may link or relink a document
 only by web address or inside the attachment folder, and may copy one in only from
 the uploads folder unless it comes from the computer account on this computer. A
+link can still reach a book unconfined (made in process, or carried by an imported
+GnuCash book), so such a request is also sent a document only from inside the
+attachment folder, or the GnuCash linked-files folder once one is chosen
+(`services.attachments.remotely_readable`). A
 document is served as itself only if it cannot run (PDF, common images, plain text);
 anything else is sent as bytes to be saved, and every document carries a `sandbox`
 content security policy. JSON responses and documents are `no-store` with

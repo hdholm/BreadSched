@@ -1144,7 +1144,9 @@ class Handler(BaseHTTPRequestHandler):
             query.finish()
             api, reader = self._open_read_api()
             try:
-                content, kind = attachment_content(api.db, transaction, location)
+                content, kind = attachment_content(
+                    api.db, transaction, location, local=self._local_request()
+                )
             finally:
                 self._close_read_api(reader)
             name = Path(location.replace("\\", "/")).name or "document"

@@ -415,6 +415,17 @@ source for a consistent decimal convention before parsing records. QIF date orde
 likewise inferred once from file-wide evidence (month-first or day-first), never guessed
 record by record. Conflicting conventions are reported, and ambiguous files may use an
 explicit importer format override. Year-first QIF dates remain inherently unambiguous.
+Only transaction records are evidence: QIF list sections (`!Type:Cat`, `Class`,
+`Memorized`, `Budget`, `Tag`, and the security and price lists) are left out, since a
+category's `D` is its description, and the list sections' records are not imported
+as transactions. A date that cannot be read is no evidence; its row is skipped when
+it is imported.
+
+An OFX file may hold several statements. Each `STMTRS` or `CCSTMTRS` aggregate is
+imported into the account its own `BANKACCTFROM` or `CCACCTFROM` names, in its own
+`CURDEF` (the file's first when it names none); the decimal convention, the
+duplicate guard's family of handles, and the fallback occurrence counts are taken
+over the whole file. A file that closes neither aggregate is read as one statement.
 
 OFX and QIF statements own only their source account's side of a transaction.
 `ImportSink.keep_local_categories` gives an existing transaction's counterpart
@@ -558,6 +569,12 @@ cash account rather than creating a bank account of the same name. Share
 transfers, splits, options, grants, and reminders are skipped with their action
 name. Handles follow the QIF content identity with an occurrence counter, and
 re-import uses `keep_local_categories` against the brokerage cash.
+
+A QIF account's handle includes its type, and an `[Account]` transfer gives only a
+name. `_transfer_account` therefore takes the type from the file's own `!Account`
+declarations, collected in a pre-pass so that order does not matter, then from an
+account an earlier QIF import made under that name, and only then assumes a bank
+account.
 
 A multi-account QIF export writes each transfer in both registers. Within
 one file, a plain (unsplit) `[Account]` bank record is paired with its mirror: the
