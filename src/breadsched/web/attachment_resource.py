@@ -4,9 +4,13 @@ This adapter parses the browser's requests into ``services.attachments`` and
 translates the results; validation and every write stay in the service, so a
 rejected request leaves the stored transaction unchanged. A document is served
 only when the transaction lists it, and the browser can link or relink only a web
-address or a file inside the attachment folder (``contained_location``), so the
-routes cannot be used to read an arbitrary file. The book server applies that
-confinement for every request served over HTTP, the ``/api/v1`` routes included.
+address or a file inside the attachment folder (``contained_location``). A location
+can still reach the book another way (a link made on the book's own computer, or the
+link an imported GnuCash book carries), so a caller that is not a program on that
+computer is sent a document only from inside the attachment folder or a chosen
+GnuCash linked-files folder (``remotely_readable``): the routes cannot be used to
+read an arbitrary file. The book server applies the linking confinement for every
+request served over HTTP, the ``/api/v1`` routes included.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from ..gen.db.sqlite import DbSQLite
 from ..gen.engine import attachments as attachment_engine
 from ..gen.engine.attachments import AttachmentStatus
 from ..gen.lib.transaction import Transaction
+from ..gen.services.attachments import remotely_readable
 from ..gen.services.contracts import ServiceError
 from ..presentation import service_error_message
 from .controls import ResourceError
@@ -118,8 +123,15 @@ def attachment_upload(
     return _changed(api, api.book.attach_content(transaction, filename, content))
 
 
-def attachment_content(db: DbSQLite, transaction: str, location: str) -> tuple[bytes, str]:
-    """The bytes and media type of one document the transaction lists."""
+def attachment_content(
+    db: DbSQLite, transaction: str, location: str, *, local: bool = False
+) -> tuple[bytes, str]:
+    """The bytes and media type of one document the transaction lists.
+
+    ``local`` says the request comes from a program on the book's own computer,
+    which may read any file the transaction names; anyone else is sent only a file
+    inside the book's document folders.
+    """
     # Read from the book itself, so the role is checked here.
     require_permission(Permission.READ)
     stored = db.get_transaction(transaction)
@@ -133,6 +145,8 @@ def attachment_content(db: DbSQLite, transaction: str, location: str) -> tuple[b
         raise _refuse(404, "attachment.not_found", "location")
     if item.kind == "web" or item.path is None:
         raise _refuse(400, "attachment.web_address", "location")
+    if not local and not remotely_readable(db, item):
+        raise _refuse(403, "attachment.local_only", "location")
     if not item.path.is_file():
         raise _refuse(404, "attachment.missing", "location")
     kind = mimetypes.guess_type(item.path.name)[0] or "application/octet-stream"

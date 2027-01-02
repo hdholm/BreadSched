@@ -8,6 +8,15 @@ GitHub releases.
 
 ## Unreleased
 
+- **Security: another device can no longer open a file outside the book's document
+  folders.** A transaction could link a file anywhere on the book's computer: a link
+  made on the desktop, or the link an imported GnuCash book carries, which an editor
+  could supply by importing a file of their own. The shared server sent that file to
+  anyone allowed to read the book, so a signed-in user could read any file the
+  server's account could. A device elsewhere is now sent a document only from the
+  attachment folder, or from the GnuCash linked-files folder once you have chosen
+  one; other links still open on the book's own computer. If you share a book with
+  people you do not fully trust, upgrade.
 - **The desktop Projection has the Plan's scenario commands.** New Scenario, Manage
   Scenarios, Add Estimate, Alter, and Suppress are now toolbar icons and **Actions**
   menu items in Projection too, and act on the scenario it shows. Before, only

@@ -277,6 +277,8 @@ _SERVICE_MESSAGES = {
     "may name files there",
     "attachment.folder.local_only": "Only programs on the book's own computer may change "
     "where documents are kept",
+    "attachment.local_only": "That document is kept outside the book's document folders; "
+    "open it on the book's own computer",
     "import.number_format.invalid": "Choose a valid number format",
     "import.date_format.invalid": "Choose a valid QIF date order",
     "writeback.source.unknown": (

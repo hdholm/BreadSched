@@ -1125,7 +1125,14 @@ overwritten; the copy gets a numbered name. A file can instead be linked where i
 is, and a web address is only linked, never fetched. Removing a document only
 unlinks it: the file is kept. The browser can link only web addresses and files
 inside the attachment folder, so that it cannot be used to read other files on the
-computer; the desktop can link a file anywhere.
+computer; the desktop can link a file anywhere. A document linked somewhere else
+opens only on the book's own computer: the desktop, or the browser page that
+BreadSched itself opened there. Another device signed in to a shared book is told
+that the document is kept outside the book's document folders. For example, a
+receipt attached from a phone is copied into the attachment folder and opens
+everywhere, while a statement linked on the desktop at `~/Documents/bank/2026-03.pdf`
+opens on that computer only; attach it instead to make it available to everyone who
+may read the book.
 
 A file can go missing: moved, renamed, or on a drive that is not connected. It is
 then marked **missing** wherever documents are shown, and the link is kept so that
@@ -1137,7 +1144,10 @@ transaction and is shown beside yours. It is kept as a link, never copied, and i
 is refreshed from GnuCash on every re-import, while your own tags and documents
 are kept. A relative GnuCash link is looked up under GnuCash's *Path head for
 linked files*, which is your home folder unless you tell BreadSched otherwise
-([command line](#document-folders)).
+([command line](#document-folders)). Other devices can open a GnuCash-linked
+document only once you have chosen that folder, and only when the file is inside it
+or inside the attachment folder: until then BreadSched would be looking in your
+whole home folder, which it never opens to another device.
 
 A **schedule** can carry a number, tags, notes, and documents too, such as a lease
 on the rent schedule; every transaction it posts carries them, and a transaction

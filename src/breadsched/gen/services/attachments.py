@@ -44,6 +44,7 @@ __all__ = [
     "normalize_tags",
     "relink",
     "relink_schedule",
+    "remotely_readable",
     "set_attachment_folder",
     "set_source_link_folder",
     "set_tags",
@@ -118,6 +119,33 @@ def contained_location(db: DbSQLite, location: str) -> str | ServiceError:
     if ":" in relative:
         return ServiceError("attachment.outside_folder", ("location",))
     return relative
+
+
+def remotely_readable(db: DbSQLite, status: AttachmentStatus) -> bool:
+    """Whether a caller that is not a program on the book's own computer may be sent
+    the file ``status`` names.
+
+    A location can reach a book without passing :func:`contained_location`: a link
+    made on the book's own computer may name any file, and an imported GnuCash book
+    supplies its own link (``source_link``) as written. Such a caller is therefore
+    sent a file only from inside the attachment folder, or, for the GnuCash link,
+    inside the GnuCash linked-files folder once the book's owner has chosen one
+    (the default, the home folder, holds far more than documents). Symbolic links
+    are resolved first, as when a document is linked.
+    """
+    if status.path is None:
+        return False
+    roots = [attachment_folder(db)]
+    if status.owner == "source" and db.get_metadata(SOURCE_FOLDER_KEY, None):
+        roots.append(source_link_folder(db))
+    target = Path(os.path.realpath(status.path))
+    for root in roots:
+        if root is None:
+            continue
+        real = Path(os.path.realpath(root))
+        if target != real and target.is_relative_to(real):
+            return True
+    return False
 
 
 def _commit(db: DbSQLite, transaction: Transaction, label: str) -> ServiceResult[Transaction]:

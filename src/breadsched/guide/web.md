@@ -345,7 +345,8 @@ anywhere else; use **Attach file**, or the desktop, for those.
 **Relink…** asks where in the attachment folder a moved or missing file is now, and
 **Remove**
 unlinks a document without deleting the file. A document linked in GnuCash can only
-be opened. See [Tags and linked documents](../USER_GUIDE.md#tags-and-linked-documents).
+be opened. A document kept outside the book's document folders opens only in a
+browser on the book's own computer. See [Tags and linked documents](../USER_GUIDE.md#tags-and-linked-documents).
 
 ## Find and replace
 

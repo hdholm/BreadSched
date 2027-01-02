@@ -489,5 +489,13 @@ attachment folder (`contained_location`), so a token holder cannot link a file s
 as `~/.ssh/id_ed25519` and then read it back through the document route; only an
 in-process caller (GTK, or a command with no server) or a request carrying the local
 token may link any file.
+Reading is confined as well as linking, because a link need not have passed
+`contained_location`: an in-process caller may link any file, and an imported GnuCash
+book supplies each transaction's own link (`source_link`) as written, in a file an
+editor may upload. The document route therefore sends a request without the local
+token only a file whose resolved path is inside the attachment folder, or, for the
+GnuCash link, inside the GnuCash linked-files folder when the book's owner has
+chosen one (`remotely_readable`); the default, the home folder, is never opened to
+other devices. Anything else is refused with `attachment.local_only`.
 Copying a file in by path (`attach_file`) and changing the attachment folder, which
 would have let a token holder link any file through it, are local only too; a device elsewhere sends the document's bytes.
