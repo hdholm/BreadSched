@@ -48,6 +48,7 @@ from ..widgets.choice import bounded_dropdown
 from ..widgets.date_entry import attach_date_keys, date_examples, read_date, shown_date
 from ..widgets.model_chart import ModelChartView  # noqa: E402
 from ._base import BaseView  # noqa: E402
+from .scenario_events import ScenarioEvents
 
 __all__ = ["ProjectionView"]
 
@@ -106,7 +107,7 @@ def _read_percent(entry: Gtk.Entry, label: str) -> Rate:
 _ASSUMPTIONS_WIDTH = 300
 
 
-class ProjectionView(BaseView):
+class ProjectionView(ScenarioEvents, BaseView):
     """Multi-year forecast with live assumptions and saved scenarios."""
 
     KEY = "projection"
@@ -227,15 +228,16 @@ class ProjectionView(BaseView):
         self.scenario_choice.append(self.scenario_picker)
         bar.append(self.scenario_choice)
 
-        # Explain Month, Compare, Save Scenario, and Export are toolbar icons and
-        # Actions menu items (view_catalog); the scenario and the assumptions
-        # choose what the projection shows. This says what Save Scenario does for
-        # the scenario shown.
+        # Explain Month, Compare, Save Scenario, the Plan's scenario commands, and
+        # Export are toolbar icons and Actions menu items (view_catalog); the
+        # scenario and the assumptions choose what the projection shows. This says
+        # what Save Scenario does for the scenario shown.
         self.save_note = Gtk.Label(xalign=0, wrap=True)
         self.save_note.add_css_class("dim")
         self.save_note.set_hexpand(True)
         bar.append(self.save_note)
         self.enable_commands(explain_month=False)
+        self._enable_scenario_events()
         return bar
 
     def _build_controls(self, box: Gtk.Box) -> Gtk.Widget:
@@ -910,6 +912,7 @@ class ProjectionView(BaseView):
         self.recompute()
 
     def _show_save_note(self, saved: bool) -> None:
+        self._enable_scenario_events()
         self.save_note.set_text(
             "Save Scenario keeps these assumptions in this scenario."
             if saved
@@ -952,13 +955,25 @@ class ProjectionView(BaseView):
         dialog.actions(box, dismiss="Cancel", primary=apply_button)
         dialog.present()
 
-    def _on_manage_scenarios(self, _button) -> None:
-        """The Plan's Manage Scenarios window; this view redraws as it saves."""
-        if self.db is None:
-            return
-        from ..dialogs.scenario_manager_dialog import ScenarioManagerDialog
+    # New Scenario, Manage Scenarios, and the scenario events (ScenarioEvents), as
+    # in the Plan; they act on the scenario shown, a scenario tab's own included.
+    def _selected_scenario(self) -> Scenario | None:
+        if self._scenario_handle is None:
+            return None
+        return next(
+            (
+                item
+                for item in getattr(self, "_scenarios", [])
+                if item.handle == self._scenario_handle
+            ),
+            None,
+        )
 
-        ScenarioManagerDialog(self.get_root(), self.db, self.manager).present()
+    def _new_scenario_range(self) -> tuple[date | None, int]:
+        return date.today().replace(day=1), int(self.years_spin.get_value())
+
+    def _say_scenario_needed(self, text: str) -> None:
+        self.save_note.set_text(text)
 
     def _on_save_clicked(self, _button) -> None:
         if self.db is None:

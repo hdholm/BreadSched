@@ -60,6 +60,13 @@ toolbar icons:
   command is greyed out until it does, and `ViewManager.apply_view_commands` applies
   the displayed view's states to the shared window actions, again whenever the
   displayed view (or register tab) changes.
+- **Views that show the same thing share its commands.** Plan and Projection show
+  the same scenario, so both list `view_catalog._SCENARIO_COMMANDS` (New Scenario,
+  Manage Scenarios, and the scenario events Add Estimate, Alter, and Suppress) and
+  handle them with one mixin, `views.scenario_events.ScenarioEvents`. Each view
+  supplies only the scenario it shows, the range a new scenario starts with, and
+  where to say a saved scenario is needed. A shared command keeps one label, icon,
+  and menu shortcut in both views.
 - **A row's right-click menu** (`_base.attach_row_menu`, also Shift+F10 and the Menu
   key) is a `Gtk.PopoverMenu` of the view's `row` commands, narrowed per table when a
   view has two (Review's actuals and candidates). The gestures, keys, and placement
