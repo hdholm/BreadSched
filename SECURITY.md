@@ -19,6 +19,26 @@ the problem to a synthetic example (for instance, `breadsched sample` creates a
 synthetic book) or describe the structure that triggers it. The same rule applies
 to every issue and pull request; see `CONTRIBUTING.md`.
 
+## Submitting a fix
+
+Submit a fix through the private report, not a public pull request, whose diff would
+disclose the problem before a release corrects it:
+
+1. Report the vulnerability as above, and say that you have a fix.
+2. Work in the advisory's temporary private fork. If the advisory does not offer you
+   **Start a temporary private fork**, ask the maintainer there to create it.
+3. Branch from the latest `main` and follow [`CONTRIBUTING.md`](CONTRIBUTING.md):
+   include a regression test that uses synthetic data, and sign off every commit
+   (`git commit -s`).
+4. Run `make check` and report the result. GitHub Actions does not run in a temporary
+   private fork, so say which checks you could not run.
+5. Open the pull request inside the private fork, with the usual description. Do not
+   push the fix to a public fork or branch.
+
+The maintainer reviews and merges the fix from the advisory, releases it, and then
+publishes the advisory. Hardening that corrects no exploitable problem can be an
+ordinary public pull request.
+
 ## Supported versions
 
 Only the newest release is supported. Fixes are made on `main` and released in the
