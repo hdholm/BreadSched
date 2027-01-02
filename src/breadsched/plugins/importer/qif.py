@@ -51,6 +51,11 @@ _QIF_TYPES = {
     "ccard": "CREDIT",
     "credit card": "CREDIT",
 }
+#: A QIF type that gives each account type, for an account the file does not declare.
+_TYPE_NAMES = {"BANK": "Bank", "CREDIT": "CCard", "CASH": "Cash"}
+#: Sections that list categories, classes, and the like. Their records are not
+#: transactions: a category's ``D`` is its description, not a date.
+_LIST_SECTIONS = {"cat", "class", "memorized", "budget", "tag"}
 
 
 def sniff(path: str | Path) -> bool:
@@ -71,19 +76,25 @@ def _date_parts(raw: str) -> tuple[str, str, str]:
 
 
 def _detect_date_format(values: list[str]) -> QifDateFormat | None:
+    """The order the file writes day and month in, from the dates that show it.
+
+    A date that cannot be read is no evidence either way: its own row is skipped
+    and reported when it is imported, and the rest of the file is still read.
+    """
     evidence: set[QifDateFormat] = set()
     for raw in values:
-        first, second, _third = _date_parts(raw)
-        if len(first) == 4:
+        try:
+            first, second, _third = _date_parts(raw)
+            if len(first) == 4:
+                continue
+            first_value = int(first)
+            second_value = int(second)
+        except ValueError:
             continue
-        first_value = int(first)
-        second_value = int(second)
         if first_value > 12 and second_value <= 12:
             evidence.add("day-first")
         elif second_value > 12 and first_value <= 12:
             evidence.add("month-first")
-        elif first_value > 12 and second_value > 12:
-            raise ValueError(f"unrecognised QIF date {raw!r}")
     if len(evidence) > 1:
         raise ValueError("QIF source contains conflicting date orders")
     return next(iter(evidence), None)
@@ -96,9 +107,27 @@ def _parse_date(raw: str, date_format: QifDateFormat) -> date:
     )
 
 
+def _transaction_records(records: list[list[str]]) -> list[list[str]]:
+    """The records that may hold a transaction's date and amounts: every record
+    outside the sections that list categories, classes, securities, and prices."""
+    found: list[list[str]] = []
+    section = ""
+    for record in records:
+        if not record:
+            continue
+        if record[0].startswith("!Type:"):
+            section = record[0].partition(":")[2].strip().casefold()
+        elif not record[0].startswith("!") and section not in _LIST_SECTIONS | {
+            "security",
+            "prices",
+        }:
+            found.append(record)
+    return found
+
+
 def _date_texts(records: list[list[str]]) -> list[str]:
     values: list[str] = []
-    for record in records:
+    for record in _transaction_records(records):
         if not record or record[0].startswith("!"):
             continue
         fields, _split_rows = _transaction_fields(record)
@@ -109,7 +138,7 @@ def _date_texts(records: list[list[str]]) -> list[str]:
 
 def _amount_texts(records: list[list[str]]) -> list[str]:
     values: list[str] = []
-    for record in records:
+    for record in _transaction_records(records):
         if not record or record[0].startswith("!"):
             continue
         fields, split_rows = _transaction_fields(record)
@@ -193,17 +222,40 @@ def _ensure_source_account(
     return sink.account(guid, name, atype, parent).handle
 
 
+def _transfer_account(sink: ImportSink, db: DbSQLite, name: str, declared: dict[str, str]) -> str:
+    """The account a ``[Name]`` transfer names: the one the file declares under that
+    name, else one an earlier import made, else a new bank account.
+
+    An account's handle includes its type, so a transfer to a card has to find the
+    card's type rather than assume a bank account of the same name.
+    """
+    qif_type = declared.get(name.casefold())
+    if qif_type is None:
+        qif_type = next(
+            (
+                label
+                for atype, label in _TYPE_NAMES.items()
+                if db.get_account(stable_handle("qif", "account", "source", name, atype))
+                is not None
+            ),
+            "Bank",
+        )
+    return _ensure_source_account(sink, db, name, qif_type)
+
+
 def _category_handle(
     sink: ImportSink,
     db: DbSQLite,
     label: str,
     amount: Money,
     transfer: Callable[[str], str | None] | None = None,
+    declared: dict[str, str] | None = None,
 ) -> str:
     """A category (negative ``amount`` is an expense) or a ``[Account]`` transfer.
 
     ``transfer`` resolves a transfer to an investment account's cash instead of
-    creating a bank account of the same name.
+    creating a bank account of the same name; ``declared`` gives the type of each
+    account the file itself declares, by its name in lower case.
     """
     category = label.split("/", 1)[0].strip()
     if category.startswith("[") and category.endswith("]"):
@@ -211,7 +263,7 @@ def _category_handle(
         resolved = transfer(target) if transfer is not None else None
         if resolved is not None:
             return resolved
-        return _ensure_source_account(sink, db, target, "Bank")
+        return _transfer_account(sink, db, target, declared or {})
     atype = "EXPENSE" if amount < 0 else "INCOME"
     parent = _top_level(db, "Expenses" if atype == "EXPENSE" else "Income")
     return _ensure_path(sink, parent, category or "Uncategorized", atype, "category")
@@ -371,12 +423,17 @@ def import_book(
     # investment record's copy is kept (it carries the security and units), so
     # the bank register's matching copy is claimed here and dropped below.
     claimed: dict[tuple[object, ...], int] = {}
+    # The type of each account the file declares, so a transfer written before its
+    # target's own register still reaches that account.
+    declared: dict[str, str] = {}
     scan_section = ""
     scan_account = source.stem
     for record in records:
         if record and record[0] == "!Account":
             fields = {line[0]: line[1:].strip() for line in record[1:] if line}
             scan_account = fields.get("N") or scan_account
+            if fields.get("N") and fields.get("T"):
+                declared[fields["N"].casefold()] = fields["T"]
             if fields.get("T", "").casefold() in _INVESTMENT_TYPES and fields.get("N"):
                 investment_names.add(fields["N"].casefold())
         elif record and record[0].startswith("!Type:"):
@@ -400,7 +457,7 @@ def import_book(
             return None
 
         def category(label: str, amount: Money) -> str:
-            return _category_handle(sink, db, label, amount, transfer)
+            return _category_handle(sink, db, label, amount, transfer, declared)
 
         investments = QifInvestments(
             sink,
@@ -432,10 +489,12 @@ def import_book(
                 continue
             if first.startswith("!Type:"):
                 section_type = first.partition(":")[2].strip()
-                if section_type.casefold() not in {"security", "prices"}:
+                if section_type.casefold() not in _LIST_SECTIONS | {"security", "prices"}:
                     current_type = section_type or current_type
                 continue
             if first.startswith("!"):
+                continue
+            if section_type.casefold() in _LIST_SECTIONS:
                 continue
             done += 1
             report("Reading QIF transactions", done)

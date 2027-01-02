@@ -157,3 +157,58 @@ def test_ofx_corrected_amount_keeps_the_category(db, book, tmp_path):
         (book.groceries, Money("46.00")),
     }
     assert result.transactions_refreshed == 1
+
+
+_TWO_ACCOUNTS = """OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+
+<OFX>
+<SIGNONMSGSRSV1><SONRS><FI><ORG>Sample Bank</FI></SONRS></SIGNONMSGSRSV1>
+<BANKMSGSRSV1>
+<STMTTRNRS><STMTRS>
+<CURDEF>USD
+<BANKACCTFROM><BANKID>123456789<ACCTID>00001234<ACCTTYPE>CHECKING</BANKACCTFROM>
+<BANKTRANLIST>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260105<TRNAMT>-10.00<FITID>a-1<NAME>Component A</STMTTRN>
+</BANKTRANLIST>
+</STMTRS></STMTTRNRS>
+<STMTTRNRS><STMTRS>
+<CURDEF>USD
+<BANKACCTFROM><BANKID>123456789<ACCTID>00005678<ACCTTYPE>SAVINGS</BANKACCTFROM>
+<BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260106<TRNAMT>500.00<FITID>b-1<NAME>Component B</STMTTRN>
+</BANKTRANLIST>
+</STMTRS></STMTTRNRS>
+</BANKMSGSRSV1>
+<CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS>
+<CURDEF>USD
+<CCACCTFROM><ACCTID>00009012</CCACCTFROM>
+<BANKTRANLIST>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260107<TRNAMT>-30.00<FITID>c-1<NAME>Component C</STMTTRN>
+</BANKTRANLIST>
+</CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1>
+</OFX>
+"""
+
+
+def test_ofx_file_of_several_statements_imports_each_into_its_own_account(db, book, tmp_path):
+    path = tmp_path / "accounts.ofx"
+    path.write_text(_TWO_ACCOUNTS)
+
+    result = ofx.import_book(db, path)
+
+    assert result.transactions == 3
+
+    def balance(name):
+        account = db.get_account_by_name(name)
+        assert account is not None, name
+        return ledger.balance_amount(db, account.handle, natural_sign=False).value
+
+    assert balance("Sample Bank Checking 1234") == Money("-10.00")
+    assert balance("Sample Bank Savings 5678") == Money("500.00")
+    assert balance("Sample Bank Credit Card 9012") == Money("-30.00")
+    # Read again, every row is recognized in the account it went to.
+    ofx.import_book(db, path)
+    assert len(list(db.iter_transactions())) == 3
+    assert balance("Sample Bank Savings 5678") == Money("500.00")

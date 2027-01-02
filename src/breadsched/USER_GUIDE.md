@@ -3170,7 +3170,12 @@ refused.
 
 QIF and OFX/QFX imports infer decimal and date conventions from whole-file evidence;
 when a format is ambiguous, choose an explicit override. Import problems are
-reported per record when safe recovery is possible. Re-importing a QIF or OFX/QFX
+reported per record when safe recovery is possible: a row whose date or amount
+cannot be read is skipped and listed, and the rest of the file is imported. An
+OFX/QFX file that holds statements for several accounts (a download of "all
+accounts") imports each statement into its own account, in its own currency. A QIF
+export's lists of categories and classes are passed over: categories are created as
+the transactions that use them are read. Re-importing a QIF or OFX/QFX
 statement refreshes only the statement account's side of each transaction. A
 category you chose or split after the first import is kept. If the bank corrects an
 amount, a single category follows the new amount. A transaction you split across
@@ -3222,7 +3227,11 @@ both registers. BreadSched imports it once: the copy with the same date and
 opposite amount in the other account is matched and not imported again (an
 investment account's record is the one kept), and the import summary says how
 many copies were matched. A transfer whose other side is not in the file is
-imported as usual.
+imported as usual. A transfer names its other account only by name, so BreadSched
+uses the type the file declares for that name, wherever in the file that is, or
+else the account an earlier QIF import made under that name: a payment from
+Checking to `[Card]` reaches the credit card named Card. Only a name found in
+neither place becomes a new bank account.
 
 ### Import a CSV statement
 

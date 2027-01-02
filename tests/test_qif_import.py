@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from breadsched.gen.engine import ledger
-from breadsched.gen.lib import Money, PlanningResolution
+from breadsched.gen.lib import AccountType, Money, PlanningResolution
 from breadsched.gen.plug import IMPORTER, PluginManager
 from breadsched.plugins.importer import qif
 
@@ -231,3 +231,76 @@ def test_a_transfer_in_both_registers_is_imported_once(db, book, tmp_path):
     again = qif.import_book(db, path)
     assert again.transactions_new == 0
     assert len(list(db.iter_transactions())) == 3
+
+
+def test_qif_category_list_is_not_read_as_transactions(db, book, tmp_path):
+    """A full export lists its categories first; a category's ``D`` is a description."""
+    path = tmp_path / "export.qif"
+    path.write_text(
+        "!Type:Cat\nNGroceries\nDFood and household\nE\n^\n"
+        "!Type:Class\nNComponent A\nDA class\n^\n"
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\n"
+        "D01/15/2026\nT-45.67\nPComponent A\nLGroceries\n^\n"
+    )
+
+    result = qif.import_book(db, path)
+
+    assert result.transactions == 1
+    assert result.skipped == 0
+    (transaction,) = db.iter_transactions()
+    assert transaction.post_date.isoformat() == "2026-01-15"
+    source = db.get_account_by_name("Checking")
+    assert source is not None
+    assert source.atype is AccountType.BANK
+
+
+def test_qif_unreadable_date_skips_its_row_not_the_file(db, book, tmp_path):
+    path = tmp_path / "checking.qif"
+    path.write_text(
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\n"
+        "Dsoon\nT-1.00\nPComponent A\n^\n"
+        "D01/15/2026\nT-45.67\nPComponent B\nLGroceries\n^\n"
+    )
+
+    result = qif.import_book(db, path)
+
+    assert result.transactions == 1
+    assert result.skipped == 1
+    assert [item.description for item in db.iter_transactions()] == ["Component B"]
+
+
+def test_qif_transfer_reaches_a_card_declared_later_in_the_file(db, book, tmp_path):
+    path = tmp_path / "accounts.qif"
+    path.write_text(
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\n"
+        "D01/15/2026\nT-200.00\nPComponent A\nL[Card]\n^\n"
+        "!Account\nNCard\nTCCard\n^\n!Type:CCard\n"
+        "D01/15/2026\nT200.00\nPComponent A\nL[Checking]\n^\n"
+        "D01/20/2026\nT-30.00\nPComponent B\nLGroceries\n^\n"
+    )
+
+    qif.import_book(db, path)
+
+    cards = [item for item in db.iter_accounts() if item.name == "Card"]
+    assert [item.atype for item in cards] == [AccountType.CREDIT]
+    assert ledger.balance_amount(db, cards[0].handle, natural_sign=False).value == Money("170.00")
+
+
+def test_qif_transfer_reaches_a_card_an_earlier_file_imported(db, book, tmp_path):
+    card = tmp_path / "card.qif"
+    card.write_text(
+        "!Account\nNCard\nTCCard\n^\n!Type:CCard\n"
+        "D01/20/2026\nT-30.00\nPComponent B\nLGroceries\n^\n"
+    )
+    checking = tmp_path / "checking.qif"
+    checking.write_text(
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\n"
+        "D01/15/2026\nT-200.00\nPComponent A\nL[Card]\n^\n"
+    )
+
+    qif.import_book(db, card)
+    qif.import_book(db, checking)
+
+    cards = [item for item in db.iter_accounts() if item.name == "Card"]
+    assert [item.atype for item in cards] == [AccountType.CREDIT]
+    assert ledger.balance_amount(db, cards[0].handle, natural_sign=False).value == Money("170.00")

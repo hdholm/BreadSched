@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -328,6 +329,168 @@ def _import_investment(
     return result
 
 
+@dataclass(frozen=True, slots=True)
+class _Statement:
+    """One account's statement in a file, which may hold several."""
+
+    account_id: str
+    account_type: str
+    #: The statement's own ``CURDEF``; "" when it names none.
+    currency: str
+    transactions: tuple[str, ...]
+
+
+def _statements(text: str) -> list[_Statement]:
+    """Every bank and card statement in the file, in the order it holds them.
+
+    A download of several accounts writes one ``STMTRS`` or ``CCSTMTRS`` aggregate
+    for each, with its own account, currency, and transactions. A file that closes
+    neither aggregate is read whole, as one statement.
+    """
+    found: list[tuple[int, str]] = []
+    for name in ("STMTRS", "CCSTMTRS"):
+        for match in re.finditer(
+            rf"<{name}(?:\s[^>]*)?>(.*?)</{name}\s*>", text, flags=re.IGNORECASE | re.DOTALL
+        ):
+            found.append((match.start(), match.group(1)))
+    bodies = [body for _start, body in sorted(found)] or [text]
+    statements: list[_Statement] = []
+    for body in bodies:
+        bank_blocks = _blocks(body, "BANKACCTFROM")
+        card_blocks = _blocks(body, "CCACCTFROM")
+        if bank_blocks:
+            account_block = bank_blocks[0]
+            account_type = _tag(account_block, "ACCTTYPE", "CHECKING")
+        elif card_blocks:
+            account_block = card_blocks[0]
+            account_type = "CREDITCARD"
+        else:
+            continue
+        statements.append(
+            _Statement(
+                _tag(account_block, "ACCTID"),
+                account_type,
+                _tag(body, "CURDEF"),
+                tuple(_blocks(body, "STMTTRN")),
+            )
+        )
+    return statements
+
+
+def _import_statement(
+    db: DbSQLite,
+    sink: ImportSink,
+    result: ImportResult,
+    statement: _Statement,
+    *,
+    currency_code: str,
+    institution: str,
+    number_format: NumberFormat,
+    family: set[str],
+    fallback_counts: dict[tuple[object, ...], int],
+    guards: dict[str, DuplicateGuard] | None,
+    report: Callable[[int], None],
+    done: int,
+) -> int:
+    """Import one statement's transactions into its own account; how many of the
+    file's rows have now been read."""
+    account_id = statement.account_id
+    commodity = sink.commodity("CURRENCY", currency_code, currency_code)
+    statement_currency = db.get_commodity(commodity)
+    fraction = statement_currency.fraction if statement_currency is not None else 100
+    source_account = _source_account(
+        sink, db, account_id, statement.account_type, institution, commodity
+    )
+    guard = None
+    if guards is not None:
+        if source_account not in guards:
+            guards[source_account] = DuplicateGuard(db, source_account, family)
+        guard = guards[source_account]
+    for block in statement.transactions:
+        done += 1
+        report(done)
+        try:
+            post_date = _parse_date(_tag(block, "DTPOSTED"))
+            amount = parse_amount(_tag(block, "TRNAMT"), number_format, "OFX amount")
+        except ValueError as exc:
+            result.skip(
+                str(exc),
+                _tag(block, "NAME", "transaction"),
+                identity=stable_handle("ofx", "skipped", account_id, block),
+                kind="transaction",
+            )
+            continue
+        name = _tag(block, "NAME")
+        memo = _tag(block, "MEMO")
+        description = name or memo or _tag(block, "TRNTYPE") or "OFX transaction"
+        handle = _row_handle(block, account_id, fallback_counts, number_format)
+        assert handle is not None
+        counter = _counter_account(sink, db, amount)
+        rate_info = _transaction_rate(block)
+        if rate_info is not None:
+            code, raw_rate, foreign_amounts = rate_info
+            rate = _parse_rate(raw_rate, number_format)
+            code = code.strip().upper()
+            if foreign_amounts and code != currency_code.upper() and (rate is None or not code):
+                result.skip(
+                    "OFX foreign-currency transaction has no usable exchange rate",
+                    description,
+                    identity=handle,
+                    kind="transaction",
+                )
+                continue
+            if rate is not None and code and code != currency_code.upper():
+                # The statement's own rate becomes dated price evidence,
+                # stored like a manual exchange rate (CURSYM priced in CURDEF).
+                sink.price(
+                    stable_handle("ofx", "rate", code, currency_code, post_date.isoformat()),
+                    sink.commodity("CURRENCY", code, code),
+                    commodity,
+                    post_date,
+                    Money(rate),
+                    source="ofx",
+                    quote_type="transaction",
+                )
+                if foreign_amounts:
+                    amount = (amount * rate).quantize(fraction)
+        if guard is not None and db.get_transaction(handle) is None:
+            if guard.claim(post_date, amount) is not None:
+                result.possible_duplicates += 1
+                result.skip(
+                    "possible duplicate of a transaction already in this account on the "
+                    "same date for the same amount",
+                    description,
+                    identity=handle,
+                    kind="transaction",
+                )
+                continue
+        splits = sink.keep_local_categories(
+            handle,
+            source_account,
+            [
+                {
+                    "account": source_account,
+                    "value": amount,
+                    "memo": memo,
+                },
+                {"account": counter, "value": -amount},
+            ],
+        )
+        if splits is None:
+            result.observe("transaction", handle)
+            result.transactions_unchanged += 1
+            continue
+        sink.transaction(
+            handle,
+            post_date,
+            description,
+            currency_code,
+            _tag(block, "CHECKNUM"),
+            splits,
+        )
+    return done
+
+
 def import_book(
     db: DbSQLite,
     path: str | Path,
@@ -338,7 +501,8 @@ def import_book(
     notify: bool = True,
     include_duplicates: bool = False,
 ) -> ImportResult:
-    """Import OFX/QFX bank and credit-card statement transactions."""
+    """Import OFX/QFX bank and credit-card statement transactions, each statement
+    in the file into its own account."""
     del include_scheduled
     source = Path(path)
     text = _read_text(source)
@@ -350,17 +514,8 @@ def import_book(
         return _import_investment(
             db, source, text, result, currency_code, institution, message, number_format, notify
         )
-    account_block = ""
-    account_type = ""
-    bank_blocks = _blocks(text, "BANKACCTFROM")
-    card_blocks = _blocks(text, "CCACCTFROM")
-    if bank_blocks:
-        account_block = bank_blocks[0]
-        account_type = _tag(account_block, "ACCTTYPE", "CHECKING")
-    elif card_blocks:
-        account_block = card_blocks[0]
-        account_type = "CREDITCARD"
-    else:
+    statements = _statements(text)
+    if not statements:
         quotes = _security_quotes(text)
         if quotes:
             # An investment statement with no bank account can still carry
@@ -376,8 +531,7 @@ def import_book(
             return result
         result.warn("No bank or credit-card account information was found")
         return result
-    account_id = _tag(account_block, "ACCTID")
-    transaction_blocks = _blocks(text, "STMTTRN")
+    transaction_blocks = [block for statement in statements for block in statement.transactions]
     if number_format == "auto":
         try:
             detected_format = detect_number_format(
@@ -396,103 +550,35 @@ def import_book(
         if progress is not None:
             progress("Reading OFX transactions", done, len(transaction_blocks))
 
-    # This statement's own rows, so a re-imported row is never its own duplicate.
+    # This file's own rows, so a re-imported row is never its own duplicate.
     family_counts: dict[tuple[object, ...], int] = {}
     family = {
         handle
-        for block in transaction_blocks
-        if (handle := _row_handle(block, account_id, family_counts, detected_format))
+        for statement in statements
+        for block in statement.transactions
+        if (handle := _row_handle(block, statement.account_id, family_counts, detected_format))
     }
 
     with db.transaction(message or f"Import {source.name}", batch=True, notify=notify) as txn:
         sink = ImportSink(db, txn, result)
         result.scan("transaction")
-        commodity = sink.commodity("CURRENCY", currency_code, currency_code)
-        statement_currency = db.get_commodity(commodity)
-        fraction = statement_currency.fraction if statement_currency is not None else 100
-        source_account = _source_account(sink, db, account_id, account_type, institution, commodity)
-        guard = None if include_duplicates else DuplicateGuard(db, source_account, family)
         fallback_counts: dict[tuple[object, ...], int] = {}
-        for index, block in enumerate(transaction_blocks, 1):
-            report(index)
-            try:
-                post_date = _parse_date(_tag(block, "DTPOSTED"))
-                amount = parse_amount(_tag(block, "TRNAMT"), detected_format, "OFX amount")
-            except ValueError as exc:
-                result.skip(
-                    str(exc),
-                    _tag(block, "NAME", "transaction"),
-                    identity=stable_handle("ofx", "skipped", account_id, block),
-                    kind="transaction",
-                )
-                continue
-            name = _tag(block, "NAME")
-            memo = _tag(block, "MEMO")
-            description = name or memo or _tag(block, "TRNTYPE") or "OFX transaction"
-            handle = _row_handle(block, account_id, fallback_counts, detected_format)
-            assert handle is not None
-            counter = _counter_account(sink, db, amount)
-            rate_info = _transaction_rate(block)
-            if rate_info is not None:
-                code, raw_rate, foreign_amounts = rate_info
-                rate = _parse_rate(raw_rate, detected_format)
-                code = code.strip().upper()
-                if foreign_amounts and code != currency_code.upper() and (rate is None or not code):
-                    result.skip(
-                        "OFX foreign-currency transaction has no usable exchange rate",
-                        description,
-                        identity=handle,
-                        kind="transaction",
-                    )
-                    continue
-                if rate is not None and code and code != currency_code.upper():
-                    # The statement's own rate becomes dated price evidence,
-                    # stored like a manual exchange rate (CURSYM priced in CURDEF).
-                    sink.price(
-                        stable_handle("ofx", "rate", code, currency_code, post_date.isoformat()),
-                        sink.commodity("CURRENCY", code, code),
-                        commodity,
-                        post_date,
-                        Money(rate),
-                        source="ofx",
-                        quote_type="transaction",
-                    )
-                    if foreign_amounts:
-                        amount = (amount * rate).quantize(fraction)
-            if guard is not None and db.get_transaction(handle) is None:
-                if guard.claim(post_date, amount) is not None:
-                    result.possible_duplicates += 1
-                    result.skip(
-                        "possible duplicate of a transaction already in this account on the "
-                        "same date for the same amount",
-                        description,
-                        identity=handle,
-                        kind="transaction",
-                    )
-                    continue
-            splits = sink.keep_local_categories(
-                handle,
-                source_account,
-                [
-                    {
-                        "account": source_account,
-                        "value": amount,
-                        "memo": memo,
-                    },
-                    {"account": counter, "value": -amount},
-                ],
-            )
-            if splits is None:
-                result.observe("transaction", handle)
-                result.transactions_unchanged += 1
-                continue
-            sink.transaction(
-                handle,
-                post_date,
-                description,
-                currency_code,
-                _tag(block, "CHECKNUM"),
-                splits,
+        guards: dict[str, DuplicateGuard] = {}
+        done = 0
+        for statement in statements:
+            done = _import_statement(
+                db,
+                sink,
+                result,
+                statement,
+                currency_code=statement.currency or currency_code,
+                institution=institution,
+                number_format=detected_format,
+                family=family,
+                fallback_counts=fallback_counts,
+                guards=None if include_duplicates else guards,
+                report=report,
+                done=done,
             )
         _record_quotes(sink, db, _security_quotes(text), currency_code, number_format)
         if progress is not None:
