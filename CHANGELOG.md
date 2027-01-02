@@ -25,7 +25,8 @@ GitHub releases.
   a credit card or cash account written before that account's own register, or in
   another file, created a second bank account of the same name, and the payment
   never reached the card. It now goes to the account the file declares, or the one
-  an earlier QIF import made.
+  an earlier QIF import made. An account duplicated that way is not merged: move its
+  transactions to the real account and delete it.
 - **A QIF export that lists its categories imports.** A category or class list was
   read as transactions, and a category's description as a date, so the whole file
   was refused when the date order was detected. Lists are now passed over, and a
